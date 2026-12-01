@@ -93,7 +93,7 @@ public class IndicadoresService : IIndicadoresService
         var paradas = await _unitOfWork.Detenciones.GetMinutosQueCuentanPorTurnoAsync(turnos.Select(t => t.TurnoProduccionId).ToList(), cancellationToken);
         var programados = await MinutosProgramadosTurnos.CalcularAsync(_unitOfWork, turnos, cancellationToken);
         var lineasConCamara = (await _unitOfWork.Camaras.GetListadoAsync(null, incluirInactivas: true, cancellationToken))
-            .Where(c => c.EsConteo).Select(c => c.LineaId).ToHashSet();
+            .Where(c => c.LaAnalizaElServicio).Select(c => c.LineaId).ToHashSet();
         // Turno automático (D.14): microcorte = parada cuya duración TOTAL no llegó al umbral. Cada turno se queda con sus
         // segundos (la que cruza el cambio de turno se reparte) y la cantidad cuenta 1 en el turno donde empezó.
         var propias = (await _unitOfWork.ParadasCamara.GetPorTurnosAsync(turnos.Select(t => t.TurnoProduccionId).ToList(), cancellationToken))

@@ -40,6 +40,7 @@ public class CamarasService : ICamarasService
             c.Cuenta, c.Magnitud, c.MetodoDeteccion, c.CantidadCarriles, c.CuentaProduccionOficial,
             c.ControlaCalidad, c.ModeloCalidadId,
             c.Calibracion,
+            ReemplazarCalibracion = true,   // la pantalla manda siempre la calibración completa (null = la del servicio)
             c.Habilitada, c.Activo
         };
         var response = c.CamaraId == 0

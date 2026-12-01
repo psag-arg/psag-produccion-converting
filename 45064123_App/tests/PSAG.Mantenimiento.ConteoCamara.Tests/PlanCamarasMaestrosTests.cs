@@ -149,6 +149,19 @@ public class PlanCamarasMaestrosTests
     }
 
     [Fact]
+    public void CamaraSoloDeMaestros_DeCarrilesSinCarriles_NoUsaLosDeLa09()
+    {
+        var baseConCarriles = Base();
+        baseConCarriles.Zonas.Carriles = [new ZonaCarril { Carril = 1, X = 10, Y = 10 }];   // los de zonas-camara.json (la 09)
+        var cal = Json(new CalibracionCamara { Analisis = new CalibracionAnalisis { FrecuenciaNominalHz = 2.5 } });
+
+        var (correr, sin) = PlanCamaras.Elegir(Locales(), [Remota(Dto("T3-CAM05", metodo: "CARRILES", calibracion: cal, canal: 5))], baseConCarriles);
+
+        Assert.Empty(correr);
+        Assert.Contains("sin carriles", Assert.Single(sin).Motivo);
+    }
+
+    [Fact]
     public void CamaraSinCalibracionLocalNiDeMaestros_NoCorre()
     {
         var (correr, sin) = PlanCamaras.Elegir(Locales(), [Remota(Dto("T2-CAM07"))], Base());

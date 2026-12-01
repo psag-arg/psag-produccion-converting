@@ -110,8 +110,14 @@ public class GuardarCamaraRequest
     /// <summary>Compatibilidad: CONTEO o CALIDAD, sólo si no vienen <see cref="Cuenta"/> ni <see cref="ControlaCalidad"/>.</summary>
     public string? Funcion { get; set; }
 
-    /// <summary>Zonas y umbrales. Null o vacía = la del appsettings del servicio.</summary>
+    /// <summary>
+    /// Zonas y umbrales. Vacía = la del appsettings del servicio. Null = se conserva la guardada, salvo que
+    /// <see cref="ReemplazarCalibracion"/> sea true (entonces se borra y vuelve a la del servicio).
+    /// </summary>
     public CalibracionCamara? Calibracion { get; set; }
+
+    /// <summary>True: <see cref="Calibracion"/> reemplaza a la guardada aunque venga null (la manda la pantalla de Maestros).</summary>
+    public bool ReemplazarCalibracion { get; set; }
 
     public bool Habilitada { get; set; }
     public bool Activo { get; set; } = true;

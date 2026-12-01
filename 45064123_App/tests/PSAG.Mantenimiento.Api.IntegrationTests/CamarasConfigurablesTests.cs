@@ -248,6 +248,39 @@ public class CamarasConfigurablesTests : CalidadTestBase
     }
 
     [Fact]
+    public async Task PutSinCalibracion_LaConserva_YConReemplazar_VuelveALaDelServicio()
+    {
+        var creada = await Camaras.CrearAsync(Bolsones(), Admin, SoloAdmin);
+        Assert.True(creada.IsSuccess, creada.ErrorMessage);
+        var id = creada.Value!.CamaraId;
+
+        var sinCalibracion = Bolsones();
+        sinCalibracion.Calibracion = null;          // un cliente viejo o un script: no la manda
+        sinCalibracion.Habilitada = false;
+        var r = await Camaras.ActualizarAsync(id, sinCalibracion, Admin, SoloAdmin);
+        Assert.True(r.IsSuccess, r.ErrorMessage);
+        Assert.Equal(900, r.Value!.Calibracion!.Mangas!.Mesa!.Ancho);
+
+        sinCalibracion.ReemplazarCalibracion = true;   // la pantalla: "usar la del servicio"
+        r = await Camaras.ActualizarAsync(id, sinCalibracion, Admin, SoloAdmin);
+        Assert.Null(r.Value!.Calibracion);
+    }
+
+    [Fact]
+    public async Task GrabadorInactivo_LaConfiguracionIgualLoManda()
+    {
+        var grabador = await GrabadorAsync();
+        Assert.True((await Camaras.CrearAsync(Bolsones(grabador.GrabadorId), Admin, SoloAdmin)).IsSuccess);
+        var g = await Context.Grabadores.SingleAsync();
+        g.Activo = false;                             // sólo editando la base
+        await Context.SaveChangesAsync();
+        Context.ChangeTracker.Clear();
+
+        var config = (await Camaras.ObtenerConfiguracionAsync()).Single(c => c.Codigo == "T2-CAM08");
+        Assert.Equal("172.16.9.67", config.Grabador!.Host);   // no cae al grabador del appsettings
+    }
+
+    [Fact]
     public async Task RequestViejo_ConFuncion_SigueAndando()
     {
         var r = await Camaras.CrearAsync(new GuardarCamaraRequest

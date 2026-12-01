@@ -108,9 +108,9 @@ public class TableroService : ITableroService
             VieneDelTurnoAnterior = d.VieneDelTurnoAnterior
         }).ToList();
 
-        // Cámaras de conteo de la línea
+        // Cámaras que analiza el servicio en la línea (cuentan o detectan paradas)
         var camaras = (await _unitOfWork.Camaras.GetListadoAsync(tp.LineaId, incluirInactivas: false, cancellationToken))
-            .Where(c => c.EsConteo && c.Habilitada).ToList();
+            .Where(c => c.LaAnalizaElServicio && c.Habilitada).ToList();
         var codigos = camaras.ToDictionary(c => c.CamaraId, c => c.Codigo);
 
         dto.PendientesDeclarar = detenciones

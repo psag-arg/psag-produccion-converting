@@ -181,12 +181,16 @@ public static partial class PlanCamaras
             {
                 o.Camara = remota.Codigo;
                 o.Api.CarpetaPendientes = Path.Combine(o.Api.CarpetaPendientes, remota.Codigo);
+                // Los carriles de la sección común son los de otra cámara (la 09): una cámara sólo de Maestros trae los suyos.
+                o.Zonas.Carriles = [];
             }
             try
             {
                 AplicarMetodo(o, remota, local);
                 if (conMaestros)
                     CalibracionRemota.Aplicar(o, remota.CalibracionJson!);
+                if (local == null && string.Equals(o.Metodo, MetodosConteo.Carriles, StringComparison.OrdinalIgnoreCase) && o.Zonas.Carriles.Count == 0)
+                    throw new InvalidOperationException("Método CARRILES sin carriles: cargalos en la calibración de Maestros → Cámaras.");
                 AplicarConexion(o, remota);
             }
             catch (InvalidOperationException ex)

@@ -136,7 +136,9 @@ public class CamaraService : ICamaraService
                 DetectaParadas = c.DetectaParadas,
                 CreaDetenciones = c.CreaDetenciones,
                 UmbralDetencionSegundos = DetencionCamaraReglas.UmbralSegundos(c),
-                Grabador = c.Grabador is { Activo: true } g
+                // Aunque el grabador esté inactivo (sólo editando la base: la API no lo deja con cámaras activas) se manda
+                // el de la cámara: nunca se cae en silencio al grabador del appsettings con otra ruta.
+                Grabador = c.Grabador is { } g
                     ? new GrabadorConexionDto { Codigo = g.Codigo, Host = g.Host, PuertoRtsp = g.PuertoRtsp, Credencial = g.Credencial }
                     : null,
                 RutaRtsp = CamaraReglas.RutaEfectiva(c),
@@ -149,8 +151,11 @@ public class CamaraService : ICamaraService
     public async Task<IReadOnlyList<GrabadorDto>> ObtenerGrabadoresAsync(bool incluirInactivos, CancellationToken cancellationToken = default)
     {
         var grabadores = await _unitOfWork.Grabadores.GetListadoAsync(incluirInactivos, cancellationToken);
-        var camaras = await _unitOfWork.Camaras.GetListadoAsync(null, incluirInactivas: false, cancellationToken);
-        return grabadores.Select(g => ADto(g, camaras.Count(c => c.GrabadorId == g.GrabadorId))).ToList();
+        // Sólo para contar: sin los Include del listado de cámaras.
+        var enUso = (await _unitOfWork.Camaras.FindAsync(c => c.Activo && c.GrabadorId != null, cancellationToken))
+            .GroupBy(c => c.GrabadorId!.Value)
+            .ToDictionary(x => x.Key, x => x.Count());
+        return grabadores.Select(g => ADto(g, enUso.GetValueOrDefault(g.GrabadorId))).ToList();
     }
 
     public async Task<Result<GrabadorDto>> CrearGrabadorAsync(
@@ -240,7 +245,10 @@ public class CamaraService : ICamaraService
         {
             c.MetodoDeteccion = CamaraReglas.Normalizar(r.MetodoDeteccion);
             c.CantidadCarriles = r.CantidadCarriles is { } n ? (byte)Math.Clamp(n, 0, byte.MaxValue) : null;   // fuera de 1-16 lo rechaza la validación
-            c.CalibracionJson = CalibracionCamaraReglas.Serializar(r.Calibracion);
+            // Sin calibración en el pedido se conserva la guardada (un cliente viejo o un script no la borra sin querer);
+            // para volver a la del servicio se manda ReemplazarCalibracion = true (lo hace la pantalla de Maestros).
+            if (r.Calibracion != null || r.ReemplazarCalibracion)
+                c.CalibracionJson = CalibracionCamaraReglas.Serializar(r.Calibracion);
         }
         else
         {

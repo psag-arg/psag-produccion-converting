@@ -133,12 +133,23 @@ public sealed class ServicioConteo : BackgroundService
                     foreach (var codigo in corriendo.Keys.ToList())
                     {
                         var sigue = huellas.TryGetValue(codigo, out var huella);
-                        if (sigue && huella == corriendo[codigo].Huella)
+                        var mismaConfiguracion = sigue && huella == corriendo[codigo].Huella;
+                        // Una cámara que no pudo arrancar (sin archivo de claves, host distinto del de Maestros) terminó
+                        // sola: se reintenta en cada refresco (la alerta no se repite, ver _alertasArranque).
+                        if (mismaConfiguracion && !corriendo[codigo].Tarea.IsCompleted)
                             continue;
-                        if (sigue)
+                        if (mismaConfiguracion)
+                            _logger.LogInformation("Cámara {Camara}: no estaba corriendo; se reintenta", codigo);
+                        else if (sigue)
+                        {
                             _logger.LogInformation("Cámara {Camara}: cambió su configuración en Maestros → Cámaras; se reinicia", codigo);
+                            OlvidarAlertasArranque(codigo);
+                        }
                         else
+                        {
                             _logger.LogInformation("Cámara {Camara} deshabilitada en Maestros → Cámaras: se detiene", codigo);
+                            OlvidarAlertasArranque(codigo);
+                        }
                         var (cts, tarea, _) = corriendo[codigo];
                         cts.Cancel();
                         await EsperarAsync(tarea);
@@ -181,6 +192,22 @@ public sealed class ServicioConteo : BackgroundService
         catch (Exception ex) { _logger.LogError(ex, "Error al detener una cámara"); }
     }
 
+    /// <summary>Alertas de arranque ya mandadas (cámara|motivo): una cámara que se reintenta cada refresco no las repite.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _alertasArranque = new(StringComparer.OrdinalIgnoreCase);
+
+    private async Task AlertarArranqueAsync(string codigo, string motivo, CancellationToken ct)
+    {
+        if (_alertasArranque.TryAdd(codigo + "|" + motivo, 0))
+            await AlertarSinConfiguracionAsync(codigo, motivo, ct);
+    }
+
+    /// <summary>La cámara arrancó o cambió su configuración: si vuelve a fallar se alerta de nuevo.</summary>
+    private void OlvidarAlertasArranque(string codigo)
+    {
+        foreach (var clave in _alertasArranque.Keys.Where(k => k.StartsWith(codigo + "|", StringComparison.OrdinalIgnoreCase)))
+            _alertasArranque.TryRemove(clave, out _);
+    }
+
     /// <summary>Manda la alerta SIN_CONFIGURACION (con el motivo) de una cámara habilitada que el servicio no puede leer.</summary>
     private async Task AlertarSinConfiguracionAsync(string codigo, string motivo, CancellationToken ct)
     {
@@ -221,7 +248,7 @@ public sealed class ServicioConteo : BackgroundService
             // Una cámara mal configurada no tira abajo a las otras.
             _logger.LogError("Cámara {Camara} sin credenciales del NVR: {Mensaje}. No se analiza.", opciones.Camara, ex.Message);
             if (opciones.Fuente.HostEsperado != null)
-                await AlertarSinConfiguracionAsync(opciones.Camara, $"Sin credenciales del grabador en el servidor ({Path.GetFileName(opciones.Fuente.ArchivoCredenciales)}).", stoppingToken);
+                await AlertarArranqueAsync(opciones.Camara, $"Sin credenciales del grabador en el servidor ({Path.GetFileName(opciones.Fuente.ArchivoCredenciales)}).", stoppingToken);
             return;
         }
         if (!CredencialesNvr.MismoHost(credenciales.Host, opciones.Fuente.HostEsperado))
@@ -230,9 +257,10 @@ public sealed class ServicioConteo : BackgroundService
             var motivo = $"El grabador de Maestros ({opciones.Fuente.HostEsperado}) no es el del archivo de credenciales " +
                          $"{Path.GetFileName(opciones.Fuente.ArchivoCredenciales)}. Corregí el host en Maestros o la credencial en el servidor.";
             _logger.LogError("Cámara {Camara}: {Motivo} No se analiza.", opciones.Camara, motivo);
-            await AlertarSinConfiguracionAsync(opciones.Camara, motivo, stoppingToken);
+            await AlertarArranqueAsync(opciones.Camara, motivo, stoppingToken);
             return;
         }
+        OlvidarAlertasArranque(opciones.Camara);
         var fuente = new FuenteFfmpeg(opciones.Fuente, _logger, credenciales.Ocultar);
         var publicador = new PublicadorApi(opciones, _httpFactory.CreateClient("api"), _logger);
         VigilanteVideo cadena;
