@@ -62,7 +62,7 @@ public class IndicadoresTests : IDisposable
         var desde = new DateOnly(2026, 11, 1);
         _camaraMangas = new Camara
         {
-            LineaId = _tango2.LineaId, Codigo = "TEST-CAM-10", Nombre = "Cámara 10 mangas", Funcion = FuncionCamara.Conteo,
+            LineaId = _tango2.LineaId, Codigo = "TEST-CAM-10", Nombre = "Cámara 10 mangas", Cuenta = true,
             Magnitud = MagnitudProduccion.Mangas, MetodoDeteccion = MetodoDeteccionCamara.Pasos, CantidadCarriles = 1,
             CuentaProduccionOficial = true, Habilitada = true, CreadoPorUsuarioId = Admin, ModificadoPorUsuarioId = Admin
         };

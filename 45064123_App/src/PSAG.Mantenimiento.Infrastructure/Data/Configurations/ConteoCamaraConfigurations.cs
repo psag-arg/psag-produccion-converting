@@ -15,26 +15,35 @@ public class CamaraConfiguration : IEntityTypeConfiguration<Camara>
     {
         builder.ToTable("CAM_Camaras", "mnt", t =>
         {
-            t.HasCheckConstraint("CK_CAM_Camaras_Funcion", "[Funcion] IN ('CONTEO', 'CALIDAD')");
             t.HasCheckConstraint("CK_CAM_Camaras_Magnitud",
                 "[Magnitud] IS NULL OR [Magnitud] IN ('MANGAS', 'ROLLOS', 'PAQUETES', 'BOLSONES', 'PALLETS')");
             t.HasCheckConstraint("CK_CAM_Camaras_MetodoDeteccion", "[MetodoDeteccion] IS NULL OR [MetodoDeteccion] IN ('CARRILES', 'PASOS')");
             t.HasCheckConstraint("CK_CAM_Camaras_CantidadCarriles", "[CantidadCarriles] IS NULL OR [CantidadCarriles] BETWEEN 1 AND 16");
             t.HasCheckConstraint("CK_CAM_Camaras_Umbral", "[UmbralDetencionSegundos] IS NULL OR [UmbralDetencionSegundos] BETWEEN 30 AND 14400");
             t.HasCheckConstraint("CK_CAM_Camaras_Canal", "[NumeroCanalGrabador] IS NULL OR [NumeroCanalGrabador] BETWEEN 1 AND 999");
-            // Por función: CONTEO necesita magnitud y método; CALIDAD no tiene nada del conteo.
-            t.HasCheckConstraint("CK_CAM_Camaras_PorFuncion",
-                "([Funcion] = 'CONTEO' AND [Magnitud] IS NOT NULL AND [MetodoDeteccion] IS NOT NULL AND ([CreaDetenciones] = 0 OR [DetectaParadas] = 1)) " +
-                "OR ([Funcion] = 'CALIDAD' AND [Magnitud] IS NULL AND [MetodoDeteccion] IS NULL AND [CantidadCarriles] IS NULL " +
-                "AND [DetectaParadas] = 0 AND [CreaDetenciones] = 0 AND [UmbralDetencionSegundos] IS NULL AND [CuentaProduccionOficial] = 0)");
+            t.HasCheckConstraint("CK_CAM_Camaras_Stream", "[StreamGrabador] IS NULL OR [StreamGrabador] IN ('PRINCIPAL', 'SECUNDARIO')");
+            // Script 46: funciones combinables (paradas, conteo, calidad). Mismas reglas que CamaraReglas.MotivoInvalida.
+            t.HasCheckConstraint("CK_CAM_Camaras_Funciones",
+                "([CreaDetenciones] = 0 OR [DetectaParadas] = 1) " +
+                "AND ([Cuenta] = 1 OR ([Magnitud] IS NULL AND [CuentaProduccionOficial] = 0)) " +
+                "AND ([Cuenta] = 0 OR [Magnitud] IS NOT NULL) " +
+                "AND (([Cuenta] = 0 AND [DetectaParadas] = 0) OR [MetodoDeteccion] IS NOT NULL) " +
+                "AND ([Cuenta] = 1 OR [DetectaParadas] = 1 OR ([MetodoDeteccion] IS NULL AND [CantidadCarriles] IS NULL AND [CalibracionJson] IS NULL)) " +
+                "AND ([DetectaParadas] = 1 OR [UmbralDetencionSegundos] IS NULL) " +
+                "AND ([ControlaCalidad] = 1 OR [ModeloCalidadId] IS NULL)");
         });
 
         builder.HasKey(x => x.CamaraId);
         builder.Ignore(x => x.EsConteo);
+        builder.Ignore(x => x.LaAnalizaElServicio);
 
         builder.Property(x => x.Codigo).IsRequired().HasMaxLength(Camara.LargoCodigo);
         builder.Property(x => x.Nombre).IsRequired().HasMaxLength(Camara.LargoNombre);
-        builder.Property(x => x.Funcion).IsRequired().HasMaxLength(10);
+        builder.Property(x => x.StreamGrabador).HasMaxLength(10);
+        builder.Property(x => x.RutaRtsp).HasMaxLength(Camara.LargoRutaRtsp);
+        builder.Property(x => x.CalibracionJson).HasMaxLength(Camara.LargoCalibracion);
+        builder.Property(x => x.Cuenta).IsRequired().HasDefaultValue(false);
+        builder.Property(x => x.ControlaCalidad).IsRequired().HasDefaultValue(false);
         builder.Property(x => x.Magnitud).HasMaxLength(10);
         builder.Property(x => x.MetodoDeteccion).HasMaxLength(10);
         builder.Property(x => x.DetectaParadas).IsRequired().HasDefaultValue(false);
@@ -47,6 +56,8 @@ public class CamaraConfiguration : IEntityTypeConfiguration<Camara>
 
         builder.HasOne(x => x.Linea).WithMany().HasForeignKey(x => x.LineaId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne(x => x.Equipo).WithMany().HasForeignKey(x => x.EquipoId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne(x => x.Grabador).WithMany().HasForeignKey(x => x.GrabadorId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne(x => x.ModeloCalidad).WithMany().HasForeignKey(x => x.ModeloCalidadId).OnDelete(DeleteBehavior.Restrict);
 
         builder.HasIndex(x => x.Codigo).IsUnique().HasDatabaseName("UX_CAM_Camaras_Codigo");
         builder.HasIndex(x => x.LineaId).HasDatabaseName("IX_CAM_Camaras_LineaId");
@@ -142,5 +153,48 @@ public class AlertaCamaraConfiguration : IEntityTypeConfiguration<AlertaCamara>
 
         builder.HasIndex(x => x.IdentificadorExterno).IsUnique().HasDatabaseName("UX_AlertasCamara_IdentificadorExterno");
         builder.HasIndex(x => new { x.CamaraId, x.FechaHoraInicio }).HasDatabaseName("IX_CAM_Alertas_Camara_Inicio");
+    }
+}
+
+/// <summary>Grabadores (NVR) de cámaras: CAM_Grabadores (script 46). Sin credenciales: van en el servidor.</summary>
+public class GrabadorConfiguration : IEntityTypeConfiguration<Grabador>
+{
+    public void Configure(EntityTypeBuilder<Grabador> builder)
+    {
+        builder.ToTable("CAM_Grabadores", "mnt", t =>
+        {
+            t.HasCheckConstraint("CK_CAM_Grabadores_Puerto", "[PuertoRtsp] BETWEEN 1 AND 65535");
+        });
+        builder.HasKey(x => x.GrabadorId);
+        builder.Property(x => x.Codigo).IsRequired().HasMaxLength(Grabador.LargoCodigo);
+        builder.Property(x => x.Nombre).IsRequired().HasMaxLength(Grabador.LargoNombre);
+        builder.Property(x => x.Host).IsRequired().HasMaxLength(Grabador.LargoHost);
+        builder.Property(x => x.Credencial).IsRequired().HasMaxLength(Grabador.LargoCredencial);
+        builder.Property(x => x.PuertoRtsp).IsRequired().HasDefaultValue(554);
+        builder.Property(x => x.Activo).IsRequired().HasDefaultValue(true);
+        builder.Property(x => x.CreadoPorUsuarioId).IsRequired().HasMaxLength(450);
+        builder.Property(x => x.ModificadoPorUsuarioId).IsRequired().HasMaxLength(450);
+        builder.HasIndex(x => x.Codigo).IsUnique().HasDatabaseName("UX_CAM_Grabadores_Codigo");
+    }
+}
+
+/// <summary>Modelos de calidad (qué defecto detecta una cámara): CAM_ModelosCalidad (script 46).</summary>
+public class ModeloCalidadConfiguration : IEntityTypeConfiguration<ModeloCalidad>
+{
+    public void Configure(EntityTypeBuilder<ModeloCalidad> builder)
+    {
+        builder.ToTable("CAM_ModelosCalidad", "mnt", t =>
+        {
+            t.HasCheckConstraint("CK_CAM_ModelosCalidad_Estado", "[Estado] IN ('EN_DESARROLLO', 'DISPONIBLE')");
+        });
+        builder.HasKey(x => x.ModeloCalidadId);
+        builder.Property(x => x.Codigo).IsRequired().HasMaxLength(50);
+        builder.Property(x => x.Nombre).IsRequired().HasMaxLength(100);
+        builder.Property(x => x.Descripcion).HasMaxLength(500);
+        builder.Property(x => x.Estado).IsRequired().HasMaxLength(20);
+        builder.Property(x => x.Activo).IsRequired().HasDefaultValue(true);
+        builder.Property(x => x.CreadoPorUsuarioId).IsRequired().HasMaxLength(450);
+        builder.Property(x => x.ModificadoPorUsuarioId).IsRequired().HasMaxLength(450);
+        builder.HasIndex(x => x.Codigo).IsUnique().HasDatabaseName("UX_CAM_ModelosCalidad_Codigo");
     }
 }

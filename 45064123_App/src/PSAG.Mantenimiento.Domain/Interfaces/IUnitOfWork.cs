@@ -48,6 +48,8 @@ public interface IUnitOfWork : IDisposable
     IConteoCamaraMinutoRepository ConteosCamaraMinuto { get; }
     IParadaCamaraRepository ParadasCamara { get; }
     IAlertaCamaraRepository AlertasCamara { get; }
+    IGrabadorRepository Grabadores { get; }
+    IModeloCalidadRepository ModelosCalidad { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
     Task BeginTransactionAsync(CancellationToken cancellationToken = default);

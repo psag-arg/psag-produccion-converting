@@ -75,7 +75,7 @@ public class TurnoAutomaticoTests : IDisposable
         var asignada = new DateTimeOffset(2026, 10, 1, 0, 0, 0, TimeSpan.Zero);
         _camara = new Camara
         {
-            LineaId = _tango2.LineaId, Codigo = "TEST-CAM-AUTO", Nombre = "Cámara Tango 2", Funcion = FuncionCamara.Conteo,
+            LineaId = _tango2.LineaId, Codigo = "TEST-CAM-AUTO", Nombre = "Cámara Tango 2", Cuenta = true,
             Magnitud = MagnitudProduccion.Mangas, MetodoDeteccion = MetodoDeteccionCamara.Pasos, CantidadCarriles = 1,
             DetectaParadas = true, CreaDetenciones = true, UmbralDetencionSegundos = 300, Habilitada = true,
             CreadoPorUsuarioId = Admin, ModificadoPorUsuarioId = Admin

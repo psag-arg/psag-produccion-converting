@@ -21,6 +21,23 @@ public interface ICamaraRepository : IRepository<Camara>
     Task<Camara?> GetOficialAsync(int lineaId, string magnitud, int? excluirCamaraId, CancellationToken cancellationToken = default);
 }
 
+/// <summary>Grabadores (CAM_Grabadores, script 46).</summary>
+public interface IGrabadorRepository : IRepository<Grabador>
+{
+    /// <summary>Ordenados por código. Sólo lectura.</summary>
+    Task<IReadOnlyList<Grabador>> GetListadoAsync(bool incluirInactivos = false, CancellationToken cancellationToken = default);
+
+    /// <summary>Por código (ya normalizado). Sin seguimiento.</summary>
+    Task<Grabador?> GetByCodigoAsync(string codigo, CancellationToken cancellationToken = default);
+}
+
+/// <summary>Modelos de calidad (CAM_ModelosCalidad, script 46). Los carga el desarrollo por script.</summary>
+public interface IModeloCalidadRepository : IRepository<ModeloCalidad>
+{
+    /// <summary>Activos, ordenados por nombre. Sólo lectura.</summary>
+    Task<IReadOnlyList<ModeloCalidad>> GetActivosAsync(CancellationToken cancellationToken = default);
+}
+
 public interface IConteoCamaraMinutoRepository : IRepository<ConteoCamaraMinuto>
 {
     /// <summary>Claves (minuto, carril) que ya existen para la cámara entre esos minutos, para no duplicar en un reenvío.</summary>

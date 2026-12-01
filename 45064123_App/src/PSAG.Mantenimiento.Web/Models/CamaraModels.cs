@@ -1,6 +1,6 @@
 namespace PSAG.Mantenimiento.Web.Models;
 
-/// <summary>Cámara del maestro único (Maestros → Cámaras, T-798 etapa 4). Espejo del DTO de la API.</summary>
+/// <summary>Cámara del maestro único (Maestros → Cámaras, T-798 etapa 4; configurable desde el script 46). Espejo del DTO de la API.</summary>
 public class CamaraDto
 {
     public int CamaraId { get; set; }
@@ -10,17 +10,36 @@ public class CamaraDto
     public string LineaNombre { get; set; } = string.Empty;
     public int? EquipoId { get; set; }
     public string? EquipoNombre { get; set; }
+
+    // Conexión
+    public int? GrabadorId { get; set; }
+    public string? GrabadorNombre { get; set; }
     public int? NumeroCanalGrabador { get; set; }
-    public string Funcion { get; set; } = "CONTEO";
-    public string? Magnitud { get; set; }
-    public string? MetodoDeteccion { get; set; }
-    public int? CantidadCarriles { get; set; }
+    public string? StreamGrabador { get; set; }
+    public string? RutaRtsp { get; set; }
+    public string? RutaEfectiva { get; set; }
+
+    // Funciones
     public bool DetectaParadas { get; set; }
     public bool CreaDetenciones { get; set; }
     public int? UmbralDetencionSegundos { get; set; }
     public int UmbralSegundos { get; set; } = 300;
     public string UmbralTexto { get; set; } = "5 min";
+    public bool Cuenta { get; set; }
+    public string? Magnitud { get; set; }
+    public string? MetodoDeteccion { get; set; }
+    public int? CantidadCarriles { get; set; }
     public bool CuentaProduccionOficial { get; set; }
+    public bool ControlaCalidad { get; set; }
+    public int? ModeloCalidadId { get; set; }
+    public string? ModeloCalidadNombre { get; set; }
+
+    /// <summary>Compatibilidad: CONTEO si cuenta o detecta paradas; CALIDAD si no (lo calcula la API).</summary>
+    public string Funcion { get; set; } = "CONTEO";
+
+    /// <summary>Calibración de Maestros (null = la del appsettings del servicio).</summary>
+    public CalibracionCamaraDto? Calibracion { get; set; }
+
     public bool Habilitada { get; set; }
     public bool Activo { get; set; } = true;
     public DateTimeOffset? UltimoDatoRecibido { get; set; }
@@ -28,4 +47,110 @@ public class CamaraDto
 
     /// <summary>VERDE, AMARILLO, ROJO o SIN_DATOS (lo calcula la API).</summary>
     public string EstadoUltimoDato { get; set; } = string.Empty;
+
+    /// <summary>La analiza el servicio de conteo (cuenta o detecta paradas): tiene método y calibración.</summary>
+    public bool LaAnalizaElServicio => Cuenta || DetectaParadas;
+}
+
+/// <summary>
+/// Calibración (zonas y umbrales). Misma forma que CalibracionCamara de la API y que una entrada de ConteoCamara:Camaras
+/// del servicio. Todo opcional: vacío = el valor del servicio.
+/// </summary>
+public class CalibracionCamaraDto
+{
+    public CalibracionFuenteDto? Fuente { get; set; }
+    public CalibracionAnalisisDto? Analisis { get; set; }
+    public CalibracionPasosDto? Mangas { get; set; }
+    public CalibracionCarrilesDto? Zonas { get; set; }
+    public CalibracionVigilanciaDto? Vigilancia { get; set; }
+}
+
+public class CalibracionFuenteDto
+{
+    public int? Fps { get; set; }
+    public int? AnchoDecodificado { get; set; }
+    public int? AltoDecodificado { get; set; }
+}
+
+public class CalibracionAnalisisDto
+{
+    public int? SegundosVentana { get; set; }
+    public double? FrecuenciaNominalHz { get; set; }
+    public double? FraccionMinimaNominal { get; set; }
+    public double? AmplitudMinima { get; set; }
+    public int? VentanasParaConfirmar { get; set; }
+    public int? VentanasParaConfirmarArranque { get; set; }
+    public int? SegundosMinimosParada { get; set; }
+}
+
+public class CalibracionRectanguloDto
+{
+    public int X { get; set; }
+    public int Y { get; set; }
+    public int Ancho { get; set; }
+    public int Alto { get; set; }
+}
+
+public class CalibracionPasosDto
+{
+    public int? AnchoImagen { get; set; }
+    public int? AltoImagen { get; set; }
+    public CalibracionRectanguloDto? Mesa { get; set; }
+    public CalibracionRectanguloDto? Rodillo { get; set; }
+    public bool? UsarRodillo { get; set; }
+    public double? UmbralPasoAlto { get; set; }
+    public double? UmbralPasoBajo { get; set; }
+    public double? SegundosMinimosEntrePasos { get; set; }
+    public double? UmbralRodilloGira { get; set; }
+    public double? FraccionRodilloQuieto { get; set; }
+    public double? FraccionRodilloGiraParaMarcha { get; set; }
+    public bool? DescontarMangasEnParada { get; set; }
+    public string? DetectorParadas { get; set; }
+    public double? SegundosSinMangasParaParada { get; set; }
+    public int? MangasParaReanudar { get; set; }
+    public double? SegundosRodilloQuietoParaParada { get; set; }
+}
+
+public class CalibracionCarrilesDto
+{
+    public int? AnchoImagen { get; set; }
+    public int? AltoImagen { get; set; }
+    public List<CalibracionCarrilDto>? Carriles { get; set; }
+}
+
+public class CalibracionCarrilDto
+{
+    public int Carril { get; set; }
+    public int X { get; set; }
+    public int Y { get; set; }
+    public int Lado { get; set; } = 32;
+}
+
+public class CalibracionVigilanciaDto
+{
+    public double? SegundosCongelado { get; set; }
+    public int? SegundosSinVideoParaAlerta { get; set; }
+}
+
+/// <summary>Grabador (NVR) de cámaras. Sin credenciales: sólo el nombre del archivo .env del servidor.</summary>
+public class GrabadorDto
+{
+    public int GrabadorId { get; set; }
+    public string Codigo { get; set; } = string.Empty;
+    public string Nombre { get; set; } = string.Empty;
+    public string Host { get; set; } = string.Empty;
+    public int PuertoRtsp { get; set; } = 554;
+    public string Credencial { get; set; } = "nvr";
+    public bool Activo { get; set; } = true;
+    public int Camaras { get; set; }
+}
+
+/// <summary>Modelo de calidad (qué defecto detecta).</summary>
+public class ModeloCalidadDto
+{
+    public int ModeloCalidadId { get; set; }
+    public string Codigo { get; set; } = string.Empty;
+    public string Nombre { get; set; } = string.Empty;
+    public string? Descripcion { get; set; }
+    public string Estado { get; set; } = string.Empty;
 }

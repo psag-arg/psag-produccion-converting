@@ -8,14 +8,16 @@
 
 <PageTitle>Cámaras - PSAG Produccion</PageTitle>
 
-@* T-798 etapa 4: maestro único de cámaras (diseño 2.4). "Habilitada" es la única fuente de verdad del servicio
-   PSAG_ConteoCamara: corre sólo las habilitadas para las que tiene calibración local. *@
+@* T-798 etapa 4: maestro único de cámaras (diseño 2.4). Script 46: cada cámara se configura entera desde acá (qué hace,
+   conexión y calibración), sin tocar el appsettings del servicio PSAG_ConteoCamara. "Habilitada" es la única fuente de
+   verdad del servicio: la pide cada 5 minutos y reinicia la cámara si cambió su configuración. *@
 <div class="container-fluid">
     <h3 class="mb-1">Cámaras</h3>
     <p class="text-muted">
-        Cada cámara es un dispositivo: línea, canal del grabador y qué hace (conteo o calidad). El servicio de conteo
-        corre <strong>sólo las habilitadas</strong> (las pide cada 5 minutos); el <strong>código</strong> tiene que coincidir con
-        el del <code>appsettings</code> del servicio. Nada se borra: se desactiva.
+        Cada cámara mira un equipo de una línea y puede hacer hasta tres cosas: <strong>detectar paradas</strong>,
+        <strong>contar</strong> (mangas, bolsones, paquetes...) y <strong>controlar calidad</strong>. Acá se carga también
+        cómo se conecta (grabador y canal) y su calibración (zonas y umbrales). El servicio de conteo corre
+        <strong>sólo las habilitadas</strong> y toma los cambios en hasta 5 minutos. Nada se borra: se desactiva.
     </p>
 
     <SwitchInactivos @bind-Mostrar="mostrarInactivas" @bind-Mostrar:after="Cargar"
@@ -40,7 +42,7 @@
             <table class="table table-hover mb-0 align-middle">
                 <thead class="table-light">
                     <tr>
-                        <th>Código</th><th>Nombre</th><th>Línea</th><th class="text-center">Canal</th><th>Qué hace</th>
+                        <th>Código</th><th>Nombre</th><th>Línea</th><th>Conexión</th><th>Qué hace</th>
                         <th>Último dato recibido</th><th class="text-center">Estado</th><th></th>
                     </tr>
                 </thead>
@@ -56,31 +58,41 @@
                                     @if (c.EquipoNombre != null) { <div class="small text-muted">Mira: @c.EquipoNombre</div> }
                                 </td>
                                 <td>@c.LineaNombre</td>
-                                <td class="text-center">@(c.NumeroCanalGrabador?.ToString("00") ?? "-")</td>
+                                <td class="small">@CalibracionUi.TextoConexion(c)</td>
                                 <td class="small">
-                                    @if (c.Funcion == "CONTEO")
+                                    @if (c.DetectaParadas)
                                     {
-                                        <div>Cuenta <strong>@CamarasUi.Unidad(c.Magnitud)</strong> (@(c.MetodoDeteccion == "CARRILES" ? $"{c.CantidadCarriles ?? 0} carriles" : "pasos"))</div>
-                                        @if (c.CuentaProduccionOficial)
-                                        {
-                                            <span class="badge text-bg-primary" title="Alimenta la producción oficial de su magnitud en la línea">Producción oficial</span>
-                                        }
                                         @if (c.CreaDetenciones)
                                         {
-                                            <span class="badge bg-warning text-dark" title="Crea una detención pendiente de declaración cuando la máquina para este tiempo o más">Crea detenciones desde @c.UmbralTexto</span>
-                                        }
-                                        else if (c.DetectaParadas)
-                                        {
-                                            <span class="text-muted">Informa paradas</span>
+                                            <span class="badge bg-warning text-dark me-1" title="Crea una detención pendiente de declaración cuando el equipo para este tiempo o más">Paradas · detención desde @c.UmbralTexto</span>
                                         }
                                         else
                                         {
-                                            <span class="text-muted">Sin paradas</span>
+                                            <span class="badge text-bg-light border me-1">Informa paradas</span>
                                         }
                                     }
-                                    else
+                                    @if (c.Cuenta)
                                     {
-                                        <span>Calidad (defectos)</span>
+                                        <span class="badge text-bg-info me-1">Cuenta @CamarasUi.Unidad(c.Magnitud)</span>
+                                        @if (c.CuentaProduccionOficial)
+                                        {
+                                            <span class="badge text-bg-primary me-1" title="Alimenta la producción oficial de su magnitud en la línea">Producción oficial</span>
+                                        }
+                                    }
+                                    @if (c.ControlaCalidad)
+                                    {
+                                        <span class="badge text-bg-success me-1">Calidad@(c.ModeloCalidadNombre != null ? $": {c.ModeloCalidadNombre}" : "")</span>
+                                    }
+                                    @if (!c.DetectaParadas && !c.Cuenta && !c.ControlaCalidad)
+                                    {
+                                        <span class="text-muted">Sin función</span>
+                                    }
+                                    @if (c.LaAnalizaElServicio)
+                                    {
+                                        <div class="text-muted mt-1">
+                                            @(c.MetodoDeteccion == "CARRILES" ? $"{c.CantidadCarriles ?? 0} carriles" : "Pasos por una zona") ·
+                                            calibración @(c.Calibracion != null ? "de Maestros" : "del servicio")
+                                        </div>
                                     }
                                 </td>
                                 <td>
@@ -123,39 +135,88 @@
         Último dato: verde hasta 5 min, amarillo hasta 30 min, rojo más. Con el turno abierto, si la cámara de producción
         oficial no manda minutos en 5 min se abre la alerta "sin datos" (sin datos no es producción cero).
     </div>
+
+    @* ===================== Grabadores ===================== *@
+    <div class="card mt-4">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <strong>Grabadores</strong>
+            <SiPermiso Opcion="@Opciones.MaestrosCamaras" Accion="AccionPermiso.Alta">
+            <button class="btn btn-outline-primary btn-sm" @onclick="NuevoGrabador"><i class="bi bi-plus-circle me-1"></i>Nuevo grabador</button>
+            </SiPermiso>
+        </div>
+        <div class="card-body p-0 table-responsive">
+            <table class="table table-sm mb-0 align-middle">
+                <thead class="table-light">
+                    <tr><th>Código</th><th>Nombre</th><th>IP o nombre</th><th class="text-center">Puerto RTSP</th><th>Credencial (servidor)</th><th class="text-center">Cámaras</th><th></th></tr>
+                </thead>
+                <tbody>
+                    @if (grabadores.Any())
+                    {
+                        @foreach (var g in grabadores)
+                        {
+                            <tr data-testid="fila-grabador" class="@(g.Activo ? "" : "text-muted")">
+                                <td class="font-monospace">@g.Codigo</td>
+                                <td>@g.Nombre @if (!g.Activo) { <span class="badge bg-secondary ms-1">Inactivo</span> }</td>
+                                <td class="font-monospace">@g.Host</td>
+                                <td class="text-center">@g.PuertoRtsp</td>
+                                <td class="font-monospace small">@(g.Credencial).env</td>
+                                <td class="text-center">@g.Camaras</td>
+                                <td class="text-end">
+                                    <SiPermiso Opcion="@Opciones.MaestrosCamaras" Accion="AccionPermiso.Modificar">
+                                    <button class="btn btn-sm btn-outline-primary" title="Editar" @onclick="() => EditarGrabador(g)"><i class="bi bi-pencil"></i></button>
+                                    </SiPermiso>
+                                </td>
+                            </tr>
+                        }
+                    }
+                    else
+                    {
+                        <tr><td colspan="7" class="text-center text-muted py-3">Sin grabadores cargados: las cámaras usan el grabador del servicio (su appsettings).</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+    <div class="small text-muted mt-2 mb-4">
+        Las claves de los grabadores <strong>no</strong> se cargan acá: el servicio las lee del archivo
+        <code>&lt;credencial&gt;.env</code> en la carpeta de secretos del servidor, y sólo las usa si el grabador de ese
+        archivo es el mismo que el cargado acá.
+    </div>
 </div>
 
+@* ===================== Modal de la cámara ===================== *@
 @if (actual != null)
 {
     <div class="modal fade show d-block" tabindex="-1" style="background-color: var(--psag-velo);">
-        <div class="modal-dialog modal-lg">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable">
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title">@(actual.CamaraId == 0 ? "Nueva" : "Editar") cámara</h5>
                     <button type="button" class="btn-close" @onclick="() => actual = null"></button>
                 </div>
                 <div class="modal-body">
+                    @* --- Datos --- *@
                     <div class="row g-2">
-                        <div class="col-12 col-md-4">
+                        <div class="col-12 col-md-3">
                             <label class="form-label" for="camCodigo">Código *</label>
                             <input id="camCodigo" type="text" class="form-control font-monospace" maxlength="30" placeholder="Ej.: T2-CAM10" @bind="actual.Codigo" />
-                            <div class="form-text">El mismo que en el appsettings del servicio (Camara). Sin espacios.</div>
+                            <div class="form-text">Sin espacios. Es la clave con el servicio.</div>
                         </div>
-                        <div class="col-12 col-md-8">
+                        <div class="col-12 col-md-5">
                             <label class="form-label" for="camNombre">Nombre *</label>
                             <input id="camNombre" type="text" class="form-control" maxlength="100" placeholder="Ej.: Cámara 10 - rebobinadora" @bind="actual.Nombre" />
                         </div>
-                        <div class="col-12 col-md-4">
+                        <div class="col-6 col-md-2">
                             <label class="form-label" for="camLinea">Línea *</label>
                             <select id="camLinea" class="form-select" @bind="actual.LineaId" @bind:after="@(async () => await CargarEquipos(limpiar: true))">
-                                <option value="0">-- Elegí la línea --</option>
+                                <option value="0">-- Elegí --</option>
                                 @foreach (var l in lineas)
                                 {
                                     <option value="@l.LineaId">@l.Nombre</option>
                                 }
                             </select>
                         </div>
-                        <div class="col-12 col-md-5">
+                        <div class="col-6 col-md-2">
                             <label class="form-label" for="camEquipo">Equipo que mira</label>
                             <select id="camEquipo" class="form-select" @bind="actual.EquipoId">
                                 <option value="">-- Sin especificar --</option>
@@ -165,75 +226,277 @@
                                 }
                             </select>
                         </div>
-                        <div class="col-12 col-md-3">
-                            <label class="form-label" for="camCanal">Canal del grabador</label>
+                    </div>
+
+                    @* --- Conexión --- *@
+                    <h6 class="mt-4 mb-2"><i class="bi bi-plug me-1"></i>Conexión</h6>
+                    <div class="row g-2">
+                        <div class="col-12 col-md-4">
+                            <label class="form-label" for="camGrabador">Grabador</label>
+                            <select id="camGrabador" class="form-select" @bind="actual.GrabadorId">
+                                <option value="">-- El del servicio (appsettings) --</option>
+                                @foreach (var g in grabadores.Where(g => g.Activo || g.GrabadorId == actual.GrabadorId))
+                                {
+                                    <option value="@g.GrabadorId">@g.Nombre (@g.Host)</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <label class="form-label" for="camCanal">Canal</label>
                             <input id="camCanal" type="number" min="1" max="999" class="form-control" placeholder="Ej.: 10" @bind="actual.NumeroCanalGrabador" />
                         </div>
-                        <div class="col-12 col-md-4">
-                            <label class="form-label" for="camFuncion">Función *</label>
-                            <select id="camFuncion" class="form-select" @bind="actual.Funcion">
-                                <option value="CONTEO">Conteo de producción</option>
-                                <option value="CALIDAD">Calidad (defectos)</option>
+                        <div class="col-6 col-md-2">
+                            <label class="form-label" for="camStream">Stream</label>
+                            <select id="camStream" class="form-select" @bind="actual.StreamGrabador" disabled="@(actual.GrabadorId == null)">
+                                <option value="">Principal</option>
+                                <option value="SECUNDARIO">Secundario</option>
                             </select>
+                        </div>
+                        <div class="col-12 col-md-4">
+                            <label class="form-label" for="camRuta">Ruta RTSP propia (opcional)</label>
+                            <input id="camRuta" type="text" class="form-control font-monospace" maxlength="200" placeholder="/Streaming/Channels/1001" @bind="actual.RutaRtsp" disabled="@(actual.GrabadorId == null)" />
+                        </div>
+                    </div>
+                    <div class="form-text">
+                        @if (actual.GrabadorId == null)
+                        {
+                            <span>Sin grabador elegido, el servicio usa el de su appsettings y el canal de acá (como hasta ahora).</span>
+                        }
+                        else if (CalibracionUi.RutaEfectiva(actual) is { } ruta)
+                        {
+                            <span>El servicio va a leer <code>@ruta</code> del grabador elegido. La ruta propia (sólo la ruta, sin usuario ni clave) manda sobre canal y stream.</span>
+                        }
+                        else
+                        {
+                            <span class="text-danger">Con grabador, cargá el canal o una ruta propia.</span>
+                        }
+                    </div>
+
+                    @* --- Funciones --- *@
+                    <h6 class="mt-4 mb-2"><i class="bi bi-ui-checks me-1"></i>Qué hace</h6>
+                    <div class="row g-3">
+                        <div class="col-12 col-lg-4">
+                            <div class="border rounded p-3 h-100">
+                                <div class="form-check form-switch">
+                                    <input type="checkbox" class="form-check-input" role="switch" id="camParadas" @bind="actual.DetectaParadas" @bind:after="AlCambiarFunciones" />
+                                    <label class="form-check-label fw-semibold" for="camParadas">Detecta paradas</label>
+                                </div>
+                                @if (actual.DetectaParadas)
+                                {
+                                    <div class="form-check mt-2">
+                                        <input type="checkbox" class="form-check-input" id="camDetenciones" @bind="actual.CreaDetenciones" />
+                                        <label class="form-check-label" for="camDetenciones">Crea detenciones automáticas (pendientes de declaración)</label>
+                                    </div>
+                                    <div class="input-group input-group-sm mt-2">
+                                        <span class="input-group-text">Desde</span>
+                                        <input type="number" min="@UmbralDetencionUi.Minimo(umbralUnidad)" max="@UmbralDetencionUi.Maximo(umbralUnidad)" class="form-control" @bind="umbralValor" disabled="@(!actual.CreaDetenciones)" aria-label="Umbral de detención" />
+                                        <select class="form-select" style="max-width: 110px;" aria-label="Unidad del umbral" @bind="umbralUnidad" disabled="@(!actual.CreaDetenciones)">
+                                            <option value="@UmbralDetencionUi.Minutos">min</option>
+                                            <option value="@UmbralDetencionUi.Segundos">segundos</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-text">@UmbralDetencionUi.TextoAyuda</div>
+                                }
+                                else
+                                {
+                                    <div class="form-text">Registra cuándo el equipo que mira se paró (nosotros detectamos, no frenamos la máquina).</div>
+                                }
+                            </div>
+                        </div>
+                        <div class="col-12 col-lg-4">
+                            <div class="border rounded p-3 h-100">
+                                <div class="form-check form-switch">
+                                    <input type="checkbox" class="form-check-input" role="switch" id="camCuenta" @bind="actual.Cuenta" @bind:after="AlCambiarFunciones" />
+                                    <label class="form-check-label fw-semibold" for="camCuenta">Cuenta producción</label>
+                                </div>
+                                @if (actual.Cuenta)
+                                {
+                                    <label class="form-label mt-2" for="camMagnitud">Qué cuenta *</label>
+                                    <select id="camMagnitud" class="form-select form-select-sm" @bind="actual.Magnitud">
+                                        <option value="">-- Elegí --</option>
+                                        <option value="MANGAS">Mangas</option>
+                                        <option value="ROLLOS">Rollos</option>
+                                        <option value="PAQUETES">Paquetes</option>
+                                        <option value="BOLSONES">Bolsones</option>
+                                        <option value="PALLETS">Pallets</option>
+                                    </select>
+                                    <div class="form-check mt-2">
+                                        <input type="checkbox" class="form-check-input" id="camOficial" @bind="actual.CuentaProduccionOficial" />
+                                        <label class="form-check-label" for="camOficial">Cuenta la producción oficial (una sola por línea y magnitud)</label>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <div class="form-text">Cuenta lo que pasa por una zona (mangas, bolsones, paquetes) o por carriles (rollos).</div>
+                                }
+                            </div>
+                        </div>
+                        <div class="col-12 col-lg-4">
+                            <div class="border rounded p-3 h-100">
+                                <div class="form-check form-switch">
+                                    <input type="checkbox" class="form-check-input" role="switch" id="camCalidad" @bind="actual.ControlaCalidad" />
+                                    <label class="form-check-label fw-semibold" for="camCalidad">Controla calidad</label>
+                                </div>
+                                @if (actual.ControlaCalidad)
+                                {
+                                    <label class="form-label mt-2" for="camModelo">Qué defecto busca</label>
+                                    <select id="camModelo" class="form-select form-select-sm" @bind="actual.ModeloCalidadId">
+                                        <option value="">-- Detector externo (punto de control de calidad) --</option>
+                                        @foreach (var m in modelos)
+                                        {
+                                            <option value="@m.ModeloCalidadId">@m.Nombre@(m.Estado == "EN_DESARROLLO" ? " (en desarrollo)" : "")</option>
+                                        }
+                                    </select>
+                                    @if (modelos.FirstOrDefault(m => m.ModeloCalidadId == actual.ModeloCalidadId) is { } modelo)
+                                    {
+                                        <div class="form-text">@modelo.Descripcion</div>
+                                    }
+                                }
+                                else
+                                {
+                                    <div class="form-text">Detecta defectos del producto con un modelo entrenado (cada modelo nuevo se agrega a la lista cuando está hecho).</div>
+                                }
+                            </div>
                         </div>
                     </div>
 
-                    @if (actual.Funcion == "CONTEO")
+                    @* --- Método y calibración (sólo si la analiza el servicio de conteo) --- *@
+                    @if (actual.LaAnalizaElServicio)
                     {
-                        <hr />
+                        <h6 class="mt-4 mb-2"><i class="bi bi-bounding-box me-1"></i>Análisis del video</h6>
                         <div class="row g-2">
-                            <div class="col-12 col-md-4">
-                                <label class="form-label" for="camMagnitud">Qué cuenta *</label>
-                                <select id="camMagnitud" class="form-select" @bind="actual.Magnitud">
-                                    <option value="">-- Elegí --</option>
-                                    <option value="MANGAS">Mangas</option>
-                                    <option value="ROLLOS">Rollos</option>
-                                    <option value="PAQUETES">Paquetes</option>
-                                    <option value="BOLSONES">Bolsones</option>
-                                    <option value="PALLETS">Pallets</option>
-                                </select>
-                            </div>
-                            <div class="col-12 col-md-4">
+                            <div class="col-12 col-md-5">
                                 <label class="form-label" for="camMetodo">Método *</label>
-                                <select id="camMetodo" class="form-select" @bind="actual.MetodoDeteccion">
+                                <select id="camMetodo" class="form-select" @bind="actual.MetodoDeteccion" @bind:after="AlCambiarMetodo">
                                     <option value="">-- Elegí --</option>
-                                    <option value="CARRILES">Carriles (brillo, como la 09)</option>
-                                    <option value="PASOS">Pasos por una zona (como la 10 y la 8)</option>
+                                    <option value="PASOS">Pasos por una zona (mangas, bolsones, paquetes)</option>
+                                    <option value="CARRILES">Carriles (rollos a la salida de la cortadora)</option>
                                 </select>
                             </div>
-                            <div class="col-12 col-md-4">
-                                <label class="form-label" for="camCarriles">Carriles</label>
-                                <input id="camCarriles" type="number" min="1" max="16" class="form-control" placeholder="4 en la 09, 1 en la 10" @bind="actual.CantidadCarriles" />
+                            @if (actual.MetodoDeteccion == CalibracionUi.Carriles)
+                            {
+                                <div class="col-6 col-md-2">
+                                    <label class="form-label" for="camCarriles">Carriles</label>
+                                    <input id="camCarriles" type="number" min="1" max="16" class="form-control" @bind="actual.CantidadCarriles" />
+                                </div>
+                            }
+                            <div class="col-12 col-md-5 d-flex align-items-end">
+                                <div class="form-check form-switch mb-2">
+                                    <input type="checkbox" class="form-check-input" role="switch" id="camCalibrar" checked="@(cal != null)" @onchange="AlternarCalibracion" disabled="@(string.IsNullOrEmpty(actual.MetodoDeteccion))" />
+                                    <label class="form-check-label" for="camCalibrar">Calibrar desde acá (si no, usa la calibración del servicio)</label>
+                                </div>
                             </div>
                         </div>
-                        <div class="form-check mt-3">
-                            <input type="checkbox" class="form-check-input" id="camOficial" @bind="actual.CuentaProduccionOficial" />
-                            <label class="form-check-label" for="camOficial">Cuenta la producción oficial (una sola por línea y magnitud)</label>
-                        </div>
-                        <div class="form-check">
-                            <input type="checkbox" class="form-check-input" id="camParadas" @bind="actual.DetectaParadas" />
-                            <label class="form-check-label" for="camParadas">Detecta paradas</label>
-                        </div>
-                        <div class="form-check mb-2">
-                            <input type="checkbox" class="form-check-input" id="camDetenciones" @bind="actual.CreaDetenciones" disabled="@(!actual.DetectaParadas)" />
-                            <label class="form-check-label" for="camDetenciones">Crea detenciones automáticas (pendientes de declaración)</label>
-                        </div>
-                        <div class="input-group" style="max-width: 320px;">
-                            <span class="input-group-text">Desde</span>
-                            <input type="number" min="@UmbralDetencionUi.Minimo(umbralUnidad)" max="@UmbralDetencionUi.Maximo(umbralUnidad)" class="form-control" @bind="umbralValor" disabled="@(!actual.CreaDetenciones)" aria-label="Umbral de detención" />
-                            <select class="form-select" style="max-width: 130px;" aria-label="Unidad del umbral" @bind="umbralUnidad" disabled="@(!actual.CreaDetenciones)">
-                                <option value="@UmbralDetencionUi.Minutos">min</option>
-                                <option value="@UmbralDetencionUi.Segundos">segundos</option>
-                            </select>
-                            <span class="input-group-text">de parada</span>
-                        </div>
-                        <div class="form-text">@UmbralDetencionUi.TextoAyuda Las paradas más cortas (microcortes) sólo quedan en el log de paradas.</div>
+
+                        @if (cal != null && actual.MetodoDeteccion == CalibracionUi.Pasos && cal.Mangas is { } p)
+                        {
+                            <div class="row g-3 mt-1">
+                                <div class="col-12 col-lg-7">
+                                    <div class="row g-2">
+                                        <div class="col-6 col-md-3"><label class="form-label small">Ancho imagen</label><input type="number" class="form-control form-control-sm" @bind="p.AnchoImagen" /></div>
+                                        <div class="col-6 col-md-3"><label class="form-label small">Alto imagen</label><input type="number" class="form-control form-control-sm" @bind="p.AltoImagen" /></div>
+                                        <div class="col-12 small text-muted">Px de la imagen original de la cámara (2560 x 1440 en las Hikvision de la planta).</div>
+                                    </div>
+                                    <div class="fw-semibold small mt-2">Zona por donde pasan <span class="badge" style="background:#0d6efd">azul</span></div>
+                                    <div class="row g-2">
+                                        <div class="col-3"><label class="form-label small">X</label><input type="number" class="form-control form-control-sm" @bind="p.Mesa!.X" /></div>
+                                        <div class="col-3"><label class="form-label small">Y</label><input type="number" class="form-control form-control-sm" @bind="p.Mesa!.Y" /></div>
+                                        <div class="col-3"><label class="form-label small">Ancho</label><input type="number" class="form-control form-control-sm" @bind="p.Mesa!.Ancho" /></div>
+                                        <div class="col-3"><label class="form-label small">Alto</label><input type="number" class="form-control form-control-sm" @bind="p.Mesa!.Alto" /></div>
+                                    </div>
+                                    <div class="form-check mt-2">
+                                        <input type="checkbox" class="form-check-input" id="calRodillo" @bind="UsarRodillo" />
+                                        <label class="form-check-label small" for="calRodillo">Mirar además un rodillo para saber si el equipo gira <span class="badge" style="background:#198754">verde</span></label>
+                                    </div>
+                                    @if (UsarRodillo && p.Rodillo is { } r)
+                                    {
+                                        <div class="row g-2">
+                                            <div class="col-3"><input type="number" class="form-control form-control-sm" aria-label="Rodillo X" @bind="r.X" /></div>
+                                            <div class="col-3"><input type="number" class="form-control form-control-sm" aria-label="Rodillo Y" @bind="r.Y" /></div>
+                                            <div class="col-3"><input type="number" class="form-control form-control-sm" aria-label="Rodillo ancho" @bind="r.Ancho" /></div>
+                                            <div class="col-3"><input type="number" class="form-control form-control-sm" aria-label="Rodillo alto" @bind="r.Alto" /></div>
+                                        </div>
+                                    }
+                                    <div class="row g-2 mt-1">
+                                        <div class="col-6 col-md-3"><label class="form-label small" title="Movimiento (0-255) que marca que empieza a pasar algo">Umbral alto</label><input type="number" step="0.5" class="form-control form-control-sm" @bind="p.UmbralPasoAlto" /></div>
+                                        <div class="col-6 col-md-3"><label class="form-label small" title="Debajo de esto terminó de pasar">Umbral bajo</label><input type="number" step="0.5" class="form-control form-control-sm" @bind="p.UmbralPasoBajo" /></div>
+                                        <div class="col-6 col-md-3"><label class="form-label small" title="Dos pasos más juntos que esto son el mismo">Mín. entre pasos (s)</label><input type="number" step="0.1" class="form-control form-control-sm" @bind="p.SegundosMinimosEntrePasos" /></div>
+                                        <div class="col-6 col-md-3"><label class="form-label small">Cuadros por segundo</label><input type="number" min="1" max="30" class="form-control form-control-sm" @bind="cal.Fuente!.Fps" /></div>
+                                    </div>
+                                    <details class="mt-2">
+                                        <summary class="small">Avanzado (vacío = valor del servicio)</summary>
+                                        <div class="row g-2 mt-1">
+                                            @if (actual.DetectaParadas)
+                                            {
+                                                <div class="col-6 col-md-4">
+                                                    <label class="form-label small">Detector de paradas</label>
+                                                    <select class="form-select form-select-sm" @bind="p.DetectorParadas">
+                                                        <option value="">Por defecto (ventanas)</option>
+                                                        <option value="VENTANAS">Ventanas de 10 s</option>
+                                                        <option value="MANGAS">Por pasos (T-784)</option>
+                                                    </select>
+                                                </div>
+                                                <div class="col-6 col-md-4"><label class="form-label small" title="Ventanas de 10 s seguidas en marcha para cerrar una parada (6 = 60 s)">Ventanas para arrancar</label><input type="number" min="0" max="60" class="form-control form-control-sm" @bind="cal.Analisis!.VentanasParaConfirmarArranque" /></div>
+                                                <div class="col-6 col-md-4"><label class="form-label small">Parada mínima (s)</label><input type="number" min="0" class="form-control form-control-sm" @bind="cal.Analisis!.SegundosMinimosParada" /></div>
+                                                <div class="col-6 col-md-4"><label class="form-label small" title="Regla E: fracción de cuadros con el rodillo girando para dar marcha (0 a 1)">Rodillo gira para marcha</label><input type="number" step="0.05" min="0" max="1" class="form-control form-control-sm" @bind="p.FraccionRodilloGiraParaMarcha" /></div>
+                                                <div class="col-6 col-md-4">
+                                                    <label class="form-label small" title="Regla F: lo que se mueve con la parada abierta no cuenta">Durante una parada</label>
+                                                    <select class="form-select form-select-sm" @bind="DescontarEnParada">
+                                                        <option value="">Por defecto (no cuenta)</option>
+                                                        <option value="true">No cuenta</option>
+                                                        <option value="false">Cuenta igual</option>
+                                                    </select>
+                                                </div>
+                                            }
+                                            <div class="col-6 col-md-4"><label class="form-label small">Ancho de análisis (px)</label><input type="number" class="form-control form-control-sm" @bind="cal.Fuente!.AnchoDecodificado" /></div>
+                                            <div class="col-6 col-md-4"><label class="form-label small">Alto de análisis (px)</label><input type="number" class="form-control form-control-sm" @bind="cal.Fuente!.AltoDecodificado" /></div>
+                                        </div>
+                                    </details>
+                                </div>
+                                <div class="col-12 col-lg-5">
+                                    @Dibujo(p.AnchoImagen ?? CalibracionUi.AnchoImagenPasos, p.AltoImagen ?? CalibracionUi.AltoImagenPasos)
+                                </div>
+                            </div>
+                        }
+                        else if (cal != null && actual.MetodoDeteccion == CalibracionUi.Carriles && cal.Zonas is { } z)
+                        {
+                            <div class="row g-3 mt-1">
+                                <div class="col-12 col-lg-7">
+                                    <div class="row g-2">
+                                        <div class="col-6 col-md-3"><label class="form-label small">Ancho imagen</label><input type="number" class="form-control form-control-sm" @bind="z.AnchoImagen" /></div>
+                                        <div class="col-6 col-md-3"><label class="form-label small">Alto imagen</label><input type="number" class="form-control form-control-sm" @bind="z.AltoImagen" /></div>
+                                        <div class="col-6 col-md-3"><label class="form-label small">Cuadros por segundo</label><input type="number" min="1" max="30" class="form-control form-control-sm" @bind="cal.Fuente!.Fps" /></div>
+                                        <div class="col-6 col-md-3"><label class="form-label small" title="Rollos por segundo por carril a velocidad normal">Frecuencia normal</label><input type="number" step="0.01" class="form-control form-control-sm" @bind="cal.Analisis!.FrecuenciaNominalHz" /></div>
+                                    </div>
+                                    <table class="table table-sm mt-2 mb-1">
+                                        <thead><tr><th>Carril</th><th>X</th><th>Y</th><th>Lado</th><th></th></tr></thead>
+                                        <tbody>
+                                            @foreach (var k in z.Carriles!)
+                                            {
+                                                <tr>
+                                                    <td><input type="number" min="1" max="16" class="form-control form-control-sm" style="max-width:70px" @bind="k.Carril" /></td>
+                                                    <td><input type="number" class="form-control form-control-sm" @bind="k.X" /></td>
+                                                    <td><input type="number" class="form-control form-control-sm" @bind="k.Y" /></td>
+                                                    <td><input type="number" min="4" max="512" class="form-control form-control-sm" @bind="k.Lado" /></td>
+                                                    <td><button type="button" class="btn btn-sm btn-outline-danger" title="Quitar" @onclick="() => z.Carriles!.Remove(k)"><i class="bi bi-x"></i></button></td>
+                                                </tr>
+                                            }
+                                        </tbody>
+                                    </table>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="AgregarCarril" disabled="@(z.Carriles!.Count >= 16)"><i class="bi bi-plus"></i> Carril</button>
+                                    <div class="form-text">Cada carril es un cuadrado (de "lado" px) centrado en X, Y, sobre los rollos que pasan.</div>
+                                </div>
+                                <div class="col-12 col-lg-5">
+                                    @Dibujo(z.AnchoImagen ?? CalibracionUi.AnchoImagenCarriles, z.AltoImagen ?? CalibracionUi.AltoImagenCarriles)
+                                </div>
+                            </div>
+                        }
                     }
 
                     <hr />
                     <div class="form-check form-switch">
                         <input type="checkbox" class="form-check-input" role="switch" id="camHabilitada" @bind="actual.Habilitada" disabled="@(!actual.Activo)" />
-                        <label class="form-check-label" for="camHabilitada"><strong>Habilitada</strong>: el servicio la corre (si tiene su calibración)</label>
+                        <label class="form-check-label" for="camHabilitada"><strong>Habilitada</strong>: el servicio la corre</label>
                     </div>
                     <div class="form-check">
                         <input type="checkbox" class="form-check-input" id="camActivo" @bind="actual.Activo" />
@@ -241,7 +504,7 @@
                     </div>
                     @if (!string.IsNullOrEmpty(errorModal))
                     {
-                        <div class="alert alert-danger mt-3 mb-0">@errorModal</div>
+                        <div class="alert alert-danger mt-3 mb-0" data-testid="error-camara">@errorModal</div>
                     }
                 </div>
                 <div class="modal-footer">
@@ -253,15 +516,84 @@
     </div>
 }
 
+@* ===================== Modal del grabador ===================== *@
+@if (grabadorActual != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: var(--psag-velo);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">@(grabadorActual.GrabadorId == 0 ? "Nuevo" : "Editar") grabador</h5>
+                    <button type="button" class="btn-close" @onclick="() => grabadorActual = null"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-2">
+                        <div class="col-5">
+                            <label class="form-label" for="grabCodigo">Código *</label>
+                            <input id="grabCodigo" type="text" class="form-control font-monospace" maxlength="30" placeholder="NVR-PLANTA" @bind="grabadorActual.Codigo" />
+                        </div>
+                        <div class="col-7">
+                            <label class="form-label" for="grabNombre">Nombre *</label>
+                            <input id="grabNombre" type="text" class="form-control" maxlength="100" placeholder="Grabador de planta" @bind="grabadorActual.Nombre" />
+                        </div>
+                        <div class="col-8">
+                            <label class="form-label" for="grabHost">IP o nombre *</label>
+                            <input id="grabHost" type="text" class="form-control font-monospace" maxlength="100" placeholder="172.16.9.67" @bind="grabadorActual.Host" />
+                        </div>
+                        <div class="col-4">
+                            <label class="form-label" for="grabPuerto">Puerto RTSP</label>
+                            <input id="grabPuerto" type="number" min="1" max="65535" class="form-control" @bind="grabadorActual.PuertoRtsp" />
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label" for="grabCredencial">Credencial *</label>
+                            <div class="input-group">
+                                <input id="grabCredencial" type="text" class="form-control font-monospace" maxlength="40" placeholder="nvr" @bind="grabadorActual.Credencial" />
+                                <span class="input-group-text">.env</span>
+                            </div>
+                            <div class="form-text">
+                                Nombre del archivo de claves en la carpeta de secretos del servidor (lo prepara IT o desarrollo).
+                                La clave nunca se carga en la web.
+                            </div>
+                        </div>
+                    </div>
+                    @if (grabadorActual.GrabadorId != 0)
+                    {
+                        <div class="form-check mt-3">
+                            <input type="checkbox" class="form-check-input" id="grabActivo" @bind="grabadorActual.Activo" />
+                            <label class="form-check-label" for="grabActivo">Activo</label>
+                        </div>
+                    }
+                    @if (!string.IsNullOrEmpty(errorGrabador))
+                    {
+                        <div class="alert alert-danger mt-3 mb-0">@errorGrabador</div>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="() => grabadorActual = null">Cancelar</button>
+                    <button type="button" class="btn btn-primary" disabled="@guardando" @onclick="@(async () => await GuardarGrabador())">Guardar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
 @code {
     private List<CamaraDto> camaras = new();
     private List<LineaDto> lineas = new();
     private List<EquipoDto> equipos = new();
+    private List<GrabadorDto> grabadores = new();
+    private List<ModeloCalidadDto> modelos = new();
     private bool mostrarInactivas;
     private bool guardando;
     private string? errorCarga;
     private string? errorModal;
+    private string? errorGrabador;
     private CamaraDto? actual;
+    private GrabadorDto? grabadorActual;
+
+    /// <summary>Calibración en edición (null = la del servicio).</summary>
+    private CalibracionCamaraDto? cal;
+
     private int umbralValor = UmbralDetencionUi.MinutosPorDefecto;
     private string umbralUnidad = UmbralDetencionUi.Minutos;
 
@@ -275,6 +607,14 @@
         {
             Console.WriteLine($"Error cargando líneas: {ex.Message}");
         }
+        try
+        {
+            modelos = await CamarasService.GetModelosCalidadAsync();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error cargando modelos de calidad: {ex.Message}");
+        }
         await Cargar();
     }
 
@@ -284,6 +624,7 @@
         try
         {
             camaras = await CamarasService.GetCamarasAsync(incluirInactivas: mostrarInactivas);
+            grabadores = await CamarasService.GetGrabadoresAsync(incluirInactivos: mostrarInactivas);
         }
         catch (Exception ex)
         {
@@ -302,7 +643,8 @@
     private void Nueva()
     {
         errorModal = null;
-        actual = new CamaraDto { Activo = true, Funcion = "CONTEO", DetectaParadas = true, LineaId = lineas.Count == 1 ? lineas[0].LineaId : 0 };
+        actual = new CamaraDto { Activo = true, DetectaParadas = true, Cuenta = true, MetodoDeteccion = CalibracionUi.Pasos, LineaId = lineas.Count == 1 ? lineas[0].LineaId : 0 };
+        cal = null;
         (umbralValor, umbralUnidad) = UmbralDetencionUi.Leer(actual);
         _ = CargarEquipos(limpiar: false);
     }
@@ -313,14 +655,124 @@
         actual = new CamaraDto
         {
             CamaraId = c.CamaraId, Codigo = c.Codigo, Nombre = c.Nombre, LineaId = c.LineaId, EquipoId = c.EquipoId,
-            NumeroCanalGrabador = c.NumeroCanalGrabador, Funcion = c.Funcion, Magnitud = c.Magnitud, MetodoDeteccion = c.MetodoDeteccion,
-            CantidadCarriles = c.CantidadCarriles, DetectaParadas = c.DetectaParadas, CreaDetenciones = c.CreaDetenciones,
-            UmbralDetencionSegundos = c.UmbralDetencionSegundos, CuentaProduccionOficial = c.CuentaProduccionOficial,
+            GrabadorId = c.GrabadorId, NumeroCanalGrabador = c.NumeroCanalGrabador, StreamGrabador = c.StreamGrabador, RutaRtsp = c.RutaRtsp,
+            DetectaParadas = c.DetectaParadas, CreaDetenciones = c.CreaDetenciones, UmbralDetencionSegundos = c.UmbralDetencionSegundos,
+            Cuenta = c.Cuenta, Magnitud = c.Magnitud, MetodoDeteccion = c.MetodoDeteccion, CantidadCarriles = c.CantidadCarriles,
+            CuentaProduccionOficial = c.CuentaProduccionOficial, ControlaCalidad = c.ControlaCalidad, ModeloCalidadId = c.ModeloCalidadId,
             Habilitada = c.Habilitada, Activo = c.Activo
         };
+        cal = c.Calibracion != null ? Completar(CalibracionUi.Copiar(c.Calibracion)!, c.MetodoDeteccion, c.CantidadCarriles) : null;
         (umbralValor, umbralUnidad) = UmbralDetencionUi.Leer(actual);
         _ = CargarEquipos(limpiar: false);
     }
+
+    /// <summary>Deja las secciones del método listas para editar (sin nulos donde hay inputs).</summary>
+    private static CalibracionCamaraDto Completar(CalibracionCamaraDto c, string? metodo, int? carriles)
+    {
+        var inicial = CalibracionUi.Inicial(metodo, carriles);
+        c.Fuente ??= new CalibracionFuenteDto();
+        c.Analisis ??= new CalibracionAnalisisDto();
+        if (metodo == CalibracionUi.Carriles)
+        {
+            c.Zonas ??= inicial.Zonas;
+            c.Zonas!.Carriles ??= inicial.Zonas!.Carriles;
+        }
+        else
+        {
+            c.Mangas ??= inicial.Mangas;
+            c.Mangas!.Mesa ??= inicial.Mangas!.Mesa;
+            if (c.Mangas.UsarRodillo == true) c.Mangas.Rodillo ??= RodilloInicial();
+        }
+        return c;
+    }
+
+    private static CalibracionRectanguloDto RodilloInicial() => new() { X = 240, Y = 80, Ancho = 320, Alto = 480 };
+
+    private void AlternarCalibracion(ChangeEventArgs e)
+    {
+        if (actual == null) return;
+        cal = e.Value is true ? Completar(new CalibracionCamaraDto(), actual.MetodoDeteccion, actual.CantidadCarriles) : null;
+    }
+
+    private void AlCambiarMetodo()
+    {
+        if (actual != null && cal != null && !string.IsNullOrEmpty(actual.MetodoDeteccion))
+            cal = Completar(cal, actual.MetodoDeteccion, actual.CantidadCarriles);
+    }
+
+    private void AlCambiarFunciones()
+    {
+        if (actual == null) return;
+        if (!actual.DetectaParadas) actual.CreaDetenciones = false;
+        if (!actual.Cuenta) actual.CuentaProduccionOficial = false;
+        if (actual.LaAnalizaElServicio && string.IsNullOrEmpty(actual.MetodoDeteccion)) actual.MetodoDeteccion = CalibracionUi.Pasos;
+    }
+
+    private bool UsarRodillo
+    {
+        get => cal?.Mangas?.UsarRodillo == true;
+        set
+        {
+            if (cal?.Mangas == null) return;
+            cal.Mangas.UsarRodillo = value;
+            if (value) cal.Mangas.Rodillo ??= RodilloInicial();
+        }
+    }
+
+    private string DescontarEnParada
+    {
+        get => cal?.Mangas?.DescontarMangasEnParada switch { true => "true", false => "false", _ => "" };
+        set
+        {
+            if (cal?.Mangas == null) return;
+            cal.Mangas.DescontarMangasEnParada = value switch { "true" => true, "false" => false, _ => null };
+        }
+    }
+
+    private void AgregarCarril()
+    {
+        if (cal?.Zonas?.Carriles is not { } lista) return;
+        var n = lista.Count == 0 ? 1 : lista.Max(k => k.Carril) + 1;
+        lista.Add(new CalibracionCarrilDto { Carril = Math.Min(n, 16), X = (cal.Zonas.AnchoImagen ?? CalibracionUi.AnchoImagenCarriles) / 2, Y = (cal.Zonas.AltoImagen ?? CalibracionUi.AltoImagenCarriles) / 2, Lado = 32 });
+    }
+
+    /// <summary>Dibujo a escala de la imagen de la cámara con las zonas (azul: pasos; verde: rodillo; naranja: carriles).</summary>
+    private RenderFragment Dibujo(int ancho, int alto) => __builder =>
+    {
+        var letra = Math.Max(12, ancho / 40);
+        var trazo = Math.Max(2, ancho / 400);
+        <svg viewBox="0 0 @ancho @alto" class="w-100 border rounded bg-body-tertiary" role="img" aria-label="Zonas de la cámara" data-testid="dibujo-zonas">
+            <rect x="0" y="0" width="@ancho" height="@alto" fill="none" stroke="currentColor" stroke-opacity="0.3" stroke-width="@trazo" />
+            @if (cal?.Mangas is { } p && actual?.MetodoDeteccion == CalibracionUi.Pasos)
+            {
+                @if (p.Mesa is { } m)
+                {
+                    <g data-testid="zona-pasos">
+                        <rect x="@m.X" y="@m.Y" width="@m.Ancho" height="@m.Alto" fill="#0d6efd" fill-opacity="0.15" stroke="#0d6efd" stroke-width="@trazo" />
+                        <text x="@(m.X + trazo * 3)" y="@(m.Y + letra)" font-size="@letra" fill="#0d6efd">zona</text>
+                    </g>
+                }
+                @if (p.UsarRodillo == true && p.Rodillo is { } r)
+                {
+                    <g data-testid="zona-rodillo">
+                        <rect x="@r.X" y="@r.Y" width="@r.Ancho" height="@r.Alto" fill="#198754" fill-opacity="0.15" stroke="#198754" stroke-width="@trazo" />
+                        <text x="@(r.X + trazo * 3)" y="@(r.Y + letra)" font-size="@letra" fill="#198754">rodillo</text>
+                    </g>
+                }
+            }
+            @if (cal?.Zonas?.Carriles is { } carriles && actual?.MetodoDeteccion == CalibracionUi.Carriles)
+            {
+                @foreach (var k in carriles)
+                {
+                    <g data-testid="zona-carril">
+                        <rect x="@(k.X - k.Lado / 2)" y="@(k.Y - k.Lado / 2)" width="@k.Lado" height="@k.Lado" fill="#fd7e14" fill-opacity="0.4" stroke="#fd7e14" stroke-width="@trazo" />
+                        <text x="@k.X" y="@(k.Y - k.Lado / 2 - trazo * 2)" font-size="@letra" text-anchor="middle" fill="#fd7e14">@k.Carril</text>
+                    </g>
+                }
+            }
+        </svg>
+        <div class="form-text">Imagen de @ancho x @alto px. Para ubicar las zonas, compararlas con una foto de la cámara.</div>
+    };
 
     private async Task Guardar()
     {
@@ -328,9 +780,13 @@
         guardando = true;
         try
         {
-            if (actual.Funcion == "CONTEO" && actual.CreaDetenciones)
+            if (actual.DetectaParadas && actual.CreaDetenciones)
                 UmbralDetencionUi.Aplicar(actual, umbralValor, umbralUnidad);
-            if (!actual.DetectaParadas) actual.CreaDetenciones = false;
+            if (!actual.DetectaParadas) { actual.CreaDetenciones = false; actual.UmbralDetencionSegundos = null; }
+            if (actual.GrabadorId == null) { actual.StreamGrabador = null; actual.RutaRtsp = null; }
+            if (string.IsNullOrWhiteSpace(actual.StreamGrabador)) actual.StreamGrabador = null;
+            if (string.IsNullOrWhiteSpace(actual.RutaRtsp)) actual.RutaRtsp = null;
+            actual.Calibracion = actual.LaAnalizaElServicio ? CalibracionUi.Limpiar(cal, actual.MetodoDeteccion) : null;
             var (camara, error) = await CamarasService.GuardarAsync(actual);
             if (camara == null)
             {
@@ -338,6 +794,7 @@
                 return;
             }
             actual = null;
+            cal = null;
             await Cargar();
         }
         finally
@@ -355,6 +812,43 @@
             errorCarga = error;
             await Cargar();
             if (error != null) errorCarga = error;
+        }
+        finally
+        {
+            guardando = false;
+        }
+    }
+
+    private void NuevoGrabador()
+    {
+        errorGrabador = null;
+        grabadorActual = new GrabadorDto();
+    }
+
+    private void EditarGrabador(GrabadorDto g)
+    {
+        errorGrabador = null;
+        grabadorActual = new GrabadorDto
+        {
+            GrabadorId = g.GrabadorId, Codigo = g.Codigo, Nombre = g.Nombre, Host = g.Host, PuertoRtsp = g.PuertoRtsp,
+            Credencial = g.Credencial, Activo = g.Activo
+        };
+    }
+
+    private async Task GuardarGrabador()
+    {
+        if (grabadorActual == null) return;
+        guardando = true;
+        try
+        {
+            var (grabador, error) = await CamarasService.GuardarGrabadorAsync(grabadorActual);
+            if (grabador == null)
+            {
+                errorGrabador = error;
+                return;
+            }
+            grabadorActual = null;
+            await Cargar();
         }
         finally
         {

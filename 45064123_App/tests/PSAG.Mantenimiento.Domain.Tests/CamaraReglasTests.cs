@@ -9,7 +9,7 @@ public class CamaraReglasTests
 {
     private static Camara Conteo() => new()
     {
-        Codigo = "T2-CAM10", Nombre = "Cámara 10", LineaId = 1, Funcion = FuncionCamara.Conteo,
+        Codigo = "T2-CAM10", Nombre = "Cámara 10", LineaId = 1, Cuenta = true,
         Magnitud = MagnitudProduccion.Mangas, MetodoDeteccion = MetodoDeteccionCamara.Pasos, CantidadCarriles = 1,
         DetectaParadas = true, CreaDetenciones = true, UmbralDetencionSegundos = 300
     };
@@ -46,7 +46,7 @@ public class CamaraReglasTests
     [Fact]
     public void Calidad_ConDatosDeConteo_NoEsValida_SinEllos_Si()
     {
-        var c = new Camara { Codigo = "T2-CAM3", Nombre = "Cámara 3", LineaId = 1, Funcion = FuncionCamara.Calidad, Magnitud = MagnitudProduccion.Bolsones };
+        var c = new Camara { Codigo = "T2-CAM3", Nombre = "Cámara 3", LineaId = 1, ControlaCalidad = true, Magnitud = MagnitudProduccion.Bolsones };
         Assert.NotNull(CamaraReglas.MotivoInvalida(c));
         c.Magnitud = null;
         Assert.Null(CamaraReglas.MotivoInvalida(c));

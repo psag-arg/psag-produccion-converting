@@ -14,7 +14,8 @@ public class CamaraRepository : RepositoryBase<Camara>, ICamaraRepository
 
     public async Task<IReadOnlyList<Camara>> GetListadoAsync(int? lineaId = null, bool incluirInactivas = false, CancellationToken cancellationToken = default)
     {
-        var query = _dbSet.AsNoTracking().Include(c => c.Linea).Include(c => c.Equipo).AsQueryable();
+        var query = _dbSet.AsNoTracking().Include(c => c.Linea).Include(c => c.Equipo)
+            .Include(c => c.Grabador).Include(c => c.ModeloCalidad).AsQueryable();
         if (lineaId.HasValue)
             query = query.Where(c => c.LineaId == lineaId.Value);
         if (!incluirInactivas)
@@ -27,7 +28,8 @@ public class CamaraRepository : RepositoryBase<Camara>, ICamaraRepository
         await _dbSet.Include(c => c.Linea).FirstOrDefaultAsync(c => c.Codigo == codigo, cancellationToken);
 
     public async Task<IReadOnlyList<Camara>> GetHabilitadasAsync(CancellationToken cancellationToken = default) =>
-        Ordenar(await _dbSet.AsNoTracking().Include(c => c.Linea).Where(c => c.Activo && c.Habilitada).ToListAsync(cancellationToken));
+        Ordenar(await _dbSet.AsNoTracking().Include(c => c.Linea).Include(c => c.Grabador)
+            .Where(c => c.Activo && c.Habilitada).ToListAsync(cancellationToken));
 
     public async Task<IReadOnlyList<Camara>> GetOficialesAsync(CancellationToken cancellationToken = default) =>
         Ordenar(await _dbSet.AsNoTracking().Include(c => c.Linea).Where(c => c.Activo && c.CuentaProduccionOficial).ToListAsync(cancellationToken));
@@ -43,7 +45,30 @@ public class CamaraRepository : RepositoryBase<Camara>, ICamaraRepository
         .ToList();
 }
 
-public class ConteoCamaraMinutoRepository : RepositoryBase<ConteoCamaraMinuto>, IConteoCamaraMinutoRepository
+public class GrabadorRepository : RepositoryBase<Grabador>, IGrabadorRepository
+{
+    public GrabadorRepository(MantenimientoDbContext context) : base(context)
+    {
+    }
+
+    public async Task<IReadOnlyList<Grabador>> GetListadoAsync(bool incluirInactivos = false, CancellationToken cancellationToken = default) =>
+        await _dbSet.AsNoTracking().Where(g => incluirInactivos || g.Activo).OrderBy(g => g.Codigo).ToListAsync(cancellationToken);
+
+    public async Task<Grabador?> GetByCodigoAsync(string codigo, CancellationToken cancellationToken = default) =>
+        await _dbSet.AsNoTracking().FirstOrDefaultAsync(g => g.Codigo == codigo, cancellationToken);
+}
+
+public class ModeloCalidadRepository : RepositoryBase<ModeloCalidad>, IModeloCalidadRepository
+{
+    public ModeloCalidadRepository(MantenimientoDbContext context) : base(context)
+    {
+    }
+
+    public async Task<IReadOnlyList<ModeloCalidad>> GetActivosAsync(CancellationToken cancellationToken = default) =>
+        await _dbSet.AsNoTracking().Where(m => m.Activo).OrderBy(m => m.Nombre).ToListAsync(cancellationToken);
+}
+
+public class ConteoCamaraMinutoRepository :RepositoryBase<ConteoCamaraMinuto>, IConteoCamaraMinutoRepository
 {
     public ConteoCamaraMinutoRepository(MantenimientoDbContext context) : base(context)
     {

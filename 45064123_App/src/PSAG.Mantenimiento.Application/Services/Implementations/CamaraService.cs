@@ -11,7 +11,8 @@ using PSAG.Mantenimiento.Domain.Services;
 namespace PSAG.Mantenimiento.Application.Services.Implementations;
 
 /// <summary>
-/// Maestro de cámaras (T-798 etapa 4, diseño 2.4). Sólo el administrador lo modifica; nunca se borra (se desactiva).
+/// Maestro de cámaras (T-798 etapa 4, diseño 2.4; configurable desde el script 46: funciones combinables, grabador,
+/// conexión y calibración). Sólo el administrador lo modifica; nunca se borra (se desactiva).
 /// <see cref="Camara.Habilitada"/> es la única fuente de verdad del servicio de conteo.
 /// </summary>
 public class CamaraService : ICamaraService
@@ -56,7 +57,7 @@ public class CamaraService : ICamaraService
     public async Task<Result<CamaraDto>> CrearAsync(
         GuardarCamaraRequest request, string usuarioId, IReadOnlyCollection<string> roles, CancellationToken cancellationToken = default)
     {
-        if (!await _permisos.PermiteAsync(Opciones.MaestrosCamaras, AccionPermiso.Alta, () => CalidadReglas.PuedeAdministrarMaestros(roles), cancellationToken))
+        if (!await PuedeAsync(AccionPermiso.Alta, roles, cancellationToken))
             return Result<CamaraDto>.Failure("FORBIDDEN", CalidadReglas.MensajeSinPermisoMaestros);
 
         var camara = new Camara { CreadoPorUsuarioId = usuarioId };
@@ -74,7 +75,7 @@ public class CamaraService : ICamaraService
     public async Task<Result<CamaraDto>> ActualizarAsync(
         int camaraId, GuardarCamaraRequest request, string usuarioId, IReadOnlyCollection<string> roles, CancellationToken cancellationToken = default)
     {
-        if (!await _permisos.PermiteAsync(Opciones.MaestrosCamaras, AccionPermiso.Modificar, () => CalidadReglas.PuedeAdministrarMaestros(roles), cancellationToken))
+        if (!await PuedeAsync(AccionPermiso.Modificar, roles, cancellationToken))
             return Result<CamaraDto>.Failure("FORBIDDEN", CalidadReglas.MensajeSinPermisoMaestros);
 
         var camara = await _unitOfWork.Camaras.GetByIdAsync(camaraId, cancellationToken);
@@ -82,6 +83,7 @@ public class CamaraService : ICamaraService
             return Result<CamaraDto>.Failure("NOT_FOUND", "Cámara no encontrada.");
 
         var lineaAnterior = camara.LineaId;
+        var calibracionAnterior = camara.CalibracionJson;
         Aplicar(camara, request, usuarioId);
         var motivo = await MotivoInvalidaAsync(camara, camaraId, cancellationToken);
         if (motivo == null && camara.LineaId != lineaAnterior && await TieneDatosAsync(camaraId, cancellationToken))
@@ -91,15 +93,15 @@ public class CamaraService : ICamaraService
             return Result<CamaraDto>.Failure("VALIDATION", motivo);
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
-        _logger.LogInformation("Cámara {Codigo} actualizada por usuario {UsuarioId} (habilitada: {Habilitada}, activa: {Activo})",
-            camara.Codigo, usuarioId, camara.Habilitada, camara.Activo);
+        _logger.LogInformation("Cámara {Codigo} actualizada por usuario {UsuarioId} (habilitada: {Habilitada}, activa: {Activo}, calibración cambiada: {Calibracion})",
+            camara.Codigo, usuarioId, camara.Habilitada, camara.Activo, calibracionAnterior != camara.CalibracionJson);
         return Result<CamaraDto>.Success((await ObtenerPorIdAsync(camaraId, cancellationToken))!);
     }
 
     public async Task<Result<CamaraDto>> DesactivarAsync(
         int camaraId, string usuarioId, IReadOnlyCollection<string> roles, CancellationToken cancellationToken = default)
     {
-        if (!await _permisos.PermiteAsync(Opciones.MaestrosCamaras, AccionPermiso.Baja, () => CalidadReglas.PuedeAdministrarMaestros(roles), cancellationToken))
+        if (!await PuedeAsync(AccionPermiso.Baja, roles, cancellationToken))
             return Result<CamaraDto>.Failure("FORBIDDEN", CalidadReglas.MensajeSinPermisoMaestros);
 
         var camara = await _unitOfWork.Camaras.GetByIdAsync(camaraId, cancellationToken);
@@ -126,17 +128,88 @@ public class CamaraService : ICamaraService
                 LineaId = c.LineaId,
                 LineaNombre = c.Linea?.Nombre ?? string.Empty,
                 Canal = c.NumeroCanalGrabador,
-                Funcion = c.Funcion,
+                Funcion = FuncionCompatible(c),
+                Cuenta = c.Cuenta,
                 Magnitud = c.Magnitud,
                 MetodoDeteccion = c.MetodoDeteccion,
                 CantidadCarriles = c.CantidadCarriles,
                 DetectaParadas = c.DetectaParadas,
                 CreaDetenciones = c.CreaDetenciones,
-                UmbralDetencionSegundos = DetencionCamaraReglas.UmbralSegundos(c)
+                UmbralDetencionSegundos = DetencionCamaraReglas.UmbralSegundos(c),
+                Grabador = c.Grabador is { Activo: true } g
+                    ? new GrabadorConexionDto { Codigo = g.Codigo, Host = g.Host, PuertoRtsp = g.PuertoRtsp, Credencial = g.Credencial }
+                    : null,
+                RutaRtsp = CamaraReglas.RutaEfectiva(c),
+                CalibracionJson = c.CalibracionJson
+            })
+            .ToList();
+
+    // ===================== Grabadores =====================
+
+    public async Task<IReadOnlyList<GrabadorDto>> ObtenerGrabadoresAsync(bool incluirInactivos, CancellationToken cancellationToken = default)
+    {
+        var grabadores = await _unitOfWork.Grabadores.GetListadoAsync(incluirInactivos, cancellationToken);
+        var camaras = await _unitOfWork.Camaras.GetListadoAsync(null, incluirInactivas: false, cancellationToken);
+        return grabadores.Select(g => ADto(g, camaras.Count(c => c.GrabadorId == g.GrabadorId))).ToList();
+    }
+
+    public async Task<Result<GrabadorDto>> CrearGrabadorAsync(
+        GuardarGrabadorRequest request, string usuarioId, IReadOnlyCollection<string> roles, CancellationToken cancellationToken = default)
+    {
+        if (!await PuedeAsync(AccionPermiso.Alta, roles, cancellationToken))
+            return Result<GrabadorDto>.Failure("FORBIDDEN", CalidadReglas.MensajeSinPermisoMaestros);
+
+        var grabador = new Grabador { CreadoPorUsuarioId = usuarioId };
+        Aplicar(grabador, request, usuarioId);
+        if (await MotivoGrabadorInvalidoAsync(grabador, null, cancellationToken) is { } motivo)
+            return Result<GrabadorDto>.Failure("VALIDATION", motivo);
+
+        await _unitOfWork.Grabadores.AddAsync(grabador, cancellationToken);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        _logger.LogInformation("Grabador {Codigo} ({Host}) creado por usuario {UsuarioId}", grabador.Codigo, grabador.Host, usuarioId);
+        return Result<GrabadorDto>.Success(ADto(grabador, 0));
+    }
+
+    public async Task<Result<GrabadorDto>> ActualizarGrabadorAsync(
+        int grabadorId, GuardarGrabadorRequest request, string usuarioId, IReadOnlyCollection<string> roles, CancellationToken cancellationToken = default)
+    {
+        if (!await PuedeAsync(AccionPermiso.Modificar, roles, cancellationToken))
+            return Result<GrabadorDto>.Failure("FORBIDDEN", CalidadReglas.MensajeSinPermisoMaestros);
+
+        var grabador = await _unitOfWork.Grabadores.GetByIdAsync(grabadorId, cancellationToken);
+        if (grabador == null)
+            return Result<GrabadorDto>.Failure("NOT_FOUND", "Grabador no encontrado.");
+
+        var hostAnterior = grabador.Host;
+        Aplicar(grabador, request, usuarioId);
+        var enUso = await _unitOfWork.Camaras.CountAsync(c => c.GrabadorId == grabadorId && c.Activo, cancellationToken);
+        var motivo = await MotivoGrabadorInvalidoAsync(grabador, grabadorId, cancellationToken);
+        if (motivo == null && !grabador.Activo && enUso > 0)
+            motivo = $"Lo usan {enUso} cámara(s) activa(s). Cambiales el grabador o desactivalas primero.";
+        if (motivo != null)
+            return Result<GrabadorDto>.Failure("VALIDATION", motivo);
+
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        _logger.LogInformation("Grabador {Codigo} actualizado por usuario {UsuarioId} (host {HostAnterior} → {Host}, activo: {Activo})",
+            grabador.Codigo, usuarioId, hostAnterior, grabador.Host, grabador.Activo);
+        return Result<GrabadorDto>.Success(ADto(grabador, enUso));
+    }
+
+    public async Task<IReadOnlyList<ModeloCalidadDto>> ObtenerModelosCalidadAsync(CancellationToken cancellationToken = default) =>
+        (await _unitOfWork.ModelosCalidad.GetActivosAsync(cancellationToken))
+            .Select(m => new ModeloCalidadDto
+            {
+                ModeloCalidadId = m.ModeloCalidadId, Codigo = m.Codigo, Nombre = m.Nombre, Descripcion = m.Descripcion, Estado = m.Estado
             })
             .ToList();
 
     // ===================== Ayudas =====================
+
+    private Task<bool> PuedeAsync(AccionPermiso accion, IReadOnlyCollection<string> roles, CancellationToken ct) =>
+        _permisos.PermiteAsync(Opciones.MaestrosCamaras, accion, () => CalidadReglas.PuedeAdministrarMaestros(roles), ct);
+
+    /// <summary>CONTEO si la analiza el servicio de conteo; CALIDAD si no (valor de antes del script 46).</summary>
+    public static string FuncionCompatible(Camara c) => c.LaAnalizaElServicio ? FuncionCamara.Conteo : FuncionCamara.Calidad;
 
     private static void Aplicar(Camara c, GuardarCamaraRequest r, string usuarioId)
     {
@@ -144,34 +217,55 @@ public class CamaraService : ICamaraService
         c.Nombre = (r.Nombre ?? string.Empty).Trim();
         c.LineaId = r.LineaId;
         c.EquipoId = r.EquipoId;
+
+        c.GrabadorId = r.GrabadorId;
         c.NumeroCanalGrabador = r.NumeroCanalGrabador;
-        c.Funcion = CamaraReglas.Normalizar(r.Funcion) ?? string.Empty;
-        if (c.Funcion == FuncionCamara.Calidad)
+        c.StreamGrabador = CamaraReglas.Normalizar(r.StreamGrabador);
+        c.RutaRtsp = string.IsNullOrWhiteSpace(r.RutaRtsp) ? null : r.RutaRtsp.Trim();
+
+        // Antes del script 46 se mandaba Funcion (CONTEO o CALIDAD) en vez de las tildes.
+        var legado = r.Cuenta == null && r.ControlaCalidad == null;
+        var funcionLegada = CamaraReglas.Normalizar(r.Funcion);
+        c.Cuenta = legado ? funcionLegada != FuncionCamara.Calidad : r.Cuenta == true;
+        c.ControlaCalidad = legado ? funcionLegada == FuncionCamara.Calidad : r.ControlaCalidad == true;
+        var soloCalidadLegada = legado && funcionLegada == FuncionCamara.Calidad;
+
+        c.DetectaParadas = !soloCalidadLegada && r.DetectaParadas;
+        c.CreaDetenciones = !soloCalidadLegada && r.CreaDetenciones;
+        // Lo que no aplica a las funciones elegidas se limpia (la pantalla lo oculta).
+        c.UmbralDetencionSegundos = c.DetectaParadas ? r.UmbralDetencionSegundos : null;
+        c.Magnitud = c.Cuenta ? CamaraReglas.Normalizar(r.Magnitud) : null;
+        c.CuentaProduccionOficial = c.Cuenta && r.CuentaProduccionOficial;
+        if (c.LaAnalizaElServicio)
         {
-            // Lo del conteo no aplica a una cámara de calidad: se limpia (la pantalla lo oculta).
-            c.Magnitud = null;
-            c.MetodoDeteccion = null;
-            c.CantidadCarriles = null;
-            c.DetectaParadas = false;
-            c.CreaDetenciones = false;
-            c.UmbralDetencionSegundos = null;
-            c.CuentaProduccionOficial = false;
+            c.MetodoDeteccion = CamaraReglas.Normalizar(r.MetodoDeteccion);
+            c.CantidadCarriles = r.CantidadCarriles is { } n ? (byte)Math.Clamp(n, 0, byte.MaxValue) : null;   // fuera de 1-16 lo rechaza la validación
+            c.CalibracionJson = CalibracionCamaraReglas.Serializar(r.Calibracion);
         }
         else
         {
-            c.Magnitud = CamaraReglas.Normalizar(r.Magnitud);
-            c.MetodoDeteccion = CamaraReglas.Normalizar(r.MetodoDeteccion);
-            c.CantidadCarriles = r.CantidadCarriles is { } n ? (byte)Math.Clamp(n, 0, byte.MaxValue) : null;   // fuera de 1-16 lo rechaza la validación
-            c.DetectaParadas = r.DetectaParadas;
-            c.CreaDetenciones = r.CreaDetenciones;
-            c.UmbralDetencionSegundos = r.UmbralDetencionSegundos;
-            c.CuentaProduccionOficial = r.CuentaProduccionOficial;
+            c.MetodoDeteccion = null;
+            c.CantidadCarriles = null;
+            c.CalibracionJson = null;
         }
+        c.ModeloCalidadId = c.ControlaCalidad ? r.ModeloCalidadId : null;
+
         c.Habilitada = r.Habilitada;
         c.Activo = r.Activo;
         if (!c.Activo)
             DarDeBaja(c);
         c.ModificadoPorUsuarioId = usuarioId;
+    }
+
+    private static void Aplicar(Grabador g, GuardarGrabadorRequest r, string usuarioId)
+    {
+        g.Codigo = CalidadReglas.NormalizarCodigo(r.Codigo);
+        g.Nombre = (r.Nombre ?? string.Empty).Trim();
+        g.Host = CamaraReglas.NormalizarHost(r.Host);
+        g.PuertoRtsp = r.PuertoRtsp;
+        g.Credencial = CamaraReglas.NormalizarCredencial(r.Credencial);
+        g.Activo = r.Activo;
+        g.ModificadoPorUsuarioId = usuarioId;
     }
 
     /// <summary>Una cámara dada de baja no corre ni cuenta la producción oficial (libera el lugar de la línea y magnitud).</summary>
@@ -196,6 +290,20 @@ public class CamaraService : ICamaraService
             if (equipo == null || equipo.LineaId != c.LineaId)
                 return "El equipo tiene que ser de la misma línea que la cámara.";
         }
+        if (c.GrabadorId is { } grabadorId)
+        {
+            var grabador = await _unitOfWork.Grabadores.GetByIdAsync(grabadorId, ct);
+            if (grabador == null || !grabador.Activo)
+                return "El grabador no existe o está desactivado.";
+            if (c.NumeroCanalGrabador == null && c.RutaRtsp == null)
+                return "Con grabador, cargá el canal (o una ruta RTSP propia).";
+        }
+        if (c.ModeloCalidadId is { } modeloId)
+        {
+            var modelo = await _unitOfWork.ModelosCalidad.GetByIdAsync(modeloId, ct);
+            if (modelo == null || !modelo.Activo)
+                return "El modelo de calidad no existe o está desactivado.";
+        }
 
         var existente = await _unitOfWork.Camaras.GetByCodigoAsync(c.Codigo, ct);
         if (existente != null && existente.CamaraId != idActual)
@@ -208,9 +316,31 @@ public class CamaraService : ICamaraService
         return null;
     }
 
+    private async Task<string?> MotivoGrabadorInvalidoAsync(Grabador g, int? idActual, CancellationToken ct)
+    {
+        if (CamaraReglas.MotivoGrabadorInvalido(g) is { } motivo)
+            return motivo;
+        var existente = await _unitOfWork.Grabadores.GetByCodigoAsync(g.Codigo, ct);
+        if (existente != null && existente.GrabadorId != idActual)
+            return $"Ya hay un grabador con el código {g.Codigo} ({existente.Nombre}).";
+        return null;
+    }
+
     private async Task<bool> TieneDatosAsync(int camaraId, CancellationToken ct) =>
         await _unitOfWork.ConteosCamaraMinuto.ExistsAsync(m => m.CamaraId == camaraId, ct)
         || await _unitOfWork.ParadasCamara.ExistsAsync(p => p.CamaraId == camaraId, ct);
+
+    private static GrabadorDto ADto(Grabador g, int camaras) => new()
+    {
+        GrabadorId = g.GrabadorId,
+        Codigo = g.Codigo,
+        Nombre = g.Nombre,
+        Host = g.Host,
+        PuertoRtsp = g.PuertoRtsp,
+        Credencial = g.Credencial,
+        Activo = g.Activo,
+        Camaras = camaras
+    };
 
     private CamaraDto ADto(Camara c, DateTimeOffset ahora)
     {
@@ -224,17 +354,27 @@ public class CamaraService : ICamaraService
             LineaNombre = c.Linea?.Nombre ?? string.Empty,
             EquipoId = c.EquipoId,
             EquipoNombre = c.Equipo?.Nombre,
+            GrabadorId = c.GrabadorId,
+            GrabadorNombre = c.Grabador?.Nombre,
             NumeroCanalGrabador = c.NumeroCanalGrabador,
-            Funcion = c.Funcion,
-            Magnitud = c.Magnitud,
-            MetodoDeteccion = c.MetodoDeteccion,
-            CantidadCarriles = c.CantidadCarriles,
+            StreamGrabador = c.StreamGrabador,
+            RutaRtsp = c.RutaRtsp,
+            RutaEfectiva = CamaraReglas.RutaEfectiva(c),
             DetectaParadas = c.DetectaParadas,
             CreaDetenciones = c.CreaDetenciones,
             UmbralDetencionSegundos = c.UmbralDetencionSegundos,
             UmbralSegundos = umbral,
             UmbralTexto = DetencionCamaraReglas.TextoUmbral(umbral),
+            Cuenta = c.Cuenta,
+            Magnitud = c.Magnitud,
+            MetodoDeteccion = c.MetodoDeteccion,
+            CantidadCarriles = c.CantidadCarriles,
             CuentaProduccionOficial = c.CuentaProduccionOficial,
+            ControlaCalidad = c.ControlaCalidad,
+            ModeloCalidadId = c.ModeloCalidadId,
+            ModeloCalidadNombre = c.ModeloCalidad?.Nombre,
+            Funcion = FuncionCompatible(c),
+            Calibracion = CalibracionCamaraReglas.Leer(c.CalibracionJson).Calibracion,
             Habilitada = c.Habilitada,
             Activo = c.Activo,
             UltimoDatoRecibido = HoraPlanta.En(c.UltimoDatoRecibido, _zonaPlanta),

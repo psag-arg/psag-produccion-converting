@@ -44,6 +44,7 @@ if (argumentos.Comando is null or "servicio")
     builder.Logging.ClearProviders();
     builder.Logging.AddSimpleConsole(o => { o.SingleLine = true; o.TimestampFormat = "yyyy-MM-dd HH:mm:ss "; });
     builder.Services.AddSingleton<IReadOnlyList<OpcionesConteo>>(camaras);
+    builder.Services.AddSingleton(new BaseCamaras(OpcionesConteo.CargarBase(configuracion)));
     builder.Services.AddSingleton(OpcionesConteo.CargarApiComun(configuracion));
     builder.Services.AddSingleton(zona);
     builder.Services.AddHttpClient("api", c =>

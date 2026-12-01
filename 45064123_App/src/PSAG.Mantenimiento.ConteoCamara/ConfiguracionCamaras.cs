@@ -1,12 +1,16 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using PSAG.Mantenimiento.ConteoCamara.Salida;
 
 namespace PSAG.Mantenimiento.ConteoCamara;
 
 /// <summary>
-/// Una cámara habilitada según la API (GET api/camaras/configuracion, T-798 etapa 4). Espejo de CamaraConfiguracionDto.
+/// Una cámara habilitada según la API (GET api/camaras/configuracion, T-798 etapa 4; script 46). Espejo de
+/// CamaraConfiguracionDto.
 /// </summary>
 public sealed class CamaraRemota
 {
@@ -15,15 +19,44 @@ public sealed class CamaraRemota
     public int LineaId { get; set; }
     public string LineaNombre { get; set; } = string.Empty;
     public int? Canal { get; set; }
+
+    /// <summary>CONTEO si la analiza este servicio (cuenta o detecta paradas).</summary>
     public string Funcion { get; set; } = string.Empty;
+
+    public bool Cuenta { get; set; }
     public string? Magnitud { get; set; }
+
+    /// <summary>CARRILES o PASOS.</summary>
     public string? MetodoDeteccion { get; set; }
+
     public int? CantidadCarriles { get; set; }
     public bool DetectaParadas { get; set; }
     public bool CreaDetenciones { get; set; }
     public int UmbralDetencionSegundos { get; set; }
 
+    /// <summary>Script 46: grabador cargado en Maestros (null = el del archivo de credenciales del appsettings).</summary>
+    public GrabadorRemoto? Grabador { get; set; }
+
+    /// <summary>Script 46: ruta RTSP efectiva según Maestros (la propia o la del canal y stream).</summary>
+    public string? RutaRtsp { get; set; }
+
+    /// <summary>Script 46: calibración de Maestros (forma de ConteoCamara:Camaras) o null = la local.</summary>
+    public string? CalibracionJson { get; set; }
+
+    /// <summary>Por qué no se puede correr (se alerta como SIN_CONFIGURACION). Lo completa <see cref="PlanCamaras"/>.</summary>
+    [JsonIgnore]
+    public string? Motivo { get; set; }
+
     public bool EsConteo => string.Equals(Funcion, "CONTEO", StringComparison.OrdinalIgnoreCase);
+}
+
+/// <summary>Grabador de Maestros → Cámaras: host, puerto y nombre del archivo de credenciales del servidor (sin la clave).</summary>
+public sealed class GrabadorRemoto
+{
+    public string Codigo { get; set; } = string.Empty;
+    public string Host { get; set; } = string.Empty;
+    public int PuertoRtsp { get; set; } = 554;
+    public string Credencial { get; set; } = string.Empty;
 }
 
 /// <summary>
@@ -113,33 +146,202 @@ public sealed class ClienteConfiguracionCamaras
     }
 }
 
-/// <summary>Qué cámaras corre el servicio: las de conteo habilitadas en la API para las que hay calibración local.</summary>
-public static class PlanCamaras
+/// <summary>
+/// Qué cámaras corre el servicio y con qué configuración. Por cada cámara habilitada que analiza este servicio (cuenta o
+/// detecta paradas):
+/// <list type="number">
+/// <item>Base: su calibración local (ConteoCamara:Camaras) o, si no tiene, la sección común del appsettings.</item>
+/// <item>Método y paradas: los de la API (CARRILES → carriles; PASOS → pasos por una zona, con o sin paradas).</item>
+/// <item>Calibración de Maestros (script 46), si hay: pisa sólo lo que trae, con las claves permitidas.</item>
+/// <item>Conexión: si tiene grabador en Maestros, host, puerto, credencial y ruta salen de ahí; si no, como antes (el
+/// archivo de credenciales del appsettings y el canal de la API si la entrada local no trae ruta ni canal).</item>
+/// </list>
+/// Sin calibración local ni de Maestros, o con algo inválido, no corre: vuelve en SinCalibracion con el motivo.
+/// </summary>
+public static partial class PlanCamaras
 {
-    /// <summary>
-    /// Cruza la calibración local (appsettings) con las habilitadas de la API, por código (sin mayúsculas/minúsculas).
-    /// A cada una que corre le aplica lo de la API: el canal (si la entrada local no define ruta ni canal) y si detecta
-    /// paradas. Las habilitadas de conteo sin calibración local vuelven aparte (se loguean y se alertan).
-    /// </summary>
     public static (List<OpcionesConteo> Correr, List<CamaraRemota> SinCalibracion) Elegir(
-        IReadOnlyList<OpcionesConteo> locales, IReadOnlyList<CamaraRemota> habilitadas)
+        IReadOnlyList<OpcionesConteo> locales, IReadOnlyList<CamaraRemota> habilitadas, OpcionesConteo? baseComun = null)
     {
         var correr = new List<OpcionesConteo>();
         var sinCalibracion = new List<CamaraRemota>();
         foreach (var remota in habilitadas.Where(r => r.EsConteo))
         {
             var local = locales.FirstOrDefault(l => string.Equals(l.Camara, remota.Codigo, StringComparison.OrdinalIgnoreCase));
-            if (local == null)
+            var conMaestros = !string.IsNullOrWhiteSpace(remota.CalibracionJson);
+            if (local == null && (!conMaestros || baseComun == null))
             {
+                remota.Motivo = "Habilitada en Maestros → Cámaras pero sin calibración: cargala en Maestros (zonas) o en ConteoCamara:Camaras del appsettings.";
                 sinCalibracion.Add(remota);
                 continue;
             }
-            var o = local.Copiar();
-            if (!o.RutaPropia && remota.Canal is > 0)
-                o.Fuente.Canal = remota.Canal;
-            o.DetectaParadas = remota.DetectaParadas;
+
+            var o = (local ?? baseComun!).Copiar();
+            if (local == null)
+            {
+                o.Camara = remota.Codigo;
+                o.Api.CarpetaPendientes = Path.Combine(o.Api.CarpetaPendientes, remota.Codigo);
+            }
+            try
+            {
+                AplicarMetodo(o, remota, local);
+                if (conMaestros)
+                    CalibracionRemota.Aplicar(o, remota.CalibracionJson!);
+                AplicarConexion(o, remota);
+            }
+            catch (InvalidOperationException ex)
+            {
+                remota.Motivo = ex.Message;
+                sinCalibracion.Add(remota);
+                continue;
+            }
             correr.Add(o);
         }
         return (correr, sinCalibracion);
     }
+
+    private static void AplicarMetodo(OpcionesConteo o, CamaraRemota remota, OpcionesConteo? local)
+    {
+        o.DetectaParadas = remota.DetectaParadas;
+        var metodo = remota.MetodoDeteccion?.Trim().ToUpperInvariant();
+        if (metodo == "CARRILES")
+            o.Metodo = MetodosConteo.Carriles;
+        else if (metodo == "PASOS")
+            // La calibración local de la 8 dice BOLSONES (pasos sin paradas): se respeta; si no, MANGAS (pasos con o sin paradas).
+            o.Metodo = local?.EsBolsones == true && !remota.DetectaParadas ? MetodosConteo.Bolsones : MetodosConteo.Mangas;
+        else if (local == null)
+            throw new InvalidOperationException("Sin método de detección (CARRILES o PASOS) en Maestros → Cámaras.");
+    }
+
+    private static void AplicarConexion(OpcionesConteo o, CamaraRemota remota)
+    {
+        if (remota.Grabador is not { } g)
+        {
+            // Como antes del script 46: el canal de la API si la entrada local no trae ruta ni canal.
+            if (!o.RutaPropia && remota.Canal is > 0)
+                o.Fuente.Canal = remota.Canal;
+            return;
+        }
+
+        var credencial = (g.Credencial ?? string.Empty).Trim().ToLowerInvariant();
+        if (!RegexCredencial().IsMatch(credencial))
+            throw new InvalidOperationException($"Grabador {g.Codigo}: la credencial \"{g.Credencial}\" no es un nombre de archivo válido (letras, números, - y _).");
+        var host = (g.Host ?? string.Empty).Trim().ToLowerInvariant();
+        if (!RegexHost().IsMatch(host))
+            throw new InvalidOperationException($"Grabador {g.Codigo}: el host \"{g.Host}\" no es válido.");
+        if (string.IsNullOrWhiteSpace(remota.RutaRtsp) || !RegexRuta().IsMatch(remota.RutaRtsp) || remota.RutaRtsp.Contains(".."))
+            throw new InvalidOperationException("Con grabador, la cámara necesita canal o ruta RTSP válida en Maestros → Cámaras.");
+        if (g.PuertoRtsp is < 1 or > 65535)
+            throw new InvalidOperationException($"Grabador {g.Codigo}: puerto RTSP inválido.");
+
+        var carpeta = !string.IsNullOrWhiteSpace(o.Fuente.CarpetaCredenciales)
+            ? o.Fuente.CarpetaCredenciales!
+            : Path.GetDirectoryName(o.Fuente.ArchivoCredenciales) ?? string.Empty;
+        o.Fuente.ArchivoCredenciales = Path.Combine(carpeta, credencial + ".env");
+        o.Fuente.HostEsperado = host;
+        o.Fuente.PuertoRtsp = g.PuertoRtsp;
+        o.Fuente.Canal = null;
+        o.Fuente.RutaRtsp = remota.RutaRtsp;
+        o.RutaPropia = true;
+    }
+
+    [GeneratedRegex(@"^[a-z0-9_\-]{1,40}$")]
+    private static partial Regex RegexCredencial();
+
+    [GeneratedRegex(@"^[a-z0-9]([a-z0-9\-]{0,62})(\.[a-z0-9]([a-z0-9\-]{0,62}))*$")]
+    private static partial Regex RegexHost();
+
+    [GeneratedRegex(@"^/[A-Za-z0-9/_\-\.\?=&]*$")]
+    private static partial Regex RegexRuta();
 }
+
+/// <summary>
+/// Calibración de Maestros → Cámaras (CAM_Camaras.CalibracionJson, script 46) aplicada sobre las opciones de una cámara.
+/// Sólo entran las claves de calibración (lista blanca, igual que CalibracionCamaraReglas de la API): una clave de más
+/// (credenciales, rutas, ffmpeg, API) es un error y la cámara no corre.
+/// </summary>
+public static class CalibracionRemota
+{
+    private static readonly string[] Rect = ["X", "Y", "Ancho", "Alto"];
+
+    /// <summary>Claves permitidas por sección. Un valor null es un objeto (Mesa, Rodillo) o la lista de carriles.</summary>
+    private static readonly Dictionary<string, Dictionary<string, string[]?>> Permitidas = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Fuente"] = Claves("Fps", "AnchoDecodificado", "AltoDecodificado"),
+        ["Analisis"] = Claves("SegundosVentana", "FrecuenciaNominalHz", "FraccionMinimaNominal", "AmplitudMinima",
+            "VentanasParaConfirmar", "VentanasParaConfirmarArranque", "SegundosMinimosParada"),
+        ["Mangas"] = Claves("AnchoImagen", "AltoImagen", "UsarRodillo", "UmbralPasoAlto", "UmbralPasoBajo", "SegundosMinimosEntrePasos",
+            "UmbralRodilloGira", "FraccionRodilloQuieto", "FraccionRodilloGiraParaMarcha", "DescontarMangasEnParada", "DetectorParadas",
+            "SegundosSinMangasParaParada", "MangasParaReanudar", "SegundosRodilloQuietoParaParada"),
+        ["Zonas"] = Claves("AnchoImagen", "AltoImagen"),
+        ["Vigilancia"] = Claves("SegundosCongelado", "SegundosSinVideoParaAlerta"),
+    };
+
+    static CalibracionRemota()
+    {
+        Permitidas["Mangas"]["Mesa"] = Rect;
+        Permitidas["Mangas"]["Rodillo"] = Rect;
+        Permitidas["Zonas"]["Carriles"] = ["Carril", "X", "Y", "Lado"];
+    }
+
+    private static Dictionary<string, string[]?> Claves(params string[] claves) =>
+        claves.ToDictionary(c => c, _ => (string[]?)null, StringComparer.OrdinalIgnoreCase);
+
+    public static void Aplicar(OpcionesConteo o, string json)
+    {
+        JsonDocument doc;
+        try { doc = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 8 }); }
+        catch (JsonException ex) { throw new InvalidOperationException("La calibración de Maestros no es JSON válido: " + ex.Message); }
+        using (doc)
+        {
+            Validar(doc.RootElement);
+            var conCarriles = doc.RootElement.TryGetProperty("Zonas", out var z) && z.ValueKind == JsonValueKind.Object
+                              && z.EnumerateObject().Any(p => p.NameEquals("Carriles") || string.Equals(p.Name, "Carriles", StringComparison.OrdinalIgnoreCase));
+            var configuracion = new ConfigurationBuilder().AddJsonStream(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json))).Build();
+            if (conCarriles)
+                o.Zonas.Carriles = [];   // el binder agrega a la lista: los carriles de Maestros reemplazan a los locales
+            configuracion.GetSection(nameof(OpcionesConteo.Fuente)).Bind(o.Fuente);
+            configuracion.GetSection(nameof(OpcionesConteo.Analisis)).Bind(o.Analisis);
+            configuracion.GetSection(nameof(OpcionesConteo.Mangas)).Bind(o.Mangas);
+            configuracion.GetSection(nameof(OpcionesConteo.Zonas)).Bind(o.Zonas);
+            configuracion.GetSection(nameof(OpcionesConteo.Vigilancia)).Bind(o.Vigilancia);
+        }
+        if (o.Mangas.DetectorParadas is { } d && !DetectoresParadas.EsValido(d))
+            throw new InvalidOperationException($"Detector de paradas desconocido en la calibración de Maestros: {d}.");
+    }
+
+    private static void Validar(JsonElement raiz)
+    {
+        if (raiz.ValueKind != JsonValueKind.Object)
+            throw new InvalidOperationException("La calibración de Maestros tiene que ser un objeto JSON.");
+        foreach (var seccion in raiz.EnumerateObject())
+        {
+            if (!Permitidas.TryGetValue(seccion.Name, out var claves) || seccion.Value.ValueKind != JsonValueKind.Object)
+                throw new InvalidOperationException($"Calibración de Maestros: \"{seccion.Name}\" no se puede cargar desde Maestros.");
+            foreach (var p in seccion.Value.EnumerateObject())
+            {
+                if (!claves.TryGetValue(p.Name, out var hijas))
+                    throw new InvalidOperationException($"Calibración de Maestros: \"{seccion.Name}:{p.Name}\" no se puede cargar desde Maestros.");
+                if (hijas == null)
+                {
+                    if (p.Value.ValueKind is not (JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False or JsonValueKind.String))
+                        throw new InvalidOperationException($"Calibración de Maestros: \"{seccion.Name}:{p.Name}\" tiene que ser un valor simple.");
+                    continue;
+                }
+                var elementos = p.Value.ValueKind == JsonValueKind.Array ? p.Value.EnumerateArray().ToList()
+                    : p.Value.ValueKind == JsonValueKind.Object ? [p.Value]
+                    : throw new InvalidOperationException($"Calibración de Maestros: \"{seccion.Name}:{p.Name}\" no tiene la forma esperada.");
+                foreach (var e in elementos)
+                {
+                    if (e.ValueKind != JsonValueKind.Object)
+                        throw new InvalidOperationException($"Calibración de Maestros: \"{seccion.Name}:{p.Name}\" no tiene la forma esperada.");
+                    foreach (var h in e.EnumerateObject())
+                        if (!hijas.Contains(h.Name, StringComparer.OrdinalIgnoreCase) || h.Value.ValueKind != JsonValueKind.Number)
+                            throw new InvalidOperationException($"Calibración de Maestros: \"{seccion.Name}:{p.Name}:{h.Name}\" no se puede cargar desde Maestros.");
+                }
+            }
+        }
+    }
+}
+/// <summary>Base (sección común del appsettings) para las cámaras que se configuran sólo desde Maestros (script 46).</summary>
+public sealed record BaseCamaras(OpcionesConteo Opciones);

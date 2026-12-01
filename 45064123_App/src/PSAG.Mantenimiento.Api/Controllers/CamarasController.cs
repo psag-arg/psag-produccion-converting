@@ -74,8 +74,52 @@ public class CamarasController : ApiControllerBase
         return resultado.IsFailure ? Error(resultado) : Ok(resultado.Value);
     }
 
+    // ===================== Grabadores y modelos de calidad (script 46) =====================
+
+    /// <summary>Grabadores (NVR). Sin credenciales: sólo host, puerto y el nombre del archivo de credenciales del servidor.</summary>
+    [HttpGet("grabadores")]
+    [ProducesResponseType(typeof(IEnumerable<GrabadorDto>), StatusCodes.Status200OK)]
+    [Permiso(AccionPermiso.Ver, Opciones.MaestrosCamaras)]
+    public async Task<IActionResult> GetGrabadores([FromQuery] bool incluirInactivos = false) =>
+        Ok(await _servicio.ObtenerGrabadoresAsync(incluirInactivos));
+
+    [HttpPost("grabadores")]
+    [ProducesResponseType(typeof(GrabadorDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [Permiso(Opciones.MaestrosCamaras, AccionPermiso.Alta)]
+    public async Task<IActionResult> CrearGrabador([FromBody] GuardarGrabadorRequest request)
+    {
+        if (string.IsNullOrEmpty(CurrentUserId))
+            return Unauthorized();
+        var resultado = await _servicio.CrearGrabadorAsync(request, CurrentUserId, Roles);
+        return resultado.IsFailure ? ErrorGrabador(resultado) : Ok(resultado.Value);
+    }
+
+    /// <summary>Editar o desactivar (Activo = false, borrado lógico) un grabador.</summary>
+    [HttpPut("grabadores/{id:int}")]
+    [ProducesResponseType(typeof(GrabadorDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [Permiso(Opciones.MaestrosCamaras, AccionPermiso.Modificar)]
+    public async Task<IActionResult> ActualizarGrabador(int id, [FromBody] GuardarGrabadorRequest request)
+    {
+        if (string.IsNullOrEmpty(CurrentUserId))
+            return Unauthorized();
+        var resultado = await _servicio.ActualizarGrabadorAsync(id, request, CurrentUserId, Roles);
+        return resultado.IsFailure ? ErrorGrabador(resultado) : Ok(resultado.Value);
+    }
+
+    /// <summary>Modelos de calidad activos (lista desplegable). Los agrega el desarrollo por script.</summary>
+    [HttpGet("modelos-calidad")]
+    [ProducesResponseType(typeof(IEnumerable<ModeloCalidadDto>), StatusCodes.Status200OK)]
+    [Permiso(AccionPermiso.Ver, Opciones.MaestrosCamaras)]
+    public async Task<IActionResult> GetModelosCalidad() => Ok(await _servicio.ObtenerModelosCalidadAsync());
+
     private IActionResult Error(Result resultado) =>
         ProblemaDe(resultado, "Error de validación", "Cámara no encontrada", "Sin permiso sobre las cámaras");
+
+    private IActionResult ErrorGrabador(Result resultado) =>
+        ProblemaDe(resultado, "Error de validación", "Grabador no encontrado", "Sin permiso sobre las cámaras");
 }
 
 /// <summary>

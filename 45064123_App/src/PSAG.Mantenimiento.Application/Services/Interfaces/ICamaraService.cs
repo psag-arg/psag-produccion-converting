@@ -22,4 +22,16 @@ public interface ICamaraService
 
     /// <summary>Cámaras activas y habilitadas, para el servicio de conteo (GET api/camaras/configuracion).</summary>
     Task<IReadOnlyList<CamaraConfiguracionDto>> ObtenerConfiguracionAsync(CancellationToken cancellationToken = default);
+
+    // ===================== Grabadores y modelos de calidad (script 46) =====================
+
+    Task<IReadOnlyList<GrabadorDto>> ObtenerGrabadoresAsync(bool incluirInactivos, CancellationToken cancellationToken = default);
+
+    Task<Result<GrabadorDto>> CrearGrabadorAsync(GuardarGrabadorRequest request, string usuarioId, IReadOnlyCollection<string> roles, CancellationToken cancellationToken = default);
+
+    /// <summary>Editar (o desactivar con Activo = false: borrado lógico; no se puede si lo usa una cámara activa).</summary>
+    Task<Result<GrabadorDto>> ActualizarGrabadorAsync(int grabadorId, GuardarGrabadorRequest request, string usuarioId, IReadOnlyCollection<string> roles, CancellationToken cancellationToken = default);
+
+    /// <summary>Modelos de calidad activos (los carga el desarrollo por script).</summary>
+    Task<IReadOnlyList<ModeloCalidadDto>> ObtenerModelosCalidadAsync(CancellationToken cancellationToken = default);
 }

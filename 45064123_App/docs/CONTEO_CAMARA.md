@@ -497,3 +497,73 @@ Cámaras sólo las cámaras que tienen que correr (las que tenían `"Activa": tr
 Ver `database/README.md`. Migra los puntos que eran cámaras a `CAM_Camaras` conservando el código, repunta conteos,
 paradas, alertas y detenciones, cuelga conteos y paradas del turno de producción y recién al final borra las columnas
 viejas. Rollback: `36_t798_camaras_rollback.sql`.
+
+## 12. Cámaras configurables desde Maestros (script 46, pedido del 01/12/2026)
+
+Reunión del 01/12/2026 con Emiliano: cada cámara se tiene que poder conectar, calibrar y decir qué hace **sin programar**,
+para poder activar más cámaras (la 7, la 8, otras líneas) con el mismo modelo. Antes, lo que corría el servicio
+dependía del `appsettings` del servidor (calibración, ruta del grabador, método) y en Maestros sólo estaba el tilde de
+habilitada.
+
+### 12.1 Qué hace cada cámara: tres tildes combinables
+
+| Tilde | Qué graba | Necesita |
+|---|---|---|
+| **Detecta paradas** (+ *crea detenciones* desde un umbral) | `CAM_Paradas` y, si llega al umbral, `DET_Detenciones` pendientes | Método (PASOS o CARRILES) y calibración |
+| **Cuenta** (mangas, rollos, paquetes, bolsones, pallets) | `CAM_ConteosMinuto.Cantidad`; si es la *oficial*, la producción del turno | Qué cuenta, método y calibración |
+| **Controla calidad** (+ *qué defecto busca*) | Registros de calidad por su punto de control | Modelo de calidad (o ninguno = detector externo) |
+
+- Se pueden combinar (ej. la 10: paradas + mangas; la 8: sólo bolsones; la 7: paquetes + calidad).
+- Una cámara que **sólo detecta paradas** manda minutos igual (estado y segundos), pero con `Cantidad = 0`: no suma producción.
+- Una cámara que **sólo controla calidad** no la corre el servicio de conteo (la API le rechaza minutos).
+- Reemplaza `CAM_Camaras.Funcion` (CONTEO/CALIDAD). Por compatibilidad la API sigue mandando `funcion` calculada
+  (CONTEO = la analiza el servicio): un servicio de antes del 46 sigue andando igual.
+- **Modelos de calidad** (`CAM_ModelosCalidad`): la lista desplegable. Cada modelo nuevo lo agrega desarrollo por
+  script cuando está hecho. El 46 carga `FALTANTE_PAQUETE_BOLSON` y `FALTANTE_ROLLO_PAQUETE` en `EN_DESARROLLO`.
+
+### 12.2 Conexión: grabador, canal y stream
+
+- **Grabadores** (`CAM_Grabadores`, Maestros → Cámaras → Grabadores): código, IP o nombre, puerto RTSP y
+  **credencial**: el nombre del archivo `.env` del servidor (ej. `nvr` → `C:\PSAG\secretos\nvr.env`, con `NVR=`,
+  `NVR_USER=`, `NVR_PASS=`). **Las claves nunca están en la base ni en la web.**
+- Seguridad: el servicio sólo usa la clave si el `NVR=` del archivo es el mismo host que el grabador de Maestros. Si
+  alguien cambia la IP en la web, la cámara no arranca (alerta SIN_CONFIGURACION) en vez de mandar la clave a otro equipo.
+  La credencial sólo admite letras, números, `-` y `_` (no rutas); la ruta RTSP sólo la ruta (sin `rtsp://`, usuario,
+  `@`, `..` ni `//`).
+- Cámara **con grabador**: el servicio usa host, puerto y la ruta de Maestros (`/Streaming/Channels/{canal}01`, o `02`
+  con stream secundario, o la ruta propia).
+- Cámara **sin grabador**: como antes del 46 (el archivo de credenciales del `appsettings` y el canal de Maestros si la
+  entrada local no trae ruta).
+- Carpeta de los archivos de credenciales: la de `Fuente:ArchivoCredenciales`, o `Fuente:CarpetaCredenciales` si se carga.
+
+### 12.3 Calibración desde Maestros
+
+- `CAM_Camaras.CalibracionJson`: zonas y umbrales con la misma forma que una entrada de `ConteoCamara:Camaras`
+  (`Fuente`, `Analisis`, `Mangas`, `Zonas`, `Vigilancia`), sólo con lo que se calibra. La pantalla la arma con campos
+  (zona de pasos, rodillo, umbrales, carriles) y un dibujo a escala de la imagen con las zonas.
+- **Lista blanca**: la API (`CalibracionCamaraReglas`) y el servicio (`CalibracionRemota`) rechazan cualquier clave que no
+  sea de calibración (credenciales, `RutaFfmpeg`, `RutaRtsp`, `Api`...). Rangos: Fps 1-30, zonas dentro de la imagen,
+  umbral bajo < alto, carriles 1-16 sin repetir, etc.
+- **Precedencia** en el servicio: calibración local del `appsettings` (si hay) → encima, lo que trae Maestros. Lo que
+  Maestros no trae queda como en el `appsettings`. Sin calibración local ni de Maestros, la cámara no corre
+  (SIN_CONFIGURACION con el motivo). Una cámara nueva se puede configurar **sólo desde Maestros** (usa la sección común
+  del `appsettings` como base).
+- **Reinicio automático**: cada 5 minutos el servicio pide la configuración; si cambió la de una cámara (conexión,
+  calibración, paradas) la detiene y la vuelve a arrancar con la nueva. Las demás siguen sin cortarse.
+
+### 12.4 Pasar una cámara del appsettings a Maestros
+
+1. Correr el 46 con la API detenida y publicar API, Web y servicio de este paquete.
+2. Maestros → Cámaras → Grabadores → *Nuevo grabador*: `NVR-PLANTA`, `172.16.9.67`, puerto 554, credencial = el nombre
+   del archivo de claves que **ya usa el servicio** en `C:\PSAG\secretos` (verificar en el servidor cuál es antes).
+3. Editar la cámara: elegir el grabador y el canal. Sin tocar la calibración, sigue con la del `appsettings`.
+4. Para calibrar desde Maestros: tildar *Calibrar desde acá*, copiar los valores del `appsettings` y ajustar mirando una
+   foto de la cámara (`PSAG.Mantenimiento.ConteoCamara.exe foto --camara CODIGO`).
+5. En el log del servicio: `cambió su configuración en Maestros → Cámaras; se reinicia` y `video recibido del NVR`.
+
+### 12.5 Script 46
+
+`database/46_camaras_configurables.sql` (idempotente): crea `CAM_Grabadores` y `CAM_ModelosCalidad`, agrega a
+`CAM_Camaras` `Cuenta`, `ControlaCalidad`, `ModeloCalidadId`, `GrabadorId`, `StreamGrabador`, `RutaRtsp` y
+`CalibracionJson`, migra `Funcion` (CONTEO → Cuenta, CALIDAD → ControlaCalidad) y elimina `Funcion` con sus CHECK.
+Rollback: `46_camaras_configurables_rollback.sql` (antes de tocar verifica que cada cámara entre en el modelo viejo).

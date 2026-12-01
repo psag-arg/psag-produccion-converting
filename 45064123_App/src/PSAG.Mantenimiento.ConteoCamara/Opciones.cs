@@ -110,13 +110,33 @@ public sealed class OpcionesConteo
         return api;
     }
 
-    /// <summary>Copia (para aplicarle lo que dice la API sin tocar la calibración cargada del archivo).</summary>
-    public OpcionesConteo Copiar()
+    /// <summary>
+    /// Cámaras configurables (script 46): opciones de la sección común (Fuente, Analisis, Vigilancia, Api, Zonas), sin
+    /// cámara. Es la base de una cámara que se configura toda desde Maestros (sin entrada en ConteoCamara:Camaras).
+    /// </summary>
+    public static OpcionesConteo CargarBase(IConfiguration configuracion)
     {
-        var copia = (OpcionesConteo)MemberwiseClone();
-        copia.Fuente = (OpcionesFuente)Fuente.Copiar();
-        return copia;
+        var seccion = configuracion.GetSection(Seccion);
+        var o = new OpcionesConteo { Camara = string.Empty };
+        seccion.GetSection(nameof(Fuente)).Bind(o.Fuente);
+        seccion.GetSection(nameof(Analisis)).Bind(o.Analisis);
+        seccion.GetSection(nameof(Vigilancia)).Bind(o.Vigilancia);
+        seccion.GetSection(nameof(Api)).Bind(o.Api);
+        seccion.GetSection(nameof(Zonas)).Bind(o.Zonas);
+        return o;
     }
+
+    private static readonly System.Text.Json.JsonSerializerOptions JsonCopia = new() { IncludeFields = false };
+
+    /// <summary>
+    /// Copia profunda (para aplicarle lo que dice la API sin tocar la calibración cargada del archivo: zonas, mangas y
+    /// análisis incluidos).
+    /// </summary>
+    public OpcionesConteo Copiar() =>
+        System.Text.Json.JsonSerializer.Deserialize<OpcionesConteo>(System.Text.Json.JsonSerializer.Serialize(this, JsonCopia), JsonCopia)!;
+
+    /// <summary>Huella de la configuración efectiva: si cambia (p. ej. en Maestros), la cámara se reinicia.</summary>
+    public string Huella() => System.Text.Json.JsonSerializer.Serialize(this, JsonCopia);
 }
 
 public static class MetodosConteo
@@ -253,6 +273,18 @@ public sealed class OpcionesFuente
 
     /// <summary>Archivo .env con NVR, NVR_USER y NVR_PASS (fuera del repo, con permisos restringidos).</summary>
     public string ArchivoCredenciales { get; set; } = @"C:\PSAG\secretos\nvr.env";
+
+    /// <summary>
+    /// Script 46: carpeta de los archivos de credenciales de los grabadores cargados en Maestros → Cámaras
+    /// (&lt;carpeta&gt;\&lt;credencial&gt;.env). Vacío = la carpeta de <see cref="ArchivoCredenciales"/>.
+    /// </summary>
+    public string? CarpetaCredenciales { get; set; }
+
+    /// <summary>
+    /// Script 46: host del grabador según Maestros. Si está, el NVR del archivo de credenciales tiene que ser ese mismo
+    /// host; si no, la cámara no se lee (así la clave nunca va a un host cargado desde la web que no sea el del archivo).
+    /// </summary>
+    public string? HostEsperado { get; set; }
 
     public int PuertoRtsp { get; set; } = 554;
 

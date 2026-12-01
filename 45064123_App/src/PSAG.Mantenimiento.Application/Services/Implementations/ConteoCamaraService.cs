@@ -51,8 +51,8 @@ public class ConteoCamaraService : IConteoCamaraService
             return Fallo($"No existe la cámara {codigo} o está inactiva. Cargala en Maestros → Cámaras.");
         if (!camara.Habilitada)
             return Fallo($"La cámara {codigo} no está habilitada en Maestros → Cámaras: no se aceptan sus datos.");
-        if (!camara.EsConteo)
-            return Fallo($"La cámara {codigo} es de calidad: no cuenta producción.");
+        if (!camara.LaAnalizaElServicio)
+            return Fallo($"La cámara {codigo} no cuenta ni detecta paradas (sólo calidad): no se aceptan minutos ni paradas.");
 
         var ahora = DateTimeOffset.UtcNow;
 
@@ -135,7 +135,8 @@ public class ConteoCamaraService : IConteoCamaraService
                     CamaraId = camara.CamaraId,
                     TurnoProduccionId = turno?.TurnoProduccionId,
                     Carril = (byte)m.Carril,
-                    Cantidad = Math.Round(m.CantidadEfectiva!.Value, 1),
+                    // Una cámara que sólo detecta paradas no cuenta: el minuto queda con 0 (el estado y los segundos sí valen).
+                    Cantidad = camara.Cuenta ? Math.Round(m.CantidadEfectiva!.Value, 1) : 0m,
                     SegundosMarcha = (short)m.SegundosMarcha,
                     SegundosParada = (short)m.SegundosParada,
                     SegundosAcumulacion = (short)m.SegundosAcumulacion,

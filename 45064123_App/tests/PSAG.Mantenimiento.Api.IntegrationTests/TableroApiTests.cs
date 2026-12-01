@@ -65,7 +65,7 @@ public sealed class TableroApiTests : IDisposable
         var ahora = DateTimeOffset.UtcNow;
         var camara = new Camara
         {
-            LineaId = _linea1, Codigo = "TAB-CAM10", Nombre = "Cámara tablero", Funcion = FuncionCamara.Conteo,
+            LineaId = _linea1, Codigo = "TAB-CAM10", Nombre = "Cámara tablero", Cuenta = true,
             Magnitud = MagnitudProduccion.Mangas, MetodoDeteccion = MetodoDeteccionCamara.Pasos, CantidadCarriles = 1,
             DetectaParadas = true, CreaDetenciones = true, UmbralDetencionSegundos = 300, CuentaProduccionOficial = true,
             Habilitada = true, UltimoDatoRecibido = ahora.AddMinutes(-10), CreadoPorUsuarioId = "admin", ModificadoPorUsuarioId = "admin"

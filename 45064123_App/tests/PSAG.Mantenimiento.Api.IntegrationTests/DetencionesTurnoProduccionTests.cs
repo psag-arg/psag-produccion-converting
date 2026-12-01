@@ -69,7 +69,7 @@ public class DetencionesTurnoProduccionTests : IDisposable
 
         _camara = new Camara
         {
-            LineaId = _tango2.LineaId, Codigo = "TEST-CAM-T798", Nombre = "Cámara de prueba", Funcion = FuncionCamara.Conteo,
+            LineaId = _tango2.LineaId, Codigo = "TEST-CAM-T798", Nombre = "Cámara de prueba", Cuenta = true,
             Magnitud = MagnitudProduccion.Mangas, MetodoDeteccion = MetodoDeteccionCamara.Pasos, CantidadCarriles = 1,
             DetectaParadas = true, CreaDetenciones = true, UmbralDetencionSegundos = 300, Habilitada = true,
             CreadoPorUsuarioId = Admin, ModificadoPorUsuarioId = Admin

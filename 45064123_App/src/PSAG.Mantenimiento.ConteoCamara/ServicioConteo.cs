@@ -86,15 +86,17 @@ public sealed class ServicioConteo : BackgroundService
     private readonly ILogger<ServicioConteo> _logger;
     private readonly IHttpClientFactory _httpFactory;
     private readonly TimeZoneInfo _zona;
+    private readonly OpcionesConteo? _base;
 
     public ServicioConteo(IReadOnlyList<OpcionesConteo> camaras, OpcionesApi api, ILogger<ServicioConteo> logger,
-        IHttpClientFactory httpFactory, TimeZoneInfo zona)
+        IHttpClientFactory httpFactory, TimeZoneInfo zona, BaseCamaras? baseCamaras = null)
     {
         _camaras = camaras;
         _api = api;
         _logger = logger;
         _httpFactory = httpFactory;
         _zona = zona;
+        _base = baseCamaras?.Opciones;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -103,7 +105,7 @@ public sealed class ServicioConteo : BackgroundService
             _logger.LogWarning("Cámara {Camara}: \"Activa\" del appsettings ya no se usa y se ignora. Habilitala o deshabilitala en Maestros → Cámaras.", c.Camara);
 
         var cliente = new ClienteConfiguracionCamaras(_api, _httpFactory.CreateClient("api"), _logger);
-        var corriendo = new Dictionary<string, (CancellationTokenSource Cts, Task Tarea)>(StringComparer.OrdinalIgnoreCase);
+        var corriendo = new Dictionary<string, (CancellationTokenSource Cts, Task Tarea, string Huella)>(StringComparer.OrdinalIgnoreCase);
         var alertadas = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         List<CamaraRemota>? ultima = null;
         try
@@ -123,13 +125,21 @@ public sealed class ServicioConteo : BackgroundService
                 }
                 else
                 {
-                    var (correr, sinCalibracion) = PlanCamaras.Elegir(_camaras, ultima);
-                    var codigos = correr.Select(c => c.Camara).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    var (correr, sinCalibracion) = PlanCamaras.Elegir(_camaras, ultima, _base);
+                    var huellas = correr.ToDictionary(c => c.Camara, c => c.Huella(), StringComparer.OrdinalIgnoreCase);
 
-                    foreach (var codigo in corriendo.Keys.Where(k => !codigos.Contains(k)).ToList())
+                    // Se detienen las deshabilitadas y las que cambiaron de configuración en Maestros (conexión,
+                    // calibración, paradas): éstas vuelven a arrancar abajo con la configuración nueva.
+                    foreach (var codigo in corriendo.Keys.ToList())
                     {
-                        _logger.LogInformation("Cámara {Camara} deshabilitada en Maestros → Cámaras: se detiene", codigo);
-                        var (cts, tarea) = corriendo[codigo];
+                        var sigue = huellas.TryGetValue(codigo, out var huella);
+                        if (sigue && huella == corriendo[codigo].Huella)
+                            continue;
+                        if (sigue)
+                            _logger.LogInformation("Cámara {Camara}: cambió su configuración en Maestros → Cámaras; se reinicia", codigo);
+                        else
+                            _logger.LogInformation("Cámara {Camara} deshabilitada en Maestros → Cámaras: se detiene", codigo);
+                        var (cts, tarea, _) = corriendo[codigo];
                         cts.Cancel();
                         await EsperarAsync(tarea);
                         cts.Dispose();
@@ -138,15 +148,16 @@ public sealed class ServicioConteo : BackgroundService
                     foreach (var o in correr.Where(c => !corriendo.ContainsKey(c.Camara)))
                     {
                         var cts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-                        corriendo[o.Camara] = (cts, Task.Run(() => CorrerCamaraAsync(o, cts.Token), CancellationToken.None));
+                        corriendo[o.Camara] = (cts, Task.Run(() => CorrerCamaraAsync(o, cts.Token), CancellationToken.None), huellas[o.Camara]);
+                        alertadas.RemoveWhere(a => a.StartsWith(o.Camara + "|", StringComparison.OrdinalIgnoreCase));
                     }
-                    foreach (var r in sinCalibracion.Where(r => alertadas.Add(r.Codigo)))
+                    foreach (var r in sinCalibracion.Where(r => alertadas.Add(r.Codigo + "|" + r.Motivo)))
                     {
-                        _logger.LogError("Cámara {Camara} habilitada en Maestros → Cámaras pero sin calibración en ConteoCamara:Camaras: no se lee", r.Codigo);
-                        await AlertarSinConfiguracionAsync(r, stoppingToken);
+                        _logger.LogError("Cámara {Camara} habilitada en Maestros → Cámaras pero no se puede leer: {Motivo}", r.Codigo, r.Motivo);
+                        await AlertarSinConfiguracionAsync(r.Codigo, r.Motivo ?? "Sin calibración.", stoppingToken);
                     }
                     if (corriendo.Count == 0)
-                        _logger.LogWarning("Ninguna cámara para correr: habilitalas en Maestros → Cámaras (y que tengan su calibración local)");
+                        _logger.LogWarning("Ninguna cámara para correr: habilitalas en Maestros → Cámaras (con su calibración)");
                 }
 
                 try { await Task.Delay(espera, stoppingToken); } catch (OperationCanceledException) { break; }
@@ -154,8 +165,8 @@ public sealed class ServicioConteo : BackgroundService
         }
         finally
         {
-            foreach (var (cts, _) in corriendo.Values) cts.Cancel();
-            foreach (var (cts, tarea) in corriendo.Values)
+            foreach (var (cts, _, _) in corriendo.Values) cts.Cancel();
+            foreach (var (cts, tarea, _) in corriendo.Values)
             {
                 await EsperarAsync(tarea);
                 cts.Dispose();
@@ -170,31 +181,31 @@ public sealed class ServicioConteo : BackgroundService
         catch (Exception ex) { _logger.LogError(ex, "Error al detener una cámara"); }
     }
 
-    /// <summary>Manda la alerta SIN_CONFIGURACION de una cámara habilitada que el servicio no sabe analizar.</summary>
-    private async Task AlertarSinConfiguracionAsync(CamaraRemota remota, CancellationToken ct)
+    /// <summary>Manda la alerta SIN_CONFIGURACION (con el motivo) de una cámara habilitada que el servicio no puede leer.</summary>
+    private async Task AlertarSinConfiguracionAsync(string codigo, string motivo, CancellationToken ct)
     {
         try
         {
             var o = new OpcionesConteo
             {
-                Camara = remota.Codigo,
+                Camara = codigo,
                 Api = new OpcionesApi
                 {
                     UrlBase = _api.UrlBase,
                     ClaveIngesta = _api.ClaveIngesta,
-                    CarpetaPendientes = Path.Combine(_api.CarpetaPendientes, remota.Codigo),
+                    CarpetaPendientes = Path.Combine(_api.CarpetaPendientes, codigo),
                     SegundosEntreEnvios = _api.SegundosEntreEnvios
                 }
             };
             var publicador = new PublicadorApi(o, _httpFactory.CreateClient("api"), _logger);
-            publicador.Alerta(new AlertaVideo(TipoAlertaVideo.SIN_CONFIGURACION, TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, _zona), null,
-                "Habilitada en Maestros → Cámaras pero el servicio no tiene su calibración (ConteoCamara:Camaras del appsettings)."));
+            var detalle = motivo.Length > 480 ? motivo[..480] : motivo;
+            publicador.Alerta(new AlertaVideo(TipoAlertaVideo.SIN_CONFIGURACION, TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, _zona), null, detalle));
             publicador.GuardarPendiente();
             await publicador.EnviarPendientesAsync(ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogWarning("Cámara {Camara}: no se pudo mandar la alerta SIN_CONFIGURACION ({Mensaje})", remota.Codigo, ex.Message);
+            _logger.LogWarning("Cámara {Camara}: no se pudo mandar la alerta SIN_CONFIGURACION ({Mensaje})", codigo, ex.Message);
         }
     }
 
@@ -209,6 +220,17 @@ public sealed class ServicioConteo : BackgroundService
         {
             // Una cámara mal configurada no tira abajo a las otras.
             _logger.LogError("Cámara {Camara} sin credenciales del NVR: {Mensaje}. No se analiza.", opciones.Camara, ex.Message);
+            if (opciones.Fuente.HostEsperado != null)
+                await AlertarSinConfiguracionAsync(opciones.Camara, $"Sin credenciales del grabador en el servidor ({Path.GetFileName(opciones.Fuente.ArchivoCredenciales)}).", stoppingToken);
+            return;
+        }
+        if (!CredencialesNvr.MismoHost(credenciales.Host, opciones.Fuente.HostEsperado))
+        {
+            // La clave del archivo es de otro grabador: no se usa con el host cargado en Maestros.
+            var motivo = $"El grabador de Maestros ({opciones.Fuente.HostEsperado}) no es el del archivo de credenciales " +
+                         $"{Path.GetFileName(opciones.Fuente.ArchivoCredenciales)}. Corregí el host en Maestros o la credencial en el servidor.";
+            _logger.LogError("Cámara {Camara}: {Motivo} No se analiza.", opciones.Camara, motivo);
+            await AlertarSinConfiguracionAsync(opciones.Camara, motivo, stoppingToken);
             return;
         }
         var fuente = new FuenteFfmpeg(opciones.Fuente, _logger, credenciales.Ocultar);

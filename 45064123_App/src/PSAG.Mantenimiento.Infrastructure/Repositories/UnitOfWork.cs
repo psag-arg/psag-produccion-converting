@@ -53,6 +53,8 @@ public class UnitOfWork : IUnitOfWork
     private IConteoCamaraMinutoRepository? _conteosCamaraMinuto;
     private IParadaCamaraRepository? _paradasCamara;
     private IAlertaCamaraRepository? _alertasCamara;
+    private IGrabadorRepository? _grabadores;
+    private IModeloCalidadRepository? _modelosCalidad;
 
     private readonly INotificadorTablero? _notificador;
 
@@ -103,6 +105,8 @@ public class UnitOfWork : IUnitOfWork
     public IConteoCamaraMinutoRepository ConteosCamaraMinuto => _conteosCamaraMinuto ??= new ConteoCamaraMinutoRepository(_context);
     public IParadaCamaraRepository ParadasCamara => _paradasCamara ??= new ParadaCamaraRepository(_context);
     public IAlertaCamaraRepository AlertasCamara => _alertasCamara ??= new AlertaCamaraRepository(_context);
+    public IGrabadorRepository Grabadores => _grabadores ??= new GrabadorRepository(_context);
+    public IModeloCalidadRepository ModelosCalidad => _modelosCalidad ??= new ModeloCalidadRepository(_context);
 
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {

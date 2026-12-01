@@ -4,12 +4,15 @@ using PSAG.Mantenimiento.Web.Shared;
 
 namespace PSAG.Mantenimiento.Web.Services;
 
-/// <summary>Maestro de cámaras (api/camaras, T-798 etapa 4).</summary>
+/// <summary>Maestro de cámaras (api/camaras, T-798 etapa 4; grabadores y modelos de calidad desde el script 46).</summary>
 public interface ICamarasService
 {
     Task<List<CamaraDto>> GetCamarasAsync(int? lineaId = null, bool incluirInactivas = false);
     Task<(CamaraDto? Camara, string? Error)> GuardarAsync(CamaraDto camara);
     Task<(CamaraDto? Camara, string? Error)> DesactivarAsync(int camaraId);
+    Task<List<GrabadorDto>> GetGrabadoresAsync(bool incluirInactivos = false);
+    Task<(GrabadorDto? Grabador, string? Error)> GuardarGrabadorAsync(GrabadorDto grabador);
+    Task<List<ModeloCalidadDto>> GetModelosCalidadAsync();
 }
 
 public class CamarasService : ICamarasService
@@ -31,22 +34,49 @@ public class CamarasService : ICamarasService
     {
         var cuerpo = new
         {
-            c.Codigo, c.Nombre, c.LineaId, c.EquipoId, c.NumeroCanalGrabador, c.Funcion, c.Magnitud, c.MetodoDeteccion,
-            c.CantidadCarriles, c.DetectaParadas, c.CreaDetenciones, c.UmbralDetencionSegundos, c.CuentaProduccionOficial,
+            c.Codigo, c.Nombre, c.LineaId, c.EquipoId,
+            c.GrabadorId, c.NumeroCanalGrabador, c.StreamGrabador, c.RutaRtsp,
+            c.DetectaParadas, c.CreaDetenciones, c.UmbralDetencionSegundos,
+            c.Cuenta, c.Magnitud, c.MetodoDeteccion, c.CantidadCarriles, c.CuentaProduccionOficial,
+            c.ControlaCalidad, c.ModeloCalidadId,
+            c.Calibracion,
             c.Habilitada, c.Activo
         };
         var response = c.CamaraId == 0
             ? await _httpClient.PostAsJsonAsync(Base, cuerpo)
             : await _httpClient.PutAsJsonAsync($"{Base}/{c.CamaraId}", cuerpo);
-        return await LeerAsync(response, "No se pudo guardar la cámara");
+        return await LeerAsync<CamaraDto>(response, "No se pudo guardar la cámara");
     }
 
     public async Task<(CamaraDto? Camara, string? Error)> DesactivarAsync(int camaraId) =>
-        await LeerAsync(await _httpClient.PostAsync($"{Base}/{camaraId}/desactivar", null), "No se pudo desactivar la cámara");
+        await LeerAsync<CamaraDto>(await _httpClient.PostAsync($"{Base}/{camaraId}/desactivar", null), "No se pudo desactivar la cámara");
 
-    private static async Task<(CamaraDto? Valor, string? Error)> LeerAsync(HttpResponseMessage response, string mensajeGenerico)
+    public async Task<List<GrabadorDto>> GetGrabadoresAsync(bool incluirInactivos = false)
+    {
+        var response = await _httpClient.GetAsync($"{Base}/grabadores?incluirInactivos={(incluirInactivos ? "true" : "false")}");
+        await ApiErrores.AsegurarExitoAsync(response);
+        return await response.Content.ReadFromJsonAsync<List<GrabadorDto>>() ?? [];
+    }
+
+    public async Task<(GrabadorDto? Grabador, string? Error)> GuardarGrabadorAsync(GrabadorDto g)
+    {
+        var cuerpo = new { g.Codigo, g.Nombre, g.Host, g.PuertoRtsp, g.Credencial, g.Activo };
+        var response = g.GrabadorId == 0
+            ? await _httpClient.PostAsJsonAsync($"{Base}/grabadores", cuerpo)
+            : await _httpClient.PutAsJsonAsync($"{Base}/grabadores/{g.GrabadorId}", cuerpo);
+        return await LeerAsync<GrabadorDto>(response, "No se pudo guardar el grabador");
+    }
+
+    public async Task<List<ModeloCalidadDto>> GetModelosCalidadAsync()
+    {
+        var response = await _httpClient.GetAsync($"{Base}/modelos-calidad");
+        await ApiErrores.AsegurarExitoAsync(response);
+        return await response.Content.ReadFromJsonAsync<List<ModeloCalidadDto>>() ?? [];
+    }
+
+    private static async Task<(T? Valor, string? Error)> LeerAsync<T>(HttpResponseMessage response, string mensajeGenerico)
     {
         var (success, error) = await ApiErrores.ResultadoAsync(response, mensajeGenerico);
-        return success ? (await response.Content.ReadFromJsonAsync<CamaraDto>(), null) : (default, error);
+        return success ? (await response.Content.ReadFromJsonAsync<T>(), null) : (default, error);
     }
 }

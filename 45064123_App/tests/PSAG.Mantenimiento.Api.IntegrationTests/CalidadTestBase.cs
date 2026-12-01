@@ -106,7 +106,7 @@ public abstract class CalidadTestBase : IDisposable
     /// <summary>Cámara de conteo de prueba: rollos por carriles (como la 09), habilitada, sin detenciones automáticas.</summary>
     protected static Camara NuevaCamara(int lineaId, string codigo, string nombre, string magnitud = MagnitudProduccion.Rollos) => new()
     {
-        LineaId = lineaId, Codigo = codigo, Nombre = nombre, Funcion = FuncionCamara.Conteo, Magnitud = magnitud,
+        LineaId = lineaId, Codigo = codigo, Nombre = nombre, Cuenta = true, Magnitud = magnitud,
         MetodoDeteccion = magnitud == MagnitudProduccion.Rollos ? MetodoDeteccionCamara.Carriles : MetodoDeteccionCamara.Pasos,
         CantidadCarriles = (byte)(magnitud == MagnitudProduccion.Rollos ? 4 : 1), DetectaParadas = true, Habilitada = true,
         CreadoPorUsuarioId = Admin, ModificadoPorUsuarioId = Admin
@@ -116,7 +116,7 @@ public abstract class CalidadTestBase : IDisposable
     protected static Application.DTOs.Camaras.GuardarCamaraRequest RequestDe(Camara c) => new()
     {
         Codigo = c.Codigo, Nombre = c.Nombre, LineaId = c.LineaId, EquipoId = c.EquipoId, NumeroCanalGrabador = c.NumeroCanalGrabador,
-        Funcion = c.Funcion, Magnitud = c.Magnitud, MetodoDeteccion = c.MetodoDeteccion, CantidadCarriles = c.CantidadCarriles,
+        Cuenta = c.Cuenta, ControlaCalidad = c.ControlaCalidad, ModeloCalidadId = c.ModeloCalidadId, Magnitud = c.Magnitud, MetodoDeteccion = c.MetodoDeteccion, CantidadCarriles = c.CantidadCarriles,
         DetectaParadas = c.DetectaParadas, CreaDetenciones = c.CreaDetenciones, UmbralDetencionSegundos = c.UmbralDetencionSegundos,
         CuentaProduccionOficial = c.CuentaProduccionOficial, Habilitada = c.Habilitada, Activo = c.Activo
     };

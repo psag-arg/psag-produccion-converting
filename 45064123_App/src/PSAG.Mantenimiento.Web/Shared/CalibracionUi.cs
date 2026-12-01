@@ -1,0 +1,102 @@
+using System.Text.Json;
+using PSAG.Mantenimiento.Web.Models;
+
+namespace PSAG.Mantenimiento.Web.Shared;
+
+/// <summary>
+/// Ayudas de la calibración de Maestros → Cámaras (script 46): copiar, limpiar lo vacío antes de guardar, valores para
+/// arrancar y el dibujo de las zonas. La validación de verdad la hace la API (CalibracionCamaraReglas).
+/// </summary>
+public static class CalibracionUi
+{
+    public const string Carriles = "CARRILES";
+    public const string Pasos = "PASOS";
+
+    /// <summary>Tamaño de imagen por defecto del servicio (cámaras Hikvision de la planta).</summary>
+    public const int AnchoImagenPasos = 2560;
+    public const int AltoImagenPasos = 1440;
+    public const int AnchoImagenCarriles = 2560;
+    public const int AltoImagenCarriles = 1920;
+
+    private static readonly JsonSerializerOptions Json = new() { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
+
+    /// <summary>Copia profunda (para editar sin tocar la lista).</summary>
+    public static CalibracionCamaraDto? Copiar(CalibracionCamaraDto? c) =>
+        c == null ? null : JsonSerializer.Deserialize<CalibracionCamaraDto>(JsonSerializer.Serialize(c, Json), Json);
+
+    /// <summary>
+    /// Calibración para arrancar a calibrar una cámara: la zona y los umbrales con los que anda la 10 (pasos) o 4 carriles
+    /// a lo ancho (carriles). Después se ajusta mirando la foto de la cámara.
+    /// </summary>
+    public static CalibracionCamaraDto Inicial(string? metodo, int? cantidadCarriles) => metodo == Carriles
+        ? new CalibracionCamaraDto
+        {
+            Zonas = new CalibracionCarrilesDto
+            {
+                AnchoImagen = AnchoImagenCarriles,
+                AltoImagen = AltoImagenCarriles,
+                Carriles = Enumerable.Range(1, Math.Clamp(cantidadCarriles ?? 4, 1, 16))
+                    .Select(n => new CalibracionCarrilDto
+                    {
+                        Carril = n,
+                        X = AnchoImagenCarriles * (2 * n - 1) / (2 * Math.Clamp(cantidadCarriles ?? 4, 1, 16)),
+                        Y = AltoImagenCarriles / 2,
+                        Lado = 32
+                    })
+                    .ToList()
+            }
+        }
+        : new CalibracionCamaraDto
+        {
+            Mangas = new CalibracionPasosDto
+            {
+                AnchoImagen = AnchoImagenPasos,
+                AltoImagen = AltoImagenPasos,
+                Mesa = new CalibracionRectanguloDto { X = 1120, Y = 160, Ancho = 960, Alto = 560 },
+                UsarRodillo = false,
+                UmbralPasoAlto = 15,
+                UmbralPasoBajo = 4,
+                SegundosMinimosEntrePasos = 2.0
+            }
+        };
+
+    /// <summary>
+    /// Lo que se manda a la API: sin secciones vacías ni la sección del otro método. Null si no queda nada (= usa la
+    /// calibración del appsettings del servicio).
+    /// </summary>
+    public static CalibracionCamaraDto? Limpiar(CalibracionCamaraDto? c, string? metodo)
+    {
+        if (c == null) return null;
+        var r = Copiar(c)!;
+        if (metodo != Pasos) r.Mangas = null;
+        if (metodo != Carriles) r.Zonas = null;
+        if (r.Fuente is { Fps: null, AnchoDecodificado: null, AltoDecodificado: null }) r.Fuente = null;
+        if (r.Analisis != null && JsonSerializer.Serialize(r.Analisis, Json) == "{}") r.Analisis = null;
+        if (r.Vigilancia is { SegundosCongelado: null, SegundosSinVideoParaAlerta: null }) r.Vigilancia = null;
+        if (r.Mangas != null)
+        {
+            if (r.Mangas.UsarRodillo == false) r.Mangas.Rodillo = null;
+            if (string.IsNullOrWhiteSpace(r.Mangas.DetectorParadas)) r.Mangas.DetectorParadas = null;
+            if (JsonSerializer.Serialize(r.Mangas, Json) == "{}") r.Mangas = null;
+        }
+        if (r.Zonas is { Carriles.Count: 0 }) r.Zonas.Carriles = null;
+        if (r.Zonas is { AnchoImagen: null, AltoImagen: null, Carriles: null }) r.Zonas = null;
+        return r.Fuente == null && r.Analisis == null && r.Mangas == null && r.Zonas == null && r.Vigilancia == null ? null : r;
+    }
+
+    /// <summary>Ruta RTSP que va a usar el servicio (la propia, o la del canal y stream).</summary>
+    public static string? RutaEfectiva(CamaraDto c) =>
+        !string.IsNullOrWhiteSpace(c.RutaRtsp) ? c.RutaRtsp.Trim()
+        : c.NumeroCanalGrabador is { } canal ? $"/Streaming/Channels/{canal}{(c.StreamGrabador == "SECUNDARIO" ? "02" : "01")}"
+        : null;
+
+    /// <summary>Texto corto de la conexión para la tabla.</summary>
+    public static string TextoConexion(CamaraDto c)
+    {
+        var donde = c.GrabadorNombre ?? "grabador del servicio";
+        if (!string.IsNullOrWhiteSpace(c.RutaRtsp)) return $"{donde} · {c.RutaRtsp}";
+        if (c.NumeroCanalGrabador is { } canal)
+            return $"{donde} · canal {canal:00}{(c.StreamGrabador == "SECUNDARIO" ? " (secundario)" : "")}";
+        return donde;
+    }
+}

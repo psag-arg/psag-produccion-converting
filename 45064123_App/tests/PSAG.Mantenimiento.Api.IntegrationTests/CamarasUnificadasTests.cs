@@ -98,7 +98,7 @@ public class CamarasUnificadasTests : CalidadTestBase
 
         Context.Add(new Camara
         {
-            LineaId = Tango2.LineaId, Codigo = "TEST-CAM-CAL", Nombre = "Calidad", Funcion = FuncionCamara.Calidad, Habilitada = true,
+            LineaId = Tango2.LineaId, Codigo = "TEST-CAM-CAL", Nombre = "Calidad", ControlaCalidad = true, Habilitada = true,
             CreadoPorUsuarioId = Admin, ModificadoPorUsuarioId = Admin
         });
         await Context.SaveChangesAsync();
@@ -391,14 +391,16 @@ public class CamarasScriptTests
         var rollback = ScriptSql.Texto("36_t798_camaras_rollback.sql");
         var modelo = context.GetService<Microsoft.EntityFrameworkCore.Metadata.IDesignTimeModel>().Model;
 
+        // CAM_Camaras la arman el 36 y el 46 (funciones combinables, conexión y calibración).
+        var script36y46 = script + ScriptSql.Texto("46_camaras_configurables.sql");
         var camara = modelo.FindEntityType(typeof(Camara))!;
         Assert.Equal("CAM_Camaras", camara.GetTableName());
         foreach (var p in camara.GetProperties())
-            Assert.Contains($"[{p.GetColumnName()}]", script);
+            Assert.Contains($"[{p.GetColumnName()}]", script36y46);
         foreach (var check in camara.GetCheckConstraints())
-            Assert.Contains(check.Name!, script);
+            Assert.Contains(check.Name!, script36y46);
         foreach (var indice in camara.GetIndexes())
-            Assert.Contains(indice.GetDatabaseName()!, script);
+            Assert.Contains(indice.GetDatabaseName()!, script36y46);
         Assert.Contains("WHERE [CuentaProduccionOficial] = 1", script);
 
         foreach (var tipo in new[] { typeof(ConteoCamaraMinuto), typeof(ParadaCamara), typeof(AlertaCamara), typeof(Detencion), typeof(PuntoControlCalidad) })
@@ -429,5 +431,56 @@ public class CamarasScriptTests
         Assert.Contains("FK_Detenciones_PuntosControlCalidad", rollback);
         Assert.Contains("N'Rollos', N'COLUMN'", rollback);
         Assert.Contains("DROP TABLE [mnt].[CAM_Camaras]", rollback);
+    }
+
+    /// <summary>
+    /// Script 46 (cámaras configurables): tablas, columnas, CHECK idénticos a los de EF (texto normalizado), migración de
+    /// Funcion a las tildes y rollback que verifica antes de tocar.
+    /// </summary>
+    [Fact]
+    public void Script46_TablasColumnasYChecksDelModelo_YRollback()
+    {
+        using var conexion = new SqliteConnection("DataSource=:memory:");
+        conexion.Open();
+        using var context = new MantenimientoDbContext(new DbContextOptionsBuilder<MantenimientoDbContext>().UseSqlite(conexion).Options);
+        var script = ScriptSql.Texto("46_camaras_configurables.sql");
+        var rollback = ScriptSql.Texto("46_camaras_configurables_rollback.sql");
+        var modelo = context.GetService<Microsoft.EntityFrameworkCore.Metadata.IDesignTimeModel>().Model;
+        static string Normalizar(string s) => new string(s.Where(ch => !char.IsWhiteSpace(ch)).ToArray());
+        var scriptNormalizado = Normalizar(script);
+
+        foreach (var tipo in new[] { typeof(Grabador), typeof(ModeloCalidad) })
+        {
+            var entidad = modelo.FindEntityType(tipo)!;
+            Assert.Contains($"CREATE TABLE [mnt].[{entidad.GetTableName()}]", script);
+            foreach (var p in entidad.GetProperties())
+                Assert.Contains($"[{p.GetColumnName()}]", script);
+            foreach (var indice in entidad.GetIndexes())
+                Assert.Contains(indice.GetDatabaseName()!, script);
+            foreach (var check in entidad.GetCheckConstraints())
+                Assert.Contains(Normalizar(check.Sql), scriptNormalizado);
+            Assert.Contains($"DROP TABLE [mnt].[{entidad.GetTableName()}]", rollback);
+        }
+
+        var camara = modelo.FindEntityType(typeof(Camara))!;
+        foreach (var nombre in new[] { "CK_CAM_Camaras_Funciones", "CK_CAM_Camaras_Stream" })
+        {
+            var check = camara.GetCheckConstraints().Single(c => c.Name == nombre);
+            Assert.Contains(Normalizar(check.Sql), scriptNormalizado);
+            Assert.Contains(nombre, rollback);
+        }
+        foreach (var fk in camara.GetForeignKeys().Where(f => f.Properties.Any(p => p.Name is "GrabadorId" or "ModeloCalidadId")))
+        {
+            Assert.Contains(fk.GetConstraintName()!, script);
+            Assert.Contains(fk.GetConstraintName()!, rollback);
+        }
+        Assert.DoesNotContain(camara.GetProperties(), p => p.GetColumnName() == "Funcion");
+        Assert.Contains("ALTER TABLE [mnt].[CAM_Camaras] DROP COLUMN [Funcion]", script);
+        Assert.Contains("[Cuenta] = CASE WHEN [Funcion] = N''CONTEO''", script);
+        Assert.Contains("FALTANTE_PAQUETE_BOLSON", script);
+        Assert.DoesNotContain("DELETE", script.ToUpperInvariant());
+        // El rollback verifica que cada cámara entre en el modelo viejo antes de tocar nada.
+        Assert.True(rollback.IndexOf("SET NOEXEC ON", StringComparison.Ordinal) < rollback.IndexOf("BEGIN TRANSACTION", StringComparison.Ordinal));
+        Assert.Contains("CK_CAM_Camaras_PorFuncion", rollback);
     }
 }

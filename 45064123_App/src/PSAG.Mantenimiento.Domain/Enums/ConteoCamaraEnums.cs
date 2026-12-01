@@ -64,16 +64,45 @@ public enum TipoAlertaCamara
     SIN_CONFIGURACION = 4
 }
 
-/// <summary>Función de la cámara (CAM_Camaras.Funcion, T-798 2.4). Se guarda como texto (CHECK).</summary>
+/// <summary>
+/// Función "vieja" de la cámara (CAM_Camaras.Funcion hasta el script 46). Desde el script 46 la cámara tiene tres
+/// tildes (DetectaParadas, Cuenta, ControlaCalidad); este valor sólo se sigue mandando en la configuración del servicio
+/// para que un servicio de antes del script 46 siga andando: CONTEO = la analiza el servicio.
+/// </summary>
 public static class FuncionCamara
 {
-    /// <summary>Cuenta producción (y detecta paradas): la lee el servicio PSAG_ConteoCamara.</summary>
+    /// <summary>La analiza el servicio PSAG_ConteoCamara (cuenta o detecta paradas).</summary>
     public const string Conteo = "CONTEO";
 
-    /// <summary>La usa un punto de control de calidad (detector de defectos).</summary>
+    /// <summary>Sólo calidad (o nada): el servicio de conteo no la corre.</summary>
     public const string Calidad = "CALIDAD";
 
     public static readonly IReadOnlyList<string> Todas = [Conteo, Calidad];
+}
+
+/// <summary>Stream del grabador Hikvision (CAM_Camaras.StreamGrabador): /Streaming/Channels/{canal}01 o {canal}02.</summary>
+public static class StreamGrabador
+{
+    public const string Principal = "PRINCIPAL";
+    public const string Secundario = "SECUNDARIO";
+
+    public static readonly IReadOnlyList<string> Todos = [Principal, Secundario];
+
+    /// <summary>Ruta RTSP del canal en un grabador Hikvision.</summary>
+    public static string Ruta(int canal, string? stream) =>
+        $"/Streaming/Channels/{canal}{(stream == Secundario ? "02" : "01")}";
+}
+
+/// <summary>Estado de un modelo de calidad (CAM_ModelosCalidad.Estado).</summary>
+public static class EstadoModeloCalidad
+{
+    /// <summary>Se puede asignar a una cámara para juntar imágenes y probar; todavía no genera defectos confiables.</summary>
+    public const string EnDesarrollo = "EN_DESARROLLO";
+
+    /// <summary>Probado: sus defectos cuentan.</summary>
+    public const string Disponible = "DISPONIBLE";
+
+    public static readonly IReadOnlyList<string> Todos = [EnDesarrollo, Disponible];
 }
 
 /// <summary>Cómo detecta la cámara de conteo (CAM_Camaras.MetodoDeteccion). Se guarda como texto (CHECK).</summary>

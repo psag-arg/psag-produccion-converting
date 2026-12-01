@@ -58,4 +58,18 @@ public sealed class CredencialesNvr
     }
 
     public override string ToString() => $"***@{Host}";
+
+    /// <summary>
+    /// Script 46: el host del archivo de credenciales (sin puerto, sin mayúsculas) es el esperado. Sin esperado
+    /// (cámara sin grabador en Maestros) siempre es true.
+    /// </summary>
+    public static bool MismoHost(string hostArchivo, string? esperado)
+    {
+        if (string.IsNullOrWhiteSpace(esperado))
+            return true;
+        var host = hostArchivo.Trim();
+        var dosPuntos = host.IndexOf(':');
+        if (dosPuntos >= 0) host = host[..dosPuntos];
+        return string.Equals(host, esperado.Trim(), StringComparison.OrdinalIgnoreCase);
+    }
 }
