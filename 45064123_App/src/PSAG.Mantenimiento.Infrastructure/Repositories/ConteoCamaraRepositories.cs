@@ -201,3 +201,11 @@ public class AlertaCamaraRepository : RepositoryBase<AlertaCamara>, IAlertaCamar
         return await _dbSet.Where(a => a.CamaraId == camaraId && a.FechaHoraFin == null && tipos.Contains(a.Tipo)).ToListAsync(cancellationToken);
     }
 }
+
+/// <summary>Clips de calibración (CAM_ClipsCalibracion, script 47): por PK = CamaraId.</summary>
+public class ClipCalibracionRepository : RepositoryBase<ClipCalibracion>
+{
+    public ClipCalibracionRepository(MantenimientoDbContext context) : base(context)
+    {
+    }
+}

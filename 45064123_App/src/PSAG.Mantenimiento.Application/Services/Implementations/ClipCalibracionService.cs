@@ -1,0 +1,222 @@
+using Microsoft.Extensions.Logging;
+using PSAG.Mantenimiento.Application.Common;
+using PSAG.Mantenimiento.Application.DTOs.Camaras;
+using PSAG.Mantenimiento.Application.Services.Interfaces;
+using PSAG.Mantenimiento.Domain.Entities;
+using PSAG.Mantenimiento.Domain.Enums;
+using PSAG.Mantenimiento.Domain.Interfaces;
+using PSAG.Mantenimiento.Domain.Permisos;
+using PSAG.Mantenimiento.Domain.Services;
+
+namespace PSAG.Mantenimiento.Application.Services.Implementations;
+
+/// <summary>
+/// Clips de calibración (script 47). Uno por cámara (el último pedido). El archivo va a disco (IAlmacenClipsCamara) con
+/// nombre generado; al llegar uno nuevo se borra el anterior.
+/// </summary>
+public class ClipCalibracionService : IClipCalibracionService
+{
+    private readonly IUnitOfWork _unitOfWork;
+    private readonly IAlmacenClipsCamara _almacen;
+    private readonly TimeZoneInfo _zonaPlanta;
+    private readonly ILogger<ClipCalibracionService> _logger;
+    private readonly Func<DateTimeOffset> _ahora;
+    private readonly IPermisosUsuarioActual? _permisos;
+
+    public ClipCalibracionService(IUnitOfWork unitOfWork, IAlmacenClipsCamara almacen, TimeZoneInfo zonaPlanta,
+        ILogger<ClipCalibracionService> logger, IPermisosUsuarioActual? permisos = null)
+        : this(unitOfWork, almacen, zonaPlanta, logger, () => DateTimeOffset.UtcNow)
+    {
+        _permisos = permisos;
+    }
+
+    /// <summary>Con reloj inyectable, para los tests.</summary>
+    public ClipCalibracionService(IUnitOfWork unitOfWork, IAlmacenClipsCamara almacen, TimeZoneInfo zonaPlanta,
+        ILogger<ClipCalibracionService> logger, Func<DateTimeOffset> ahora)
+    {
+        _unitOfWork = unitOfWork;
+        _almacen = almacen;
+        _zonaPlanta = zonaPlanta;
+        _logger = logger;
+        _ahora = ahora;
+    }
+
+    public async Task<Result<ClipCalibracionDto>> PedirAsync(int camaraId, PedirClipRequest request, string usuarioId,
+        IReadOnlyCollection<string> roles, CancellationToken cancellationToken = default)
+    {
+        if (!await _permisos.PermiteAsync(Opciones.MaestrosCamaras, AccionPermiso.Modificar, () => CalidadReglas.PuedeAdministrarMaestros(roles), cancellationToken))
+            return Result<ClipCalibracionDto>.Failure("FORBIDDEN", CalidadReglas.MensajeSinPermisoMaestros);
+
+        var camara = await _unitOfWork.Camaras.GetByIdAsync(camaraId, cancellationToken);
+        if (camara == null)
+            return Result<ClipCalibracionDto>.Failure("NOT_FOUND", "Cámara no encontrada.");
+
+        var ahora = _ahora();
+        var segundos = request.Segundos ?? ClipCalibracionReglas.SegundosPorDefecto;
+        if (ClipCalibracionReglas.MotivoPedidoInvalido(camara, request.Desde, segundos, ahora) is { } motivo)
+            return Result<ClipCalibracionDto>.Failure("VALIDATION", motivo);
+
+        var clip = await _unitOfWork.ClipsCalibracion.GetByIdAsync(camaraId, cancellationToken);
+        if (ClipCalibracionReglas.MotivoNoPuedePedir(clip, ahora) is { } espera)
+            return Result<ClipCalibracionDto>.Failure("VALIDATION", espera);
+
+        if (clip == null)
+        {
+            clip = new ClipCalibracion { CamaraId = camaraId };
+            await _unitOfWork.ClipsCalibracion.AddAsync(clip, cancellationToken);
+        }
+        clip.Estado = EstadoClipCalibracion.Pedido;
+        clip.PedidoId = Guid.NewGuid();
+        clip.PedidoPorUsuarioId = usuarioId;
+        clip.FechaHoraPedido = ahora;
+        clip.Desde = request.Desde;
+        clip.Segundos = segundos;
+        clip.Error = null;
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        _logger.LogInformation("Clip de calibración pedido para la cámara {Codigo} por {UsuarioId} ({Desde}, {Segundos} s)",
+            camara.Codigo, usuarioId, request.Desde?.ToString("u") ?? "en vivo", segundos);
+        return Result<ClipCalibracionDto>.Success(ADto(clip, ahora));
+    }
+
+    public async Task<ClipCalibracionDto?> ObtenerEstadoAsync(int camaraId, CancellationToken cancellationToken = default)
+    {
+        if (!await _unitOfWork.Camaras.ExistsAsync(c => c.CamaraId == camaraId, cancellationToken))
+            return null;
+        var clip = await _unitOfWork.ClipsCalibracion.GetByIdAsync(camaraId, cancellationToken);
+        return clip == null ? new ClipCalibracionDto { CamaraId = camaraId } : ADto(clip, _ahora());
+    }
+
+    public async Task<Stream?> AbrirAsync(int camaraId, CancellationToken cancellationToken = default)
+    {
+        var clip = await _unitOfWork.ClipsCalibracion.GetByIdAsync(camaraId, cancellationToken);
+        return clip?.Archivo is { } archivo ? _almacen.Abrir(archivo) : null;
+    }
+
+    public async Task<IReadOnlyList<ClipPendienteDto>> ObtenerPendientesAsync(CancellationToken cancellationToken = default)
+    {
+        var ahora = _ahora();
+        var pedidos = (await _unitOfWork.ClipsCalibracion.FindAsync(c => c.Estado == EstadoClipCalibracion.Pedido, cancellationToken))
+            .Where(c => !ClipCalibracionReglas.Vencido(c, ahora))
+            .ToList();
+        var lista = new List<ClipPendienteDto>();
+        if (pedidos.Count == 0)
+            return lista;   // lo normal: el servicio pregunta cada 10 s y casi nunca hay pedidos
+        var camaras = (await _unitOfWork.Camaras.GetListadoAsync(null, incluirInactivas: false, cancellationToken))
+            .ToDictionary(c => c.CamaraId);
+        foreach (var pedido in pedidos)
+        {
+            var camara = camaras.GetValueOrDefault(pedido.CamaraId);
+            if (camara == null || ClipCalibracionReglas.Ruta(camara, pedido.Desde, pedido.Segundos, _zonaPlanta) is not { } ruta)
+                continue;
+            lista.Add(new ClipPendienteDto
+            {
+                Codigo = camara.Codigo,
+                PedidoId = pedido.PedidoId,
+                Segundos = pedido.Segundos,
+                RutaRtsp = ruta,
+                Canal = camara.NumeroCanalGrabador,
+                EnVivo = pedido.Desde == null,
+                Grabador = camara.Grabador is { } g
+                    ? new GrabadorConexionDto { Codigo = g.Codigo, Host = g.Host, PuertoRtsp = g.PuertoRtsp, Credencial = g.Credencial }
+                    : null
+            });
+        }
+        return lista;
+    }
+
+    public async Task<Result> RecibirAsync(string codigoCamara, Guid pedidoId, int? anchoOriginal, int? altoOriginal, Stream contenido,
+        CancellationToken cancellationToken = default)
+    {
+        var (clip, error) = await PedidoEnCursoAsync(codigoCamara, pedidoId, cancellationToken);
+        if (clip == null)
+            return Result.Failure("VALIDATION", error!);
+
+        // Se lee con tope: más de 30 MB no es un clip de calibración.
+        using var memoria = new MemoryStream();
+        var buffer = new byte[81920];
+        int leidos;
+        while ((leidos = await contenido.ReadAsync(buffer, cancellationToken)) > 0)
+        {
+            if (memoria.Length + leidos > ClipCalibracionReglas.BytesMaximo)
+                return Result.Failure("VALIDATION", $"El clip supera {ClipCalibracionReglas.BytesMaximo / 1024 / 1024} MB.");
+            memoria.Write(buffer, 0, leidos);
+        }
+        if (!ClipCalibracionReglas.EsMp4(memoria.GetBuffer().AsSpan(0, (int)Math.Min(memoria.Length, 16))))
+            return Result.Failure("VALIDATION", "El archivo no es un MP4.");
+
+        var archivo = Guid.NewGuid().ToString("N") + ".mp4";
+        memoria.Position = 0;
+        await _almacen.GuardarAsync(archivo, memoria, cancellationToken);
+
+        var anterior = clip.Archivo;
+        clip.Estado = EstadoClipCalibracion.Listo;
+        clip.Archivo = archivo;
+        clip.Bytes = (int)memoria.Length;
+        clip.FechaHoraClip = _ahora();
+        clip.AnchoOriginal = anchoOriginal is >= 64 and <= 8000 ? anchoOriginal : null;
+        clip.AltoOriginal = altoOriginal is >= 64 and <= 8000 ? altoOriginal : null;
+        clip.Error = null;
+        try
+        {
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch
+        {
+            _almacen.Eliminar(archivo);
+            throw;
+        }
+        if (anterior != null && anterior != archivo)
+        {
+            try { _almacen.Eliminar(anterior); }
+            catch (IOException ex) { _logger.LogWarning("No se pudo borrar el clip anterior {Archivo}: {Mensaje}", anterior, ex.Message); }
+        }
+        _logger.LogInformation("Clip de calibración de la cámara {Codigo} recibido ({Bytes} bytes)", codigoCamara, clip.Bytes);
+        return Result.Success();
+    }
+
+    public async Task<Result> RegistrarErrorAsync(string codigoCamara, ErrorClipRequest request, CancellationToken cancellationToken = default)
+    {
+        var (clip, error) = await PedidoEnCursoAsync(codigoCamara, request.PedidoId, cancellationToken);
+        if (clip == null)
+            return Result.Failure("VALIDATION", error!);
+        clip.Estado = EstadoClipCalibracion.Error;
+        clip.Error = ClipCalibracionReglas.LimpiarError(request.Mensaje);
+        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        _logger.LogWarning("Clip de calibración de la cámara {Codigo}: el servicio no lo pudo bajar ({Error})", codigoCamara, clip.Error);
+        return Result.Success();
+    }
+
+    // ===================== Ayudas =====================
+
+    private async Task<(ClipCalibracion? Clip, string? Error)> PedidoEnCursoAsync(string codigoCamara, Guid pedidoId, CancellationToken ct)
+    {
+        var camara = await _unitOfWork.Camaras.GetByCodigoAsync(CalidadReglas.NormalizarCodigo(codigoCamara), ct);
+        if (camara == null || !camara.Activo)
+            return (null, "La cámara no existe o está desactivada.");
+        var clip = await _unitOfWork.ClipsCalibracion.GetByIdAsync(camara.CamaraId, ct);
+        if (clip == null || clip.PedidoId != pedidoId || clip.Estado != EstadoClipCalibracion.Pedido)
+            return (null, "No hay un pedido de clip en curso con ese identificador (pudo haber uno más nuevo).");
+        return (clip, null);
+    }
+
+    private ClipCalibracionDto ADto(ClipCalibracion c, DateTimeOffset ahora)
+    {
+        var vencido = ClipCalibracionReglas.Vencido(c, ahora);
+        return new ClipCalibracionDto
+        {
+            CamaraId = c.CamaraId,
+            Estado = vencido ? EstadoClipCalibracion.Error : c.Estado,
+            FechaHoraPedido = HoraPlanta.En(c.FechaHoraPedido, _zonaPlanta),
+            Desde = HoraPlanta.En(c.Desde, _zonaPlanta),
+            Segundos = c.Segundos,
+            TieneClip = c.Archivo != null,
+            FechaHoraClip = HoraPlanta.En(c.FechaHoraClip, _zonaPlanta),
+            Bytes = c.Bytes,
+            AnchoOriginal = c.AnchoOriginal,
+            AltoOriginal = c.AltoOriginal,
+            Error = vencido
+                ? $"El servicio de conteo no respondió en {ClipCalibracionReglas.MinutosSinRespuesta} minutos (¿está andando y actualizado?)."
+                : c.Error
+        };
+    }
+}

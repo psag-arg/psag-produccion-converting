@@ -26,6 +26,10 @@ if (-not (Test-Path $Ffmpeg)) { throw "No existe $Ffmpeg" }
 if (-not (& $Ffmpeg -hide_banner -decoders 2>$null | Select-String -Quiet " hevc ")) {
     throw "Ese ffmpeg no decodifica HEVC (H.265), que es lo que manda la cámara 09."
 }
+# Script 47: los clips para calibrar desde Maestros se pasan a H.264 (libx264) para que los vea el navegador.
+if (-not (& $Ffmpeg -hide_banner -encoders 2>$null | Select-String -Quiet " libx264 ")) {
+    throw "Ese ffmpeg no tiene libx264: no va a poder armar los clips para calibrar (usar el essentials de gyan.dev)."
+}
 
 if (Test-Path $Salida) { Remove-Item $Salida -Recurse -Force }
 New-Item -ItemType Directory -Path $Salida -Force | Out-Null

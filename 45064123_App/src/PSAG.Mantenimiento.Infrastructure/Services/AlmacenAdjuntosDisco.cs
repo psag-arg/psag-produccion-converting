@@ -87,6 +87,16 @@ public class AlmacenImagenesCalidadDisco : AlmacenAdjuntosDisco, IAlmacenImagene
     }
 }
 
+/// <summary>Clips de calibración de cámaras (script 47): mismo almacén seguro, otra carpeta.</summary>
+public class AlmacenClipsCamaraDisco : AlmacenAdjuntosDisco, IAlmacenClipsCamara
+{
+    public new const string CarpetaPorDefecto = "App_Data/ClipsCamaras";
+
+    public AlmacenClipsCamaraDisco(string carpeta) : base(carpeta)
+    {
+    }
+}
+
 public static class AlmacenAdjuntosExtensions
 {
     /// <summary>
@@ -105,6 +115,24 @@ public static class AlmacenAdjuntosExtensions
             var almacen = new AlmacenAdjuntosDisco(carpeta);
             sp.GetService<ILoggerFactory>()?.CreateLogger<AlmacenAdjuntosDisco>()
                 .LogInformation("Fotos de análisis en {Carpeta}", almacen.Carpeta);
+            return almacen;
+        });
+        return services;
+    }
+
+    /// <summary>Registra el almacén de clips de calibración en Camaras:CarpetaClips (relativa a <paramref name="carpetaBase"/> si no es absoluta).</summary>
+    public static IServiceCollection AddAlmacenClipsCamara(this IServiceCollection services, IConfiguration configuration, string carpetaBase)
+    {
+        var configurada = configuration["Camaras:CarpetaClips"];
+        var carpeta = string.IsNullOrWhiteSpace(configurada) ? AlmacenClipsCamaraDisco.CarpetaPorDefecto : configurada;
+        if (!Path.IsPathRooted(carpeta))
+            carpeta = Path.Combine(carpetaBase, carpeta);
+
+        services.AddSingleton<IAlmacenClipsCamara>(sp =>
+        {
+            var almacen = new AlmacenClipsCamaraDisco(carpeta);
+            sp.GetService<ILoggerFactory>()?.CreateLogger<AlmacenClipsCamaraDisco>()
+                .LogInformation("Clips de calibración de cámaras en {Carpeta}", almacen.Carpeta);
             return almacen;
         });
         return services;

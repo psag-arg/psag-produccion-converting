@@ -93,6 +93,21 @@ public static class StreamGrabador
         $"/Streaming/Channels/{canal}{(stream == Secundario ? "02" : "01")}";
 }
 
+/// <summary>Estado del clip de calibración (CAM_ClipsCalibracion.Estado, script 47).</summary>
+public static class EstadoClipCalibracion
+{
+    /// <summary>Pedido desde la Web; lo tiene que bajar el servicio de conteo.</summary>
+    public const string Pedido = "PEDIDO";
+
+    /// <summary>El clip está en disco y se puede ver.</summary>
+    public const string Listo = "LISTO";
+
+    /// <summary>El servicio no lo pudo bajar (o no respondió a tiempo).</summary>
+    public const string Error = "ERROR";
+
+    public static readonly IReadOnlyList<string> Todos = [Pedido, Listo, Error];
+}
+
 /// <summary>Estado de un modelo de calidad (CAM_ModelosCalidad.Estado).</summary>
 public static class EstadoModeloCalidad
 {

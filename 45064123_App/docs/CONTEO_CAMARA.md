@@ -567,3 +567,30 @@ habilitada.
 `CAM_Camaras` `Cuenta`, `ControlaCalidad`, `ModeloCalidadId`, `GrabadorId`, `StreamGrabador`, `RutaRtsp` y
 `CalibracionJson`, migra `Funcion` (CONTEO → Cuenta, CALIDAD → ControlaCalidad) y elimina `Funcion` con sus CHECK.
 Rollback: `46_camaras_configurables_rollback.sql` (antes de tocar verifica que cada cámara entre en el modelo viejo).
+### 12.6 Calibrar mirando el video (script 47)
+
+En *Editar cámara → Análisis del video → Calibrar desde acá* aparece el panel **Video de la cámara**:
+
+1. Elegir **En vivo** o **De la grabación** (fecha y hora de planta; sirve cuando la línea está parada ahora) y los
+   segundos (5 a 60, por defecto 30). **Traer video**. Usa la conexión **guardada** de la cámara.
+2. El servicio PSAG_ConteoCamara (el único con las credenciales del grabador) pregunta cada 10 s si hay pedidos, baja
+   el clip con ffmpeg (H.264, 960 px, 10 cuadros/s, sin audio, `-threads 2`, prioridad baja, tiempo máximo = segundos +
+   60) y lo sube. Tarda unos segundos más que la duración pedida.
+3. El video se repite en la pantalla con las zonas encima: **se arrastran** para moverlas y **se estiran desde la
+   esquina**; los números de abajo se completan solos (siguen sirviendo para el ajuste fino). *Controles del video*
+   permite pausar o adelantar (mientras está prendido, las cajas no se mueven).
+4. **Guardar**: el servicio toma la calibración nueva en hasta 5 minutos.
+
+Detalles:
+- Grabación de un grabador Hikvision: `/Streaming/tracks/{canal}01/?starttime=AAAAMMDDTHHMMSSZ&endtime=...Z` con la
+  **hora de planta** (el grabador la toma como local aunque lleve la Z). **A verificar en el servidor** la primera vez:
+  desde la PC por VPN el puerto 554 está cerrado y no se pudo probar. En vivo usa la misma ruta que el conteo.
+- El clip queda en `Camaras:CarpetaClips` de la API (por defecto `App_Data\ClipsCamaras`; en producción conviene
+  `C:\PSAG\Mantenimiento\ClipsCamaras`, con permiso de escritura para el app pool). Sólo el último por cámara; sólo se
+  ve por `GET api/camaras/{id}/clip` con sesión (Maestros → Cámaras, ver). Pedirlo requiere modificar cámaras.
+- El servicio sube con la clave de ingesta (`POST api/camaras/configuracion/clips/{codigo}?pedido=...`); la API exige
+  que sea el pedido en curso (uno viejo no pisa a uno nuevo), que sea MP4 y que pese menos de 30 MB.
+- Si el servicio no responde en 3 minutos el pedido queda en error ("¿está andando y actualizado?") y se puede pedir
+  otro. Entre pedidos de la misma cámara hay que esperar 20 s.
+- ffmpeg del servicio: tiene que tener `libx264` (el *essentials* de gyan.dev lo trae; `Empaquetar-ConteoCamara.ps1` lo
+  verifica).

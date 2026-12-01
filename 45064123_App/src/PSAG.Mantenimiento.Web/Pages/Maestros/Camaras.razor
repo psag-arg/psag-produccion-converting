@@ -5,6 +5,8 @@
 @attribute [Authorize]
 @inject ICamarasService CamarasService
 @inject ICatalogosService CatalogosService
+@inject IJSRuntime JS
+@implements IAsyncDisposable
 
 <PageTitle>Cámaras - PSAG Produccion</PageTitle>
 
@@ -192,7 +194,7 @@
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title">@(actual.CamaraId == 0 ? "Nueva" : "Editar") cámara</h5>
-                    <button type="button" class="btn-close" @onclick="() => actual = null"></button>
+                    <button type="button" class="btn-close" @onclick="CerrarModal"></button>
                 </div>
                 <div class="modal-body">
                     @* --- Datos --- *@
@@ -388,10 +390,75 @@
                             </div>
                         </div>
 
+                        @if (cal != null && !string.IsNullOrEmpty(actual.MetodoDeteccion))
+                        {
+                            <div class="border rounded p-2 mt-2 bg-body-tertiary" data-testid="panel-video">
+                                <div class="d-flex flex-wrap align-items-end gap-2">
+                                    <div>
+                                        <label class="form-label small mb-0" for="clipOrigen">Video de la cámara</label>
+                                        <select id="clipOrigen" class="form-select form-select-sm" @bind="clipOrigen">
+                                            <option value="VIVO">En vivo (ahora)</option>
+                                            <option value="GRABADO">De la grabación</option>
+                                        </select>
+                                    </div>
+                                    @if (clipOrigen == "GRABADO")
+                                    {
+                                        <div>
+                                            <label class="form-label small mb-0" for="clipDesde">Desde (hora de planta)</label>
+                                            <input id="clipDesde" type="datetime-local" class="form-control form-control-sm" @bind="clipDesde" />
+                                        </div>
+                                    }
+                                    <div>
+                                        <label class="form-label small mb-0" for="clipSegundos">Segundos</label>
+                                        <input id="clipSegundos" type="number" min="5" max="60" class="form-control form-control-sm" style="width: 90px;" @bind="clipSegundos" />
+                                    </div>
+                                    <button type="button" class="btn btn-sm btn-outline-primary" data-testid="traer-video"
+                                            disabled="@(pidiendoClip || actual.CamaraId == 0 || clip?.Estado == "PEDIDO")" @onclick="@(async () => await PedirClip())">
+                                        <i class="bi bi-camera-video me-1"></i>Traer video
+                                    </button>
+                                    <div class="small" data-testid="estado-video">
+                                        @if (actual.CamaraId == 0)
+                                        {
+                                            <span class="text-muted">Guardá la cámara primero (el video usa la conexión guardada).</span>
+                                        }
+                                        else if (clip?.Estado == "PEDIDO")
+                                        {
+                                            <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+                                            <span>El servicio está bajando el video (tarda unos @(clip.Segundos + 15) s)…</span>
+                                        }
+                                        else if (clip?.Estado == "ERROR")
+                                        {
+                                            <span class="text-danger">No se pudo traer el video: @clip.Error</span>
+                                        }
+                                        else if (clip?.TieneClip == true)
+                                        {
+                                            <span class="text-muted">Video @(clip.Desde is { } d ? $"grabado desde {d:dd/MM HH:mm}" : "en vivo") · llegó @(clip.FechaHoraClip?.ToString("dd/MM HH:mm"))</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted">Traé un video para ver dónde poner las zonas. Usa la conexión guardada.</span>
+                                        }
+                                    </div>
+                                </div>
+                                @if (!string.IsNullOrEmpty(errorClip))
+                                {
+                                    <div class="text-danger small mt-1">@errorClip</div>
+                                }
+                                @if (AvisoTamano is { } aviso)
+                                {
+                                    <div class="text-warning-emphasis small mt-1">@aviso</div>
+                                }
+                            </div>
+                            <div class="mt-2" style="max-width: 960px;">
+                                <ZonasCamara Calibracion="cal" Metodo="@actual.MetodoDeteccion" Ancho="@AnchoImagen" Alto="@AltoImagen"
+                                             VideoUrl="@videoUrl" CambioZona="@(() => StateHasChanged())" />
+                            </div>
+                        }
+
                         @if (cal != null && actual.MetodoDeteccion == CalibracionUi.Pasos && cal.Mangas is { } p)
                         {
                             <div class="row g-3 mt-1">
-                                <div class="col-12 col-lg-7">
+                                <div class="col-12">
                                     <div class="row g-2">
                                         <div class="col-6 col-md-3"><label class="form-label small">Ancho imagen</label><input type="number" class="form-control form-control-sm" @bind="p.AnchoImagen" /></div>
                                         <div class="col-6 col-md-3"><label class="form-label small">Alto imagen</label><input type="number" class="form-control form-control-sm" @bind="p.AltoImagen" /></div>
@@ -453,15 +520,12 @@
                                         </div>
                                     </details>
                                 </div>
-                                <div class="col-12 col-lg-5">
-                                    @Dibujo(p.AnchoImagen ?? CalibracionUi.AnchoImagenPasos, p.AltoImagen ?? CalibracionUi.AltoImagenPasos)
-                                </div>
                             </div>
                         }
                         else if (cal != null && actual.MetodoDeteccion == CalibracionUi.Carriles && cal.Zonas is { } z)
                         {
                             <div class="row g-3 mt-1">
-                                <div class="col-12 col-lg-7">
+                                <div class="col-12">
                                     <div class="row g-2">
                                         <div class="col-6 col-md-3"><label class="form-label small">Ancho imagen</label><input type="number" class="form-control form-control-sm" @bind="z.AnchoImagen" /></div>
                                         <div class="col-6 col-md-3"><label class="form-label small">Alto imagen</label><input type="number" class="form-control form-control-sm" @bind="z.AltoImagen" /></div>
@@ -486,9 +550,6 @@
                                     <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="AgregarCarril" disabled="@(z.Carriles!.Count >= 16)"><i class="bi bi-plus"></i> Carril</button>
                                     <div class="form-text">Cada carril es un cuadrado (de "lado" px) centrado en X, Y, sobre los rollos que pasan.</div>
                                 </div>
-                                <div class="col-12 col-lg-5">
-                                    @Dibujo(z.AnchoImagen ?? CalibracionUi.AnchoImagenCarriles, z.AltoImagen ?? CalibracionUi.AltoImagenCarriles)
-                                </div>
                             </div>
                         }
                     }
@@ -508,7 +569,7 @@
                     }
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" @onclick="() => actual = null">Cancelar</button>
+                    <button type="button" class="btn btn-secondary" @onclick="CerrarModal">Cancelar</button>
                     <button type="button" class="btn btn-primary" disabled="@guardando" @onclick="@(async () => await Guardar())">Guardar</button>
                 </div>
             </div>
@@ -664,6 +725,7 @@
         cal = c.Calibracion != null ? Completar(CalibracionUi.Copiar(c.Calibracion)!, c.MetodoDeteccion, c.CantidadCarriles) : null;
         (umbralValor, umbralUnidad) = UmbralDetencionUi.Leer(actual);
         _ = CargarEquipos(limpiar: false);
+        _ = CargarClipAsync(c.CamaraId);
     }
 
     /// <summary>Deja las secciones del método listas para editar (sin nulos donde hay inputs).</summary>
@@ -736,43 +798,156 @@
         lista.Add(new CalibracionCarrilDto { Carril = Math.Min(n, 16), X = (cal.Zonas.AnchoImagen ?? CalibracionUi.AnchoImagenCarriles) / 2, Y = (cal.Zonas.AltoImagen ?? CalibracionUi.AltoImagenCarriles) / 2, Lado = 32 });
     }
 
-    /// <summary>Dibujo a escala de la imagen de la cámara con las zonas (azul: pasos; verde: rodillo; naranja: carriles).</summary>
-    private RenderFragment Dibujo(int ancho, int alto) => __builder =>
+    // ===================== Video para calibrar (script 47) =====================
+
+    private string clipOrigen = "VIVO";
+    private DateTime? clipDesde;
+    private int clipSegundos = 30;
+    private ClipCalibracionDto? clip;
+    private string? videoUrl;
+    private string? errorClip;
+    private bool pidiendoClip;
+    private CancellationTokenSource? sondeo;
+    private IJSObjectReference? moduloZonas;
+
+    /// <summary>Tamaño de la imagen original: el de la calibración, o el que informó el clip, o el de las Hikvision.</summary>
+    private int AnchoImagen => (actual?.MetodoDeteccion == CalibracionUi.Carriles ? cal?.Zonas?.AnchoImagen : cal?.Mangas?.AnchoImagen)
+        ?? clip?.AnchoOriginal ?? (actual?.MetodoDeteccion == CalibracionUi.Carriles ? CalibracionUi.AnchoImagenCarriles : CalibracionUi.AnchoImagenPasos);
+
+    private int AltoImagen => (actual?.MetodoDeteccion == CalibracionUi.Carriles ? cal?.Zonas?.AltoImagen : cal?.Mangas?.AltoImagen)
+        ?? clip?.AltoOriginal ?? (actual?.MetodoDeteccion == CalibracionUi.Carriles ? CalibracionUi.AltoImagenCarriles : CalibracionUi.AltoImagenPasos);
+
+    /// <summary>La cámara manda otra resolución que la de la calibración: las zonas quedarían corridas.</summary>
+    private string? AvisoTamano =>
+        clip is { AnchoOriginal: { } a, AltoOriginal: { } h } && (a != AnchoImagen || h != AltoImagen)
+            ? $"La cámara manda imágenes de {a} x {h} y la calibración dice {AnchoImagen} x {AltoImagen}: corregí el tamaño de la imagen abajo."
+            : null;
+
+    private async Task CargarClipAsync(int camaraId)
     {
-        var letra = Math.Max(12, ancho / 40);
-        var trazo = Math.Max(2, ancho / 400);
-        <svg viewBox="0 0 @ancho @alto" class="w-100 border rounded bg-body-tertiary" role="img" aria-label="Zonas de la cámara" data-testid="dibujo-zonas">
-            <rect x="0" y="0" width="@ancho" height="@alto" fill="none" stroke="currentColor" stroke-opacity="0.3" stroke-width="@trazo" />
-            @if (cal?.Mangas is { } p && actual?.MetodoDeteccion == CalibracionUi.Pasos)
+        await LimpiarClipAsync();
+        clipDesde = DateTime.Now.AddHours(-1);
+        try
+        {
+            clip = await CamarasService.GetClipEstadoAsync(camaraId);
+            if (clip?.TieneClip == true)
+                await MostrarVideoAsync(camaraId);
+            if (clip?.Estado == "PEDIDO")
+                Sondear(camaraId);
+        }
+        catch (Exception ex)
+        {
+            errorClip = $"No se pudo leer el video: {ex.Message}";
+        }
+        StateHasChanged();
+    }
+
+    private async Task PedirClip()
+    {
+        if (actual == null || actual.CamaraId == 0) return;
+        errorClip = null;
+        if (clipOrigen == "GRABADO" && clipDesde == null)
+        {
+            errorClip = "Elegí desde qué hora.";
+            return;
+        }
+        pidiendoClip = true;
+        try
+        {
+            // La planta está en UTC-3 (sin horario de verano).
+            DateTimeOffset? desde = clipOrigen == "GRABADO" ? new DateTimeOffset(clipDesde!.Value, TimeSpan.FromHours(-3)) : null;
+            var (nuevo, error) = await CamarasService.PedirClipAsync(actual.CamaraId, desde, clipSegundos);
+            if (nuevo == null)
             {
-                @if (p.Mesa is { } m)
+                errorClip = error;
+                return;
+            }
+            clip = nuevo;
+            Sondear(actual.CamaraId);
+        }
+        finally
+        {
+            pidiendoClip = false;
+        }
+    }
+
+    /// <summary>Consulta el estado cada 2 s hasta que el video llega o falla (o se cierra la ventana).</summary>
+    private void Sondear(int camaraId)
+    {
+        sondeo?.Cancel();
+        sondeo = new CancellationTokenSource();
+        var ct = sondeo.Token;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                while (!ct.IsCancellationRequested)
                 {
-                    <g data-testid="zona-pasos">
-                        <rect x="@m.X" y="@m.Y" width="@m.Ancho" height="@m.Alto" fill="#0d6efd" fill-opacity="0.15" stroke="#0d6efd" stroke-width="@trazo" />
-                        <text x="@(m.X + trazo * 3)" y="@(m.Y + letra)" font-size="@letra" fill="#0d6efd">zona</text>
-                    </g>
-                }
-                @if (p.UsarRodillo == true && p.Rodillo is { } r)
-                {
-                    <g data-testid="zona-rodillo">
-                        <rect x="@r.X" y="@r.Y" width="@r.Ancho" height="@r.Alto" fill="#198754" fill-opacity="0.15" stroke="#198754" stroke-width="@trazo" />
-                        <text x="@(r.X + trazo * 3)" y="@(r.Y + letra)" font-size="@letra" fill="#198754">rodillo</text>
-                    </g>
+                    await Task.Delay(2000, ct);
+                    var estado = await CamarasService.GetClipEstadoAsync(camaraId);
+                    if (ct.IsCancellationRequested) return;
+                    await InvokeAsync(async () =>
+                    {
+                        clip = estado;
+                        if (estado?.Estado == "LISTO")
+                            await MostrarVideoAsync(camaraId);
+                        StateHasChanged();
+                    });
+                    if (estado?.Estado != "PEDIDO") return;
                 }
             }
-            @if (cal?.Zonas?.Carriles is { } carriles && actual?.MetodoDeteccion == CalibracionUi.Carriles)
+            catch (OperationCanceledException) { }
+            catch (Exception ex)
             {
-                @foreach (var k in carriles)
-                {
-                    <g data-testid="zona-carril">
-                        <rect x="@(k.X - k.Lado / 2)" y="@(k.Y - k.Lado / 2)" width="@k.Lado" height="@k.Lado" fill="#fd7e14" fill-opacity="0.4" stroke="#fd7e14" stroke-width="@trazo" />
-                        <text x="@k.X" y="@(k.Y - k.Lado / 2 - trazo * 2)" font-size="@letra" text-anchor="middle" fill="#fd7e14">@k.Carril</text>
-                    </g>
-                }
+                await InvokeAsync(() => { errorClip = $"No se pudo consultar el video: {ex.Message}"; StateHasChanged(); });
             }
-        </svg>
-        <div class="form-text">Imagen de @ancho x @alto px. Para ubicar las zonas, compararlas con una foto de la cámara.</div>
-    };
+        }, CancellationToken.None);
+    }
+
+    private async Task MostrarVideoAsync(int camaraId)
+    {
+        var bytes = await CamarasService.GetClipAsync(camaraId);
+        if (bytes == null || actual?.CamaraId != camaraId) return;
+        moduloZonas ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/zonasCamara.js");
+        var anterior = videoUrl;
+        videoUrl = await moduloZonas.InvokeAsync<string>("crearUrlVideo", bytes);
+        if (anterior != null) await moduloZonas.InvokeVoidAsync("liberarUrl", anterior);
+        // Primera calibración: el tamaño de la imagen sale del video.
+        if (clip is { AnchoOriginal: { } a, AltoOriginal: { } h } && cal != null)
+        {
+            if (actual?.MetodoDeteccion == CalibracionUi.Carriles && cal.Zonas is { AnchoImagen: null } z) { z.AnchoImagen = a; z.AltoImagen = h; }
+            if (actual?.MetodoDeteccion == CalibracionUi.Pasos && cal.Mangas is { AnchoImagen: null } m) { m.AnchoImagen = a; m.AltoImagen = h; }
+        }
+    }
+
+    private async Task LimpiarClipAsync()
+    {
+        sondeo?.Cancel();
+        sondeo = null;
+        clip = null;
+        errorClip = null;
+        if (videoUrl != null && moduloZonas != null)
+        {
+            try { await moduloZonas.InvokeVoidAsync("liberarUrl", videoUrl); } catch (JSDisconnectedException) { }
+        }
+        videoUrl = null;
+    }
+
+    private async Task CerrarModal()
+    {
+        await LimpiarClipAsync();
+        actual = null;
+        cal = null;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await LimpiarClipAsync();
+        if (moduloZonas != null)
+        {
+            try { await moduloZonas.DisposeAsync(); } catch (JSDisconnectedException) { }
+        }
+    }
 
     private async Task Guardar()
     {
@@ -793,8 +968,7 @@
                 errorModal = error;
                 return;
             }
-            actual = null;
-            cal = null;
+            await CerrarModal();
             await Cargar();
         }
         finally

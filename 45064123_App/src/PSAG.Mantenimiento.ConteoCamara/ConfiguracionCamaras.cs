@@ -227,27 +227,40 @@ public static partial class PlanCamaras
             return;
         }
 
+        if (!RutaValida(remota.RutaRtsp))
+            throw new InvalidOperationException("Con grabador, la cámara necesita canal o ruta RTSP válida en Maestros → Cámaras.");
+        AplicarGrabador(o.Fuente, g);
+        o.Fuente.Canal = null;
+        o.Fuente.RutaRtsp = remota.RutaRtsp!;
+        o.RutaPropia = true;
+    }
+
+    /// <summary>
+    /// Grabador de Maestros sobre la fuente: archivo de credenciales de la carpeta del servidor (sólo el nombre, validado),
+    /// host esperado y puerto. Lo usan las cámaras y los clips de calibración.
+    /// </summary>
+    public static void AplicarGrabador(OpcionesFuente fuente, GrabadorRemoto g)
+    {
         var credencial = (g.Credencial ?? string.Empty).Trim().ToLowerInvariant();
         if (!RegexCredencial().IsMatch(credencial))
             throw new InvalidOperationException($"Grabador {g.Codigo}: la credencial \"{g.Credencial}\" no es un nombre de archivo válido (letras, números, - y _).");
         var host = (g.Host ?? string.Empty).Trim().ToLowerInvariant();
         if (!RegexHost().IsMatch(host))
             throw new InvalidOperationException($"Grabador {g.Codigo}: el host \"{g.Host}\" no es válido.");
-        if (string.IsNullOrWhiteSpace(remota.RutaRtsp) || !RegexRuta().IsMatch(remota.RutaRtsp) || remota.RutaRtsp.Contains(".."))
-            throw new InvalidOperationException("Con grabador, la cámara necesita canal o ruta RTSP válida en Maestros → Cámaras.");
         if (g.PuertoRtsp is < 1 or > 65535)
             throw new InvalidOperationException($"Grabador {g.Codigo}: puerto RTSP inválido.");
 
-        var carpeta = !string.IsNullOrWhiteSpace(o.Fuente.CarpetaCredenciales)
-            ? o.Fuente.CarpetaCredenciales!
-            : Path.GetDirectoryName(o.Fuente.ArchivoCredenciales) ?? string.Empty;
-        o.Fuente.ArchivoCredenciales = Path.Combine(carpeta, credencial + ".env");
-        o.Fuente.HostEsperado = host;
-        o.Fuente.PuertoRtsp = g.PuertoRtsp;
-        o.Fuente.Canal = null;
-        o.Fuente.RutaRtsp = remota.RutaRtsp;
-        o.RutaPropia = true;
+        var carpeta = !string.IsNullOrWhiteSpace(fuente.CarpetaCredenciales)
+            ? fuente.CarpetaCredenciales!
+            : Path.GetDirectoryName(fuente.ArchivoCredenciales) ?? string.Empty;
+        fuente.ArchivoCredenciales = Path.Combine(carpeta, credencial + ".env");
+        fuente.HostEsperado = host;
+        fuente.PuertoRtsp = g.PuertoRtsp;
     }
+
+    /// <summary>Sólo una ruta RTSP (empieza con "/"; sin "rtsp://", usuario, "@", ".." ni "//").</summary>
+    public static bool RutaValida(string? ruta) =>
+        !string.IsNullOrWhiteSpace(ruta) && RegexRuta().IsMatch(ruta) && !ruta.Contains("..") && !ruta.Contains("//");
 
     [GeneratedRegex(@"^[a-z0-9_\-]{1,40}$")]
     private static partial Regex RegexCredencial();

@@ -198,3 +198,23 @@ public class ModeloCalidadConfiguration : IEntityTypeConfiguration<ModeloCalidad
         builder.HasIndex(x => x.Codigo).IsUnique().HasDatabaseName("UX_CAM_ModelosCalidad_Codigo");
     }
 }
+
+/// <summary>Clip de calibración (uno por cámara): CAM_ClipsCalibracion (script 47).</summary>
+public class ClipCalibracionConfiguration : IEntityTypeConfiguration<ClipCalibracion>
+{
+    public void Configure(EntityTypeBuilder<ClipCalibracion> builder)
+    {
+        builder.ToTable("CAM_ClipsCalibracion", "mnt", t =>
+        {
+            t.HasCheckConstraint("CK_CAM_ClipsCalibracion_Estado", "[Estado] IN ('PEDIDO', 'LISTO', 'ERROR')");
+            t.HasCheckConstraint("CK_CAM_ClipsCalibracion_Segundos", "[Segundos] BETWEEN 5 AND 60");
+        });
+        builder.HasKey(x => x.CamaraId);
+        builder.Property(x => x.CamaraId).ValueGeneratedNever();
+        builder.Property(x => x.Estado).IsRequired().HasMaxLength(10);
+        builder.Property(x => x.PedidoPorUsuarioId).IsRequired().HasMaxLength(450);
+        builder.Property(x => x.Archivo).HasMaxLength(100);
+        builder.Property(x => x.Error).HasMaxLength(ClipCalibracion.LargoError);
+        builder.HasOne(x => x.Camara).WithOne().HasForeignKey<ClipCalibracion>(x => x.CamaraId).OnDelete(DeleteBehavior.Restrict);
+    }
+}

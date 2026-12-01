@@ -55,6 +55,7 @@ public class UnitOfWork : IUnitOfWork
     private IAlertaCamaraRepository? _alertasCamara;
     private IGrabadorRepository? _grabadores;
     private IModeloCalidadRepository? _modelosCalidad;
+    private IRepository<ClipCalibracion>? _clipsCalibracion;
 
     private readonly INotificadorTablero? _notificador;
 
@@ -107,6 +108,7 @@ public class UnitOfWork : IUnitOfWork
     public IAlertaCamaraRepository AlertasCamara => _alertasCamara ??= new AlertaCamaraRepository(_context);
     public IGrabadorRepository Grabadores => _grabadores ??= new GrabadorRepository(_context);
     public IModeloCalidadRepository ModelosCalidad => _modelosCalidad ??= new ModeloCalidadRepository(_context);
+    public IRepository<ClipCalibracion> ClipsCalibracion => _clipsCalibracion ??= new ClipCalibracionRepository(_context);
 
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {

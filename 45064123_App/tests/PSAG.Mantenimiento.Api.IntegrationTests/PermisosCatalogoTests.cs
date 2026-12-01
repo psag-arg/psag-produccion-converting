@@ -45,8 +45,15 @@ public class PermisosCatalogoTests
         Assert.Equal(new[]
         {
             "AuthController.Login", "AuthController.RefreshToken", "AuthController.SeedPasswords",
-            "CalidadIngestaController.Ingestar", "CamarasConfiguracionController.Get", "ConteoCamaraIngestaController.Ingestar"
+            "CalidadIngestaController.Ingestar", "CamarasConfiguracionController.ClipsPendientes", "CamarasConfiguracionController.ErrorClip",
+            "CamarasConfiguracionController.Get", "CamarasConfiguracionController.SubirClip", "ConteoCamaraIngestaController.Ingestar"
         }, anonimas);
+
+        // Las anónimas que no son de login piden la clave de ingesta del servicio (script 47: también los clips).
+        Assert.All(Acciones().Where(EsAnonima).Where(m => m.DeclaringType!.Name != "AuthController"), m =>
+            Assert.True(m.GetCustomAttribute<PSAG.Mantenimiento.Api.Controllers.ClaveIngestaCalidadAttribute>() != null
+                        || m.DeclaringType!.GetCustomAttribute<PSAG.Mantenimiento.Api.Controllers.ClaveIngestaCalidadAttribute>() != null,
+                $"{m.DeclaringType!.Name}.{m.Name} es anónima y no pide la clave de ingesta"));
 
         // Nadie usa más los roles fijos en los atributos
         Assert.DoesNotContain(Acciones().SelectMany(m => m.GetCustomAttributes<AuthorizeAttribute>().Concat(m.DeclaringType!.GetCustomAttributes<AuthorizeAttribute>())),

@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using PSAG.Mantenimiento.Application.Common;
 using PSAG.Mantenimiento.Application.DTOs.Camaras;
 using PSAG.Mantenimiento.Application.Services.Interfaces;
+using PSAG.Mantenimiento.Domain.Services;
 
 namespace PSAG.Mantenimiento.Api.Controllers;
 
@@ -115,6 +116,46 @@ public class CamarasController : ApiControllerBase
     [Permiso(AccionPermiso.Ver, Opciones.MaestrosCamaras)]
     public async Task<IActionResult> GetModelosCalidad() => Ok(await _servicio.ObtenerModelosCalidadAsync());
 
+    // ===================== Clip de calibración (script 47) =====================
+
+    /// <summary>
+    /// Pide un clip de la cámara para calibrarla (en vivo o de la grabación). Lo baja el servicio de conteo en segundos;
+    /// la Web consulta el estado hasta que esté LISTO.
+    /// </summary>
+    [HttpPost("{id:int}/clip")]
+    [ProducesResponseType(typeof(ClipCalibracionDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [Permiso(Opciones.MaestrosCamaras, AccionPermiso.Modificar)]
+    public async Task<IActionResult> PedirClip(int id, [FromBody] PedirClipRequest request, [FromServices] IClipCalibracionService clips)
+    {
+        if (string.IsNullOrEmpty(CurrentUserId))
+            return Unauthorized();
+        var resultado = await clips.PedirAsync(id, request, CurrentUserId, Roles);
+        return resultado.IsFailure ? Error(resultado) : Ok(resultado.Value);
+    }
+
+    [HttpGet("{id:int}/clip/estado")]
+    [ProducesResponseType(typeof(ClipCalibracionDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [Permiso(AccionPermiso.Ver, Opciones.MaestrosCamaras)]
+    public async Task<IActionResult> EstadoClip(int id, [FromServices] IClipCalibracionService clips) =>
+        await clips.ObtenerEstadoAsync(id) is { } estado ? Ok(estado) : NotFound();
+
+    /// <summary>El último clip (MP4). Sólo por acá: la carpeta de clips no es pública.</summary>
+    [HttpGet("{id:int}/clip")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [Permiso(AccionPermiso.Ver, Opciones.MaestrosCamaras)]
+    public async Task<IActionResult> Clip(int id, [FromServices] IClipCalibracionService clips)
+    {
+        var contenido = await clips.AbrirAsync(id);
+        if (contenido == null)
+            return NotFound();
+        Response.Headers.CacheControl = "no-store";
+        return File(contenido, "video/mp4", enableRangeProcessing: true);
+    }
+
     private IActionResult Error(Result resultado) =>
         ProblemaDe(resultado, "Error de validación", "Cámara no encontrada", "Sin permiso sobre las cámaras");
 
@@ -141,4 +182,38 @@ public class CamarasConfiguracionController : ApiControllerBase
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> Get() => Ok(await _servicio.ObtenerConfiguracionAsync());
+
+    // ===================== Clips de calibración (script 47) =====================
+
+    /// <summary>Clips pedidos desde Maestros que el servicio tiene que bajar (lo consulta cada 10 s).</summary>
+    [HttpGet("clips")]
+    [ProducesResponseType(typeof(IEnumerable<ClipPendienteDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> ClipsPendientes([FromServices] IClipCalibracionService clips) =>
+        Ok(await clips.ObtenerPendientesAsync());
+
+    /// <summary>
+    /// El servicio sube el clip (cuerpo crudo video/mp4, hasta 30 MB) del pedido <paramref name="pedido"/>. Ancho y alto
+    /// son los de la imagen original de la cámara (escala de las zonas).
+    /// </summary>
+    [HttpPost("clips/{codigo}")]
+    [RequestSizeLimit(ClipCalibracionReglas.BytesMaximo + 1024)]
+    [Consumes("video/mp4")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> SubirClip(string codigo, [FromQuery] Guid pedido, [FromQuery] int? ancho, [FromQuery] int? alto,
+        [FromServices] IClipCalibracionService clips)
+    {
+        var resultado = await clips.RecibirAsync(codigo, pedido, ancho, alto, Request.Body);
+        return resultado.IsFailure ? ProblemaDe(resultado, "Clip rechazado") : NoContent();
+    }
+
+    /// <summary>El servicio no pudo bajar el clip (el motivo, sin credenciales ni rutas).</summary>
+    [HttpPost("clips/{codigo}/error")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> ErrorClip(string codigo, [FromBody] ErrorClipRequest request, [FromServices] IClipCalibracionService clips)
+    {
+        var resultado = await clips.RegistrarErrorAsync(codigo, request);
+        return resultado.IsFailure ? ProblemaDe(resultado, "Error de clip rechazado") : NoContent();
+    }
 }

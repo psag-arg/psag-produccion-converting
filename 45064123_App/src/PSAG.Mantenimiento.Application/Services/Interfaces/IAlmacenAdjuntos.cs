@@ -27,3 +27,11 @@ public interface IAlmacenAdjuntos
 public interface IAlmacenImagenesCalidad : IAlmacenAdjuntos
 {
 }
+
+/// <summary>
+/// Clips de video para calibrar cámaras (script 47). Mismo almacén seguro (disco fuera de wwwroot, nombre generado),
+/// carpeta Camaras:CarpetaClips. Se guarda sólo el último clip de cada cámara.
+/// </summary>
+public interface IAlmacenClipsCamara : IAlmacenAdjuntos
+{
+}

@@ -13,6 +13,11 @@ public interface ICamarasService
     Task<List<GrabadorDto>> GetGrabadoresAsync(bool incluirInactivos = false);
     Task<(GrabadorDto? Grabador, string? Error)> GuardarGrabadorAsync(GrabadorDto grabador);
     Task<List<ModeloCalidadDto>> GetModelosCalidadAsync();
+
+    // Clip de calibración (script 47)
+    Task<(ClipCalibracionDto? Clip, string? Error)> PedirClipAsync(int camaraId, DateTimeOffset? desde, int segundos);
+    Task<ClipCalibracionDto?> GetClipEstadoAsync(int camaraId);
+    Task<byte[]?> GetClipAsync(int camaraId);
 }
 
 public class CamarasService : ICamarasService
@@ -73,6 +78,24 @@ public class CamarasService : ICamarasService
         var response = await _httpClient.GetAsync($"{Base}/modelos-calidad");
         await ApiErrores.AsegurarExitoAsync(response);
         return await response.Content.ReadFromJsonAsync<List<ModeloCalidadDto>>() ?? [];
+    }
+
+    public async Task<(ClipCalibracionDto? Clip, string? Error)> PedirClipAsync(int camaraId, DateTimeOffset? desde, int segundos) =>
+        await LeerAsync<ClipCalibracionDto>(await _httpClient.PostAsJsonAsync($"{Base}/{camaraId}/clip", new { desde, segundos }), "No se pudo pedir el video");
+
+    public async Task<ClipCalibracionDto?> GetClipEstadoAsync(int camaraId)
+    {
+        var response = await _httpClient.GetAsync($"{Base}/{camaraId}/clip/estado");
+        await ApiErrores.AsegurarExitoAsync(response);
+        return await response.Content.ReadFromJsonAsync<ClipCalibracionDto>();
+    }
+
+    public async Task<byte[]?> GetClipAsync(int camaraId)
+    {
+        var response = await _httpClient.GetAsync($"{Base}/{camaraId}/clip");
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
+        await ApiErrores.AsegurarExitoAsync(response);
+        return await response.Content.ReadAsByteArrayAsync();
     }
 
     private static async Task<(T? Valor, string? Error)> LeerAsync<T>(HttpResponseMessage response, string mensajeGenerico)

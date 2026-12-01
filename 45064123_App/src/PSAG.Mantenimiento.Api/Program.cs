@@ -35,6 +35,7 @@ builder.Services.AddInfrastructure(configuration);
 builder.Services.AddApplication();
 builder.Services.AddAlmacenAdjuntos(configuration, builder.Environment.ContentRootPath);
 builder.Services.AddAlmacenImagenesCalidad(configuration, builder.Environment.ContentRootPath);
+builder.Services.AddAlmacenClipsCamara(configuration, builder.Environment.ContentRootPath);
 var zonaPlanta = ZonaHorariaPlanta.Resolver(configuration);
 builder.Services.AddSingleton(zonaPlanta);
 

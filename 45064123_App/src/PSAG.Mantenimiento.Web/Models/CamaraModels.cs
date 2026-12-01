@@ -154,3 +154,22 @@ public class ModeloCalidadDto
     public string? Descripcion { get; set; }
     public string Estado { get; set; } = string.Empty;
 }
+
+/// <summary>Estado del clip de calibración de una cámara (script 47). Espejo del DTO de la API.</summary>
+public class ClipCalibracionDto
+{
+    public int CamaraId { get; set; }
+
+    /// <summary>SIN_PEDIDO, PEDIDO, LISTO o ERROR.</summary>
+    public string Estado { get; set; } = "SIN_PEDIDO";
+
+    public DateTimeOffset? FechaHoraPedido { get; set; }
+    public DateTimeOffset? Desde { get; set; }
+    public int Segundos { get; set; }
+    public bool TieneClip { get; set; }
+    public DateTimeOffset? FechaHoraClip { get; set; }
+    public int? Bytes { get; set; }
+    public int? AnchoOriginal { get; set; }
+    public int? AltoOriginal { get; set; }
+    public string? Error { get; set; }
+}

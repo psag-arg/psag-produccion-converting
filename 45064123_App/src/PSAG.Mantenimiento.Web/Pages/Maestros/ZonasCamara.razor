@@ -1,0 +1,125 @@
+@using PSAG.Mantenimiento.Web.Models
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+@* Script 47: las zonas de la calibración encima del video de la cámara (o de un fondo gris si todavía no hay video).
+   Se arrastran para moverlas y se estiran desde la esquina (tirador). Las coordenadas son las de la imagen original
+   (viewBox = ancho x alto), las mismas que usa el servicio de conteo. *@
+<div class="position-relative border rounded overflow-hidden bg-body-tertiary" style="aspect-ratio: @Ancho / @Alto;" data-testid="editor-zonas">
+    @if (!string.IsNullOrEmpty(VideoUrl))
+    {
+        <video src="@VideoUrl" class="position-absolute top-0 start-0 w-100 h-100" style="object-fit: fill;"
+               autoplay muted loop playsinline controls="@MostrarControles" data-testid="video-calibracion"></video>
+    }
+    <svg @ref="svg" viewBox="0 0 @Ancho @Alto" preserveAspectRatio="none" role="img" aria-label="Zonas de la cámara"
+         class="position-absolute top-0 start-0 w-100 h-100" style="touch-action: none; @(MostrarControles ? "pointer-events: none;" : "")">
+        @if (Calibracion?.Mangas is { } p && Metodo == CalibracionUi.Pasos)
+        {
+            @if (p.Mesa is { } m)
+            {
+                <g data-zona="mesa" data-forma="rect" data-testid="zona-pasos" style="cursor: move;">
+                    <rect class="cuerpo" x="@m.X" y="@m.Y" width="@m.Ancho" height="@m.Alto" fill="#0d6efd" fill-opacity="0.18" stroke="#0d6efd" stroke-width="@trazo" />
+                    <text x="@(m.X + trazo * 3)" y="@(m.Y + letra)" font-size="@letra" fill="#0d6efd" data-ancla="arriba-izquierda" data-margen="@(trazo * 3)" data-alto="@letra" style="pointer-events: none;">zona</text>
+                    <rect class="tirador" x="@(m.X + m.Ancho - tirador)" y="@(m.Y + m.Alto - tirador)" width="@tirador" height="@tirador" fill="#0d6efd" style="cursor: nwse-resize;" />
+                </g>
+            }
+            @if (p.UsarRodillo == true && p.Rodillo is { } r)
+            {
+                <g data-zona="rodillo" data-forma="rect" data-testid="zona-rodillo" style="cursor: move;">
+                    <rect class="cuerpo" x="@r.X" y="@r.Y" width="@r.Ancho" height="@r.Alto" fill="#198754" fill-opacity="0.18" stroke="#198754" stroke-width="@trazo" />
+                    <text x="@(r.X + trazo * 3)" y="@(r.Y + letra)" font-size="@letra" fill="#198754" data-ancla="arriba-izquierda" data-margen="@(trazo * 3)" data-alto="@letra" style="pointer-events: none;">rodillo</text>
+                    <rect class="tirador" x="@(r.X + r.Ancho - tirador)" y="@(r.Y + r.Alto - tirador)" width="@tirador" height="@tirador" fill="#198754" style="cursor: nwse-resize;" />
+                </g>
+            }
+        }
+        @if (Calibracion?.Zonas?.Carriles is { } carriles && Metodo == CalibracionUi.Carriles)
+        {
+            @foreach (var k in carriles)
+            {
+                <g data-zona="carril:@k.Carril" data-forma="cuadrado" data-testid="zona-carril" style="cursor: move;">
+                    <rect class="cuerpo" x="@(k.X - k.Lado / 2)" y="@(k.Y - k.Lado / 2)" width="@k.Lado" height="@k.Lado" fill="#fd7e14" fill-opacity="0.45" stroke="#fd7e14" stroke-width="@trazo" />
+                    <text x="@k.X" y="@(k.Y - k.Lado / 2 - trazo * 2)" font-size="@letra" text-anchor="middle" fill="#fd7e14" style="pointer-events: none;">@k.Carril</text>
+                    <rect class="tirador" x="@(k.X + k.Lado / 2 - tirador)" y="@(k.Y + k.Lado / 2 - tirador)" width="@tirador" height="@tirador" fill="#fd7e14" style="cursor: nwse-resize;" />
+                </g>
+            }
+        }
+    </svg>
+</div>
+<div class="d-flex justify-content-between align-items-center mt-1">
+    <div class="form-text m-0">
+        Arrastrá cada caja para moverla; estirala desde la esquina. Imagen original de @Ancho x @Alto px.
+    </div>
+    @if (!string.IsNullOrEmpty(VideoUrl))
+    {
+        <div class="form-check form-switch m-0">
+            <input type="checkbox" class="form-check-input" id="zonasControles" @bind="MostrarControles" />
+            <label class="form-check-label small" for="zonasControles">Controles del video</label>
+        </div>
+    }
+</div>
+
+@code {
+    /// <summary>La calibración en edición (se modifica acá al soltar una caja).</summary>
+    [Parameter, EditorRequired] public CalibracionCamaraDto? Calibracion { get; set; }
+
+    /// <summary>PASOS o CARRILES.</summary>
+    [Parameter, EditorRequired] public string? Metodo { get; set; }
+
+    /// <summary>Tamaño de la imagen original (escala de las zonas).</summary>
+    [Parameter, EditorRequired] public int Ancho { get; set; }
+    [Parameter, EditorRequired] public int Alto { get; set; }
+
+    /// <summary>URL local (blob) del clip, o null: fondo gris.</summary>
+    [Parameter] public string? VideoUrl { get; set; }
+
+    /// <summary>Se movió una zona: el formulario se actualiza.</summary>
+    [Parameter] public EventCallback CambioZona { get; set; }
+
+    /// <summary>Con los controles del video visibles, las cajas no se pueden tocar (para pausar o adelantar).</summary>
+    private bool MostrarControles { get; set; }
+
+    private ElementReference svg;
+    private IJSObjectReference? modulo;
+    private DotNetObjectReference<ZonasCamara>? referencia;
+
+    private int letra => Math.Max(12, Ancho / 40);
+    private int trazo => Math.Max(2, Ancho / 400);
+    private int tirador => Math.Max(10, Ancho / 50);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        try
+        {
+            modulo ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/zonasCamara.js");
+            referencia ??= DotNetObjectReference.Create(this);
+            await modulo.InvokeVoidAsync("activarArrastre", svg, referencia);
+        }
+        catch (JSDisconnectedException) { }
+        catch (InvalidOperationException) { /* prerender o sin JS (tests) */ }
+    }
+
+    /// <summary>JS: soltó una caja. Se guarda en la calibración (las zonas de los carriles se guardan por su centro).</summary>
+    [JSInvokable]
+    public async Task ZonaMovida(string zona, int x, int y, int ancho, int alto)
+    {
+        if (!CalibracionUi.AplicarZona(Calibracion, zona, x, y, ancho, alto))
+            return;
+        await CambioZona.InvokeAsync();
+        StateHasChanged();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (modulo != null)
+            {
+                await modulo.InvokeVoidAsync("desactivarArrastre", svg);
+                await modulo.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException) { }
+        catch (InvalidOperationException) { }
+        referencia?.Dispose();
+    }
+}

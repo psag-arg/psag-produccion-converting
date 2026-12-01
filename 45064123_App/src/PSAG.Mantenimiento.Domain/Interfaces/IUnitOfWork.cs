@@ -50,6 +50,7 @@ public interface IUnitOfWork : IDisposable
     IAlertaCamaraRepository AlertasCamara { get; }
     IGrabadorRepository Grabadores { get; }
     IModeloCalidadRepository ModelosCalidad { get; }
+    IRepository<Entities.ClipCalibracion> ClipsCalibracion { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
     Task BeginTransactionAsync(CancellationToken cancellationToken = default);

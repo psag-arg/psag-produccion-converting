@@ -65,6 +65,7 @@ public class MantenimientoDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<Camara> Camaras => Set<Camara>();
     public DbSet<Grabador> Grabadores => Set<Grabador>();
     public DbSet<ModeloCalidad> ModelosCalidad => Set<ModeloCalidad>();
+    public DbSet<ClipCalibracion> ClipsCalibracion => Set<ClipCalibracion>();
     public DbSet<ConteoCamaraMinuto> ConteosCamaraMinuto => Set<ConteoCamaraMinuto>();
     public DbSet<ParadaCamara> ParadasCamara => Set<ParadaCamara>();
     public DbSet<AlertaCamara> AlertasCamara => Set<AlertaCamara>();

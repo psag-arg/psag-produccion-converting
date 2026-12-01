@@ -84,6 +84,35 @@ public static class CalibracionUi
         return r.Fuente == null && r.Analisis == null && r.Mangas == null && r.Zonas == null && r.Vigilancia == null ? null : r;
     }
 
+    /// <summary>
+    /// Aplica una zona movida en el editor visual (script 47): "mesa" o "rodillo" (rectángulo), o "carril:N" (cuadrado:
+    /// se guarda el centro y el lado). False si la zona no existe en la calibración.
+    /// </summary>
+    public static bool AplicarZona(CalibracionCamaraDto? c, string zona, int x, int y, int ancho, int alto)
+    {
+        if (c == null || ancho < 1 || alto < 1) return false;
+        var rect = new CalibracionRectanguloDto { X = Math.Max(0, x), Y = Math.Max(0, y), Ancho = ancho, Alto = alto };
+        switch (zona)
+        {
+            case "mesa" when c.Mangas != null:
+                c.Mangas.Mesa = rect;
+                return true;
+            case "rodillo" when c.Mangas != null:
+                c.Mangas.Rodillo = rect;
+                return true;
+        }
+        if (zona.StartsWith("carril:", StringComparison.Ordinal)
+            && int.TryParse(zona["carril:".Length..], out var numero)
+            && c.Zonas?.Carriles?.FirstOrDefault(k => k.Carril == numero) is { } carril)
+        {
+            carril.Lado = ancho;
+            carril.X = Math.Max(0, x) + ancho / 2;
+            carril.Y = Math.Max(0, y) + ancho / 2;
+            return true;
+        }
+        return false;
+    }
+
     /// <summary>Ruta RTSP que va a usar el servicio (la propia, o la del canal y stream).</summary>
     public static string? RutaEfectiva(CamaraDto c) =>
         !string.IsNullOrWhiteSpace(c.RutaRtsp) ? c.RutaRtsp.Trim()

@@ -108,6 +108,11 @@ public sealed class ServicioConteo : BackgroundService
         var corriendo = new Dictionary<string, (CancellationTokenSource Cts, Task Tarea, string Huella)>(StringComparer.OrdinalIgnoreCase);
         var alertadas = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         List<CamaraRemota>? ultima = null;
+        // Script 47: los clips para calibrar desde Maestros los baja este servicio (tiene las credenciales del grabador).
+        using var ctsClips = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        var clips = _base == null
+            ? Task.CompletedTask
+            : Task.Run(() => new Clips.CapturadorClips(_camaras, _base, _api, _httpFactory.CreateClient("api"), _logger).CorrerAsync(ctsClips.Token), CancellationToken.None);
         try
         {
             while (!stoppingToken.IsCancellationRequested)
@@ -176,6 +181,8 @@ public sealed class ServicioConteo : BackgroundService
         }
         finally
         {
+            ctsClips.Cancel();
+            await EsperarAsync(clips);
             foreach (var (cts, _, _) in corriendo.Values) cts.Cancel();
             foreach (var (cts, tarea, _) in corriendo.Values)
             {
