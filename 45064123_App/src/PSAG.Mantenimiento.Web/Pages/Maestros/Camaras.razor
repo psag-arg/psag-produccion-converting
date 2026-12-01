@@ -254,7 +254,7 @@
                         </div>
                         <div class="col-12 col-md-4">
                             <label class="form-label" for="camRuta">Ruta RTSP propia (opcional)</label>
-                            <input id="camRuta" type="text" class="form-control font-monospace" maxlength="200" placeholder="/Streaming/Channels/1001" @bind="actual.RutaRtsp" disabled="@(actual.GrabadorId == null)" />
+                            <input id="camRuta" type="text" class="form-control font-monospace" maxlength="200" placeholder="Vacía = la del canal y stream" @bind="actual.RutaRtsp" disabled="@(actual.GrabadorId == null)" />
                         </div>
                     </div>
                     <div class="form-text">
