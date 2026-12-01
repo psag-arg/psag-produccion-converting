@@ -192,7 +192,7 @@ public class CamarasConfiguracionController : ApiControllerBase
         Ok(await clips.ObtenerPendientesAsync());
 
     /// <summary>
-    /// El servicio sube el clip (cuerpo crudo video/mp4, hasta 30 MB) del pedido <paramref name="pedido"/>. Ancho y alto
+    /// El servicio sube el clip (cuerpo crudo video/mp4, hasta 25 MB) del pedido <paramref name="pedido"/>. Ancho y alto
     /// son los de la imagen original de la cámara (escala de las zonas).
     /// </summary>
     [HttpPost("clips/{codigo}")]

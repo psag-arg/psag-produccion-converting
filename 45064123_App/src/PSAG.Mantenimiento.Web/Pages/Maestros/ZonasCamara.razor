@@ -86,13 +86,18 @@
     private int trazo => Math.Max(2, Ancho / 400);
     private int tirador => Math.Max(10, Ancho / 50);
 
+    /// <summary>El arrastre ya está enganchado al svg (que no se vuelve a crear): no repetir la llamada a JS en cada render.</summary>
+    private bool arrastreActivo;
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (arrastreActivo) return;
         try
         {
             modulo ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/zonasCamara.js");
             referencia ??= DotNetObjectReference.Create(this);
             await modulo.InvokeVoidAsync("activarArrastre", svg, referencia);
+            arrastreActivo = true;
         }
         catch (JSDisconnectedException) { }
         catch (InvalidOperationException) { /* prerender o sin JS (tests) */ }

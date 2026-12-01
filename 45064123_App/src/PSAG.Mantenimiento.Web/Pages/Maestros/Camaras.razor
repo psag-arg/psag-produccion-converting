@@ -194,7 +194,7 @@
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title">@(actual.CamaraId == 0 ? "Nueva" : "Editar") cámara</h5>
-                    <button type="button" class="btn-close" @onclick="CerrarModal"></button>
+                    <button type="button" class="btn-close" @onclick="@(async () => await CerrarModal())"></button>
                 </div>
                 <div class="modal-body">
                     @* --- Datos --- *@
@@ -569,7 +569,7 @@
                     }
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" @onclick="CerrarModal">Cancelar</button>
+                    <button type="button" class="btn btn-secondary" @onclick="@(async () => await CerrarModal())">Cancelar</button>
                     <button type="button" class="btn btn-primary" disabled="@guardando" @onclick="@(async () => await Guardar())">Guardar</button>
                 </div>
             </div>
@@ -754,6 +754,12 @@
     {
         if (actual == null) return;
         cal = e.Value is true ? Completar(new CalibracionCamaraDto(), actual.MetodoDeteccion, actual.CantidadCarriles) : null;
+        // Calibración nueva con un video ya traído: el tamaño de la imagen es el de la cámara, no el de las Hikvision.
+        if (cal != null && clip is { AnchoOriginal: { } a, AltoOriginal: { } h })
+        {
+            if (cal.Zonas != null) { cal.Zonas.AnchoImagen = a; cal.Zonas.AltoImagen = h; }
+            if (cal.Mangas != null) { cal.Mangas.AnchoImagen = a; cal.Mangas.AltoImagen = h; }
+        }
     }
 
     private void AlCambiarMetodo()
@@ -800,6 +806,9 @@
 
     // ===================== Video para calibrar (script 47) =====================
 
+    /// <summary>La planta está en UTC-3 (sin horario de verano). No depende de la zona del servidor de la Web.</summary>
+    private static readonly TimeSpan OffsetPlanta = TimeSpan.FromHours(-3);
+
     private string clipOrigen = "VIVO";
     private DateTime? clipDesde;
     private int clipSegundos = 30;
@@ -826,10 +835,13 @@
     private async Task CargarClipAsync(int camaraId)
     {
         await LimpiarClipAsync();
-        clipDesde = DateTime.Now.AddHours(-1);
+        clipDesde = DateTimeOffset.UtcNow.ToOffset(OffsetPlanta).DateTime.AddHours(-1);
         try
         {
-            clip = await CamarasService.GetClipEstadoAsync(camaraId);
+            var estado = await CamarasService.GetClipEstadoAsync(camaraId);
+            // Se cerró la ventana o se abrió otra cámara mientras llegaba la respuesta: no pisar su estado.
+            if (actual?.CamaraId != camaraId) return;
+            clip = estado;
             if (clip?.TieneClip == true)
                 await MostrarVideoAsync(camaraId);
             if (clip?.Estado == "PEDIDO")
@@ -837,6 +849,7 @@
         }
         catch (Exception ex)
         {
+            if (actual?.CamaraId != camaraId) return;
             errorClip = $"No se pudo leer el video: {ex.Message}";
         }
         StateHasChanged();
@@ -854,8 +867,7 @@
         pidiendoClip = true;
         try
         {
-            // La planta está en UTC-3 (sin horario de verano).
-            DateTimeOffset? desde = clipOrigen == "GRABADO" ? new DateTimeOffset(clipDesde!.Value, TimeSpan.FromHours(-3)) : null;
+            DateTimeOffset? desde = clipOrigen == "GRABADO" ? new DateTimeOffset(clipDesde!.Value, OffsetPlanta) : null;
             var (nuevo, error) = await CamarasService.PedirClipAsync(actual.CamaraId, desde, clipSegundos);
             if (nuevo == null)
             {

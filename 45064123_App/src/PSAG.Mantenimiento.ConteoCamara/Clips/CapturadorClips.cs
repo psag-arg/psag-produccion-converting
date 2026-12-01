@@ -38,6 +38,7 @@ public sealed partial class CapturadorClips
     public const int SegundosSinEndpoint = 300;
 
     private const int AnchoClip = 960;
+    public const int PedidosALaVez = 3;
     private const int CuadrosPorSegundo = 10;
 
     private readonly IReadOnlyList<OpcionesConteo> _locales;
@@ -70,8 +71,9 @@ public sealed partial class CapturadorClips
                 var (pendientes, hayEndpoint) = await PendientesAsync(ct);
                 if (!hayEndpoint)
                     espera = TimeSpan.FromSeconds(SegundosSinEndpoint);
-                foreach (var clip in pendientes)
-                    await AtenderAsync(clip, ct);
+                // Hasta 3 a la vez: con varios pedidos juntos ninguno espera a los otros (y el grabador no se carga de más).
+                await Parallel.ForEachAsync(pendientes, new ParallelOptions { MaxDegreeOfParallelism = PedidosALaVez, CancellationToken = ct },
+                    async (clip, c) => await AtenderAsync(clip, c));
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
             catch (Exception ex)
@@ -117,7 +119,7 @@ public sealed partial class CapturadorClips
         catch (Exception ex)
         {
             _logger.LogWarning("Clip de calibración de {Camara}: {Mensaje}", clip.Codigo, ex.Message);
-            await AvisarErrorAsync(clip, ex.Message, ct);
+            await AvisarErrorAsync(clip, MensajeParaLaWeb(ex), ct);
         }
         finally
         {
@@ -190,6 +192,20 @@ public sealed partial class CapturadorClips
             : (null, null);
     }
 
+    /// <summary>
+    /// Lo que se le muestra al usuario en Maestros: sin rutas del servidor (el detalle queda en el log del servicio).
+    /// </summary>
+    public static string MensajeParaLaWeb(Exception ex) => ex switch
+    {
+        FileNotFoundException f => $"Falta el archivo de credenciales del grabador en el servidor ({Path.GetFileName(f.FileName ?? "")}).".Replace(" ()", ""),
+        InvalidOperationException i when i.Message.StartsWith("Falta ", StringComparison.Ordinal) && i.Message.Contains(".env", StringComparison.OrdinalIgnoreCase)
+            => "Al archivo de credenciales del grabador le falta un dato (NVR, NVR_USER o NVR_PASS).",
+        TimeoutException => "El grabador no mandó el video a tiempo.",
+        HttpRequestException => "El servicio bajó el video pero no lo pudo subir a la API.",
+        UnauthorizedAccessException or IOException => "El servicio no pudo escribir el video en su carpeta temporal.",
+        _ => UltimoError(ex.Message)
+    };
+
     /// <summary>La última línea con un error de ffmpeg, sin rutas (pueden llevar usuario).</summary>
     public static string UltimoError(string stderr)
     {
@@ -220,7 +236,7 @@ public sealed partial class CapturadorClips
         {
             using var pedido = new HttpRequestMessage(HttpMethod.Post, $"api/camaras/configuracion/clips/{Uri.EscapeDataString(clip.Codigo)}/error")
             {
-                Content = JsonContent.Create(new { pedidoId = clip.PedidoId, mensaje = UltimoError(mensaje) })
+                Content = JsonContent.Create(new { pedidoId = clip.PedidoId, mensaje })
             };
             pedido.Headers.Add(PublicadorApi.HeaderClave, _api.ClaveIngesta);
             using var respuesta = await _http.SendAsync(pedido, ct);

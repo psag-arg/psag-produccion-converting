@@ -56,7 +56,7 @@ public class ClipCalibracionReglasTests
         var clip = new ClipCalibracion { Estado = EstadoClipCalibracion.Pedido, FechaHoraPedido = Ahora.AddSeconds(-30) };
         Assert.Contains("se está bajando", ClipCalibracionReglas.MotivoNoPuedePedir(clip, Ahora));
 
-        clip.FechaHoraPedido = Ahora.AddMinutes(-4);   // vencido: el servicio no respondió
+        clip.FechaHoraPedido = Ahora.AddMinutes(-5);   // vencido: el servicio no respondió
         Assert.True(ClipCalibracionReglas.Vencido(clip, Ahora));
         Assert.Null(ClipCalibracionReglas.MotivoNoPuedePedir(clip, Ahora));
 

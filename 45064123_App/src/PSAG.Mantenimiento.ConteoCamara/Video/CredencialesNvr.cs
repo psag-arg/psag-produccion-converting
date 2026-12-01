@@ -20,7 +20,7 @@ public sealed class CredencialesNvr
     public static CredencialesNvr Leer(string archivo)
     {
         if (!File.Exists(archivo))
-            throw new FileNotFoundException($"No existe el archivo de credenciales del NVR: {archivo}");
+            throw new FileNotFoundException($"No existe el archivo de credenciales del NVR: {archivo}", archivo);
 
         var valores = Parsear(File.ReadAllLines(archivo));
         string Requerido(string clave) =>

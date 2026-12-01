@@ -23,7 +23,7 @@ public interface IClipCalibracionService
     /// <summary>Pedidos en curso (no vencidos) de cámaras activas, con la conexión para bajarlos.</summary>
     Task<IReadOnlyList<ClipPendienteDto>> ObtenerPendientesAsync(CancellationToken cancellationToken = default);
 
-    /// <summary>Guarda el clip de un pedido en curso (MP4, hasta 30 MB).</summary>
+    /// <summary>Guarda el clip de un pedido en curso (MP4, hasta 25 MB).</summary>
     Task<Result> RecibirAsync(string codigoCamara, Guid pedidoId, int? anchoOriginal, int? altoOriginal, Stream contenido, CancellationToken cancellationToken = default);
 
     /// <summary>El servicio no lo pudo bajar.</summary>

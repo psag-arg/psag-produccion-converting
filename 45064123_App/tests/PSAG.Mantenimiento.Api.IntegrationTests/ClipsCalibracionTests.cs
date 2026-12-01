@@ -104,8 +104,8 @@ public class ClipsCalibracionTests : CalidadTestBase
         Assert.Contains("no es un MP4", (await _clips.RecibirAsync("T2-CAM08", viejo, null, null, new MemoryStream("<script>x</script>"u8.ToArray()))).ErrorMessage);
         Assert.Contains("pedido", (await _clips.RecibirAsync("T2-CAM08", Guid.NewGuid(), null, null, new MemoryStream(Mp4()))).ErrorMessage);
 
-        // El servicio no respondió: a los 3 min se puede pedir otro, y el del pedido viejo ya no entra.
-        _ahora = _ahora.AddMinutes(4);
+        // El servicio no respondió: a los 4 min se puede pedir otro, y el del pedido viejo ya no entra.
+        _ahora = _ahora.AddMinutes(5);
         Assert.Equal(EstadoClipCalibracion.Error, (await _clips.ObtenerEstadoAsync(id))!.Estado);
         Assert.True((await _clips.PedirAsync(id, new PedirClipRequest(), Admin, SoloAdmin)).IsSuccess);
         Assert.True((await _clips.RecibirAsync("T2-CAM08", viejo, null, null, new MemoryStream(Mp4()))).IsFailure);

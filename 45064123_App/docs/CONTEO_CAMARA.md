@@ -589,8 +589,8 @@ Detalles:
   `C:\PSAG\Mantenimiento\ClipsCamaras`, con permiso de escritura para el app pool). Sólo el último por cámara; sólo se
   ve por `GET api/camaras/{id}/clip` con sesión (Maestros → Cámaras, ver). Pedirlo requiere modificar cámaras.
 - El servicio sube con la clave de ingesta (`POST api/camaras/configuracion/clips/{codigo}?pedido=...`); la API exige
-  que sea el pedido en curso (uno viejo no pisa a uno nuevo), que sea MP4 y que pese menos de 30 MB.
-- Si el servicio no responde en 3 minutos el pedido queda en error ("¿está andando y actualizado?") y se puede pedir
+  que sea el pedido en curso (uno viejo no pisa a uno nuevo), que sea MP4 y que pese menos de 25 MB (un clip real de 30 s pesa 0,7 MB).
+- El servicio atiende hasta 3 pedidos a la vez. Si no responde en 4 minutos el pedido queda en error ("¿está andando y actualizado?") y se puede pedir
   otro. Entre pedidos de la misma cámara hay que esperar 20 s.
 - ffmpeg del servicio: tiene que tener `libx264` (el *essentials* de gyan.dev lo trae; `Empaquetar-ConteoCamara.ps1` lo
   verifica).

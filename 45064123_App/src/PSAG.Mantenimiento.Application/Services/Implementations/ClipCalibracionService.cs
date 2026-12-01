@@ -131,7 +131,7 @@ public class ClipCalibracionService : IClipCalibracionService
         if (clip == null)
             return Result.Failure("VALIDATION", error!);
 
-        // Se lee con tope: más de 30 MB no es un clip de calibración.
+        // Se lee con tope: más de 25 MB no es un clip de calibración.
         using var memoria = new MemoryStream();
         var buffer = new byte[81920];
         int leidos;
@@ -146,7 +146,16 @@ public class ClipCalibracionService : IClipCalibracionService
 
         var archivo = Guid.NewGuid().ToString("N") + ".mp4";
         memoria.Position = 0;
-        await _almacen.GuardarAsync(archivo, memoria, cancellationToken);
+        try
+        {
+            await _almacen.GuardarAsync(archivo, memoria, cancellationToken);
+        }
+        catch
+        {
+            // Disco lleno o cancelado a mitad de la copia: no dejar un MP4 cortado huérfano en la carpeta.
+            try { _almacen.Eliminar(archivo); } catch (IOException) { }
+            throw;
+        }
 
         var anterior = clip.Archivo;
         clip.Estado = EstadoClipCalibracion.Listo;

@@ -58,6 +58,15 @@ public sealed class CapturadorClipsTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => Capturador().Fuente(new ClipPendiente { Codigo = "X", Segundos = segundos, RutaRtsp = ruta }));
 
     [Fact]
+    public void MensajeParaLaWeb_SinRutasDelServidor()
+    {
+        var sinArchivo = CapturadorClips.MensajeParaLaWeb(new FileNotFoundException(@"No existe: C:\PSAG\secretos\nvr2.env", @"C:\PSAG\secretos\nvr2.env"));
+        Assert.Equal("Falta el archivo de credenciales del grabador en el servidor (nvr2.env).", sinArchivo);
+        Assert.DoesNotContain("PSAG", CapturadorClips.MensajeParaLaWeb(new InvalidOperationException(@"Falta NVR_PASS en C:\PSAG\secretos\nvr.env.")));
+        Assert.Equal("El grabador no mandó el video a tiempo.", CapturadorClips.MensajeParaLaWeb(new TimeoutException("x")));
+    }
+
+    [Fact]
     public void UltimoError_SinRutas()
     {
         var e = CapturadorClips.UltimoError("Input #0\n[rtsp @ 1] method DESCRIBE failed: 401 Unauthorized\nError opening input file rtsp://u:clave@172.16.9.67:554/x.\n");
