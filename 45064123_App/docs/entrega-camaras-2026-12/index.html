@@ -1,0 +1,323 @@
+<title>Cámaras configurables PSAG</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Una columna de lectura (≈1040px). Arriba el estado de cada pedido; después lo hecho con capturas; al final la ficha técnica para retomar. */
+:root {
+  --bg: #f3f5f4; --panel: #ffffff; --ink: #18201e; --muted: #56625e; --line: #d6ddda;
+  --accent: #0b6b6b; --accent-soft: #dcefee; --rec: #c4302b; --rec-soft: #fbe4e2;
+  --ok: #2d7a3e; --ok-soft: #e1f2e4; --warn: #8a5a00; --warn-soft: #fbefd5;
+  --f-display: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111716; --panel: #182120; --ink: #e6ecea; --muted: #9aa8a4; --line: #2c3836;
+    --accent: #5fc4c2; --accent-soft: #163b3a; --rec: #ff6b61; --rec-soft: #3a1b1a;
+    --ok: #6fcf86; --ok-soft: #173322; --warn: #f0c060; --warn-soft: #3a2e12; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111716; --panel: #182120; --ink: #e6ecea; --muted: #9aa8a4; --line: #2c3836;
+  --accent: #5fc4c2; --accent-soft: #163b3a; --rec: #ff6b61; --rec-soft: #3a1b1a;
+  --ok: #6fcf86; --ok-soft: #173322; --warn: #f0c060; --warn-soft: #3a2e12; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 16px; line-height: 1.55; margin: 0;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 40px 64px;
+}
+.wrap { max-width: 1040px; margin: 0 auto; display: flex; flex-direction: column; gap: 44px; }
+header { display: flex; flex-direction: column; gap: 12px; }
+.eyebrow { font-family: var(--f-mono); font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); }
+h1 { font-family: var(--f-display); font-weight: 700; font-size: clamp(30px, 5vw, 44px); line-height: 1.1; margin: 0; text-wrap: balance; }
+.lead { color: var(--muted); max-width: 66ch; margin: 0; font-size: 17px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { font-family: var(--f-mono); font-size: 12.5px; border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 4px 10px; color: var(--muted); text-decoration: none; }
+.chip b { color: var(--ink); font-weight: 500; }
+a { color: var(--accent); }
+
+h2.sec { font-family: var(--f-display); font-weight: 700; font-size: 28px; margin: 0; padding-top: 8px; border-top: 2px solid var(--ink); text-wrap: balance; }
+.secwrap { display: flex; flex-direction: column; gap: 28px; }
+.secwrap > p.que { margin: 0; color: var(--muted); max-width: 70ch; }
+
+.tabla { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; font-size: 15px; }
+.tabla th, .tabla td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.tabla th { font-family: var(--f-mono); font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 500; }
+.tabla tr:last-child td { border-bottom: 0; }
+.tabla td:first-child { width: 42%; font-weight: 500; }
+.s { font-family: var(--f-mono); font-size: 12px; padding: 2px 8px; border-radius: 5px; white-space: nowrap; display: inline-block; margin-bottom: 3px; }
+.s.ok { background: var(--ok-soft); color: var(--ok); }
+.s.med { background: var(--warn-soft); color: var(--warn); }
+.s.no { background: var(--rec-soft); color: var(--rec); }
+.s.otro { background: var(--accent-soft); color: var(--accent); }
+@media (max-width: 640px) {
+  .tabla, .tabla tbody, .tabla tr, .tabla td { display: block; width: 100% !important; }
+  .tabla thead { display: none; }
+  .tabla tr { border-bottom: 1px solid var(--line); padding: 6px 0; }
+  .tabla td { border: 0; padding: 4px 14px; }
+}
+
+section.ficha { display: flex; flex-direction: column; gap: 14px; }
+.ficha .tit { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.ficha h3 { font-family: var(--f-display); font-weight: 600; font-size: 22px; margin: 0; text-wrap: balance; }
+.ficha .que { color: var(--muted); max-width: 70ch; margin: 0; }
+ul.l { margin: 0; padding-left: 20px; max-width: 74ch; display: flex; flex-direction: column; gap: 5px; }
+ul.l li::marker, ol.l li::marker { color: var(--accent); }
+ol.l { margin: 0; padding-left: 22px; max-width: 78ch; display: flex; flex-direction: column; gap: 8px; }
+figure { margin: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+figure img { width: 100%; height: auto; display: block; border-radius: 6px; }
+figcaption { font-size: 13.5px; color: var(--muted); padding: 0 4px 2px; }
+figcaption code { font-size: 12px; }
+.par { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.tres { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+@media (max-width: 760px) { .par, .tres { grid-template-columns: 1fr; } }
+.tag { font-family: var(--f-mono); font-size: 12px; border-radius: 6px; padding: 2px 8px; background: var(--accent-soft); color: var(--accent); }
+.tag.rec { background: var(--rec-soft); color: var(--rec); }
+code { font-family: var(--f-mono); font-size: .88em; background: var(--accent-soft); color: var(--ink); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+
+.dos { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 760px) { .dos { grid-template-columns: 1fr; } }
+.caja { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.caja h3 { font-size: 18px; margin: 0; font-weight: 600; }
+.caja p { margin: 0; font-size: 15px; }
+.caja ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 15px; }
+.caja.nota { border-left: 4px solid var(--accent); }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; font-size: 14.5px; margin: 0; }
+.kv dt { font-family: var(--f-mono); font-size: 12.5px; color: var(--muted); padding-top: 2px; }
+.kv dd { margin: 0; min-width: 0; }
+@media (max-width: 640px) { .kv { grid-template-columns: 1fr; } .kv dd { margin-bottom: 6px; } }
+.commits { font-family: var(--f-mono); font-size: 13px; display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.commits b { color: var(--accent); font-weight: 500; margin-right: 8px; }
+footer { color: var(--muted); font-size: 13.5px; border-top: 1px solid var(--line); padding-top: 16px; }
+</style>
+
+<div class="wrap">
+  <header>
+    <span class="eyebrow">Converting · Maestros → Cámaras · 03/12/2026</span>
+    <h1>Cámaras configurables: lo pedido, lo hecho y lo que falta</h1>
+    <p class="lead">Resumen completo del pedido de la reunión del 01/12/2026 con PSAG: que cada cámara se pueda conectar, decir qué hace y calibrar sin programar. Está todo para retomarlo desde otra PC o sesión, redactar el mail a Emiliano y adjuntar capturas.</p>
+    <div class="chips">
+      <span class="chip">código en <b>main</b> · <b>8c7f1fb</b></span>
+      <span class="chip">scripts <b>46</b> y <b>47</b></span>
+      <span class="chip"><b>1576</b> tests en verde</span>
+      <a class="chip" href="https://github.com/psag-arg/psag-produccion-converting/compare/main...docs/entrega-camaras-0312?quick_pull=1&amp;title=Entrega%3A+c%C3%A1maras+configurables+desde+Maestros+%28reuni%C3%B3n+01%2F12%29&amp;body=Entrega+de+lo+pedido+en+la+reuni%C3%B3n+del+01%2F12%2F2026+%28c%C3%A1maras+configurables+desde+Maestros%29.%0A%0AEl+c%C3%B3digo+ya+est%C3%A1+en+main+%288fec3f1+%E2%86%92+8c7f1fb%29.+Este+PR+agrega+docs%2FENTREGA_CAMARAS_2026-12.md+con+lo+pedido%2C+el+estado+y+el+checklist+de+instalaci%C3%B3n%2C+y+corrige+la+numeraci%C3%B3n+de+CONTEO_CAMARA.md+%C2%A712.%0A%0A%23%23+En+main%0A-+Script+46%3A+funciones+combinables+%28paradas%2C+conteo%2C+calidad%29%2C+grabadores%2C+modelos+de+calidad+y+calibraci%C3%B3n+desde+Maestros.%0A-+Script+47%3A+calibrar+mirando+un+clip+del+grabador+con+zonas+arrastrables.%0A-+Vista+casi+en+vivo+%281+foto%2Fs%2C+ef%C3%ADmera%29.%0A-+Tests%3A+Domain+575%2C+Application+22%2C+Web+273%2C+ConteoCamara+180%2C+Integration+526%2C+en+verde.%0A%0A%23%23+Falta+%28instalaci%C3%B3n+con+Emiliano%29%0A1.+Probar+el+46+en+un+SQL+Server+de+prueba%3B+correr+46+y+47+con+la+API+detenida.%0A2.+Publicar+API%2C+Web+y+servicio%3B+configurar+Camaras%3ACarpetaClips.%0A3.+Cargar+el+grabador%3B+verificar+el+clip+de+grabaci%C3%B3n+en+el+servidor.%0A4.+Alta+y+calibraci%C3%B3n+de+la+c%C3%A1mara+8%3B+despu%C3%A9s+c%C3%A1mara+7+y+primer+modelo+de+calidad.%0A%0ACapturas+y+resumen+completo%3A+ver+el+artifact+de+entrega.%0A%0A%F0%9F%A4%96+Generated+with+%5BClaude+Code%5D%28https%3A%2F%2Fclaude.com%2Fclaude-code%29%0A%0Ahttps%3A%2F%2Fclaude.ai%2Fcode%2Fsession_01CgkN7AekaqNVpWqf7bVL2p%0A">PR de entrega · <b>docs/entrega-camaras-0312</b></a>
+      <a class="chip" href="https://github.com/psag-arg/psag-produccion-converting/tree/docs/entrega-camaras-0312/45064123_App/docs/entrega-camaras-2026-12">rama con esta página y las fotos · <b>docs/entrega-camaras-0312</b></a>
+      <span class="chip">producción <b>sin tocar</b></span>
+    </div>
+  </header>
+
+  <div class="caja nota">
+    <h3>Para otra sesión de Claude</h3>
+    <p>Esta página es el contexto. Las capturas están como archivos aparte del artifact en <code>img/</code> (ej. <code>img/02_cam10_funciones.jpg</code>): se bajan con la herramienta Artifact, <code>action: read</code> y <code>path</code>, para adjuntarlas a un mail. También están en el repo, rama <code>docs/entrega-camaras-0312</code>, carpeta <code>45064123_App/docs/entrega-camaras-2026-12/</code> (esta página como <code>index.html</code> + <code>img/</code>). Los mails van <b>siempre como borrador</b>, nunca enviados. Las reglas de trabajo están al final.</p>
+  </div>
+
+  <!-- 1. PEDIDOS -->
+  <div class="secwrap">
+    <h2 class="sec">1. Lo que se pidió el 01/12 y en qué está</h2>
+    <table class="tabla">
+      <thead><tr><th>Pedido</th><th>Estado</th></tr></thead>
+      <tbody>
+        <tr><td>Configurar las cámaras sin programar: conexión, endpoint y calibración desde Maestros</td><td><span class="s ok">hecho</span><br>Scripts 46 y 47. Además se calibra mirando el video y se puede ver la cámara en vivo.</td></tr>
+        <tr><td>Cada cámara con funciones combinables: detecta paradas, cuenta, controla calidad</td><td><span class="s ok">hecho</span><br>Tres interruptores independientes.</td></tr>
+        <tr><td>Conteo de mangas, bolsones o paquetes, y probar que cuente</td><td><span class="s med">parcial</span><br>Se configura cualquiera. Probado con video real sólo en la cámara 10 (mangas).</td></tr>
+        <tr><td>Calidad como lista desplegable, un modelo por opción</td><td><span class="s ok">hecho</span><br>Cargados «Falta un paquete en el bolsón» y «Falta un rollo en el paquete», en desarrollo.</td></tr>
+        <tr><td>Verificar que cada función grabe bien</td><td><span class="s med">parcial</span><br>Tests y prueba completa local. En producción, al instalar.</td></tr>
+        <tr><td>Respetar el nombre de las tablas</td><td><span class="s ok">hecho</span><br>Tablas nuevas con prefijo <code>CAM_</code>.</td></tr>
+        <tr><td>Cámara 8: por qué no cuenta bolsones</td><td><span class="s med">diagnosticado</span><br>No está cargada en el Maestro y nunca se calibró. Falta darla de alta y calibrarla con la línea andando.</td></tr>
+        <tr><td>Investigar Landing Lens y pasar requerimientos a Emiliano</td><td><span class="s med">investigado</span><br>Falta mandárselo a Emiliano (ver sección 4).</td></tr>
+        <tr><td>Primer modelo de calidad (falta un paquete en el bolsón)</td><td><span class="s no">pendiente</span><br>Después de instalar y activar la cámara 7.</td></tr>
+        <tr><td>Activar la cámara 7 y grabar bolsones buenos y malos</td><td><span class="s no">pendiente</span><br>Se hace desde Maestros una vez instalado.</td></tr>
+        <tr><td>Al menos 3 cámaras andando con funciones distintas</td><td><span class="s no">pendiente</span><br>10 (paradas + mangas), 8 (bolsones) y 7 (calidad).</td></tr>
+        <tr><td>Velocidad que oscila en la cámara 10</td><td><span class="s otro">Emiliano</span><br>Lo tomó él.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- 2. LO HECHO -->
+  <div class="secwrap">
+    <h2 class="sec">2. Lo que se hizo, con capturas</h2>
+    <p class="que">Capturas de un entorno de prueba local, con las cámaras de la Futura 2 cargadas como quedarían y video real de la cámara 10.</p>
+
+    <section class="ficha">
+      <div class="tit"><h3>El listado de cámaras</h3><span class="tag">Maestros → Cámaras</span></div>
+      <p class="que">Cada cámara muestra cómo se conecta y qué hace: paradas y desde cuándo crea la detención, qué cuenta, si es la producción oficial y qué defecto busca. Abajo, los grabadores.</p>
+      <figure><img src="img/01_listado.jpg" alt="Listado de cámaras con conexión, funciones y grabadores"><figcaption><code>img/01_listado.jpg</code> · Cámaras 7, 8, 9 y 10 con sus funciones.</figcaption></figure>
+    </section>
+
+    <section class="ficha">
+      <div class="tit"><h3>Qué hace cada cámara: tres funciones combinables</h3></div>
+      <ul class="l">
+        <li><b>Detecta paradas</b>: y desde cuántos minutos crea la detención automática.</li>
+        <li><b>Cuenta producción</b>: mangas, rollos, paquetes, bolsones o pallets, y si es la oficial de la línea.</li>
+        <li><b>Controla calidad</b>: qué defecto busca, de una lista que crece con cada modelo nuevo.</li>
+      </ul>
+      <div class="par">
+        <figure><img src="img/02_cam10_funciones.jpg" alt="Cámara 10: conexión, paradas y conteo de mangas"><figcaption><code>img/02_cam10_funciones.jpg</code> · Cámara 10: grabador y canal (dice qué ruta lee el servicio), paradas desde 5 min y mangas oficial.</figcaption></figure>
+        <figure><img src="img/03_cam08_bolsones.jpg" alt="Cámara 8: cuenta bolsones, producción oficial"><figcaption><code>img/03_cam08_bolsones.jpg</code> · Cámara 8 como quedaría: sólo cuenta bolsones, como producción oficial.</figcaption></figure>
+      </div>
+    </section>
+
+    <section class="ficha">
+      <div class="tit"><h3>Calibrar mirando el video</h3><span class="tag">Clip</span></div>
+      <p class="que">Se pide un clip de 5 a 60 segundos, de ahora o de una hora grabada (por si la línea está parada). Llega en unos segundos y se repite con las zonas encima, que se arrastran y estiran con el mouse.</p>
+      <div class="par">
+        <figure><img src="img/04_clip_zonas.jpg" alt="Video de la cámara 10 con la zona azul y el rodillo verde"><figcaption><code>img/04_clip_zonas.jpg</code> · Video real de la cámara 10 (30/11, 22:43): zona de mangas en azul, rodillo en verde.</figcaption></figure>
+        <figure><img src="img/05_zona_arrastrada.jpg" alt="La zona azul movida y agrandada"><figcaption><code>img/05_zona_arrastrada.jpg</code> · La zona azul arrastrada y estirada. Los números del formulario se actualizan solos.</figcaption></figure>
+      </div>
+    </section>
+
+    <section class="ficha">
+      <div class="tit"><h3>Ver la cámara en vivo</h3><span class="tag rec">● En vivo</span></div>
+      <p class="que">Una foto por segundo con las mismas cajas encima. Sirve para ver si la máquina anda, si se movió la cámara o si la zona cae donde pasan las cosas. No se guarda nada: vive en memoria y se borra a los 15 s sin mirar. Como mucho 2 cámaras a la vez.</p>
+      <figure><img src="img/06_en_vivo.jpg" alt="Vista en vivo de la cámara 10 con las zonas"><figcaption><code>img/06_en_vivo.jpg</code> · Sale del stream liviano de la cámara para no cargar al grabador.</figcaption></figure>
+    </section>
+
+    <section class="ficha">
+      <div class="tit"><h3>Calidad y grabadores</h3></div>
+      <div class="par">
+        <figure><img src="img/07_cam07_calidad.jpg" alt="Cámara 7 con control de calidad"><figcaption><code>img/07_cam07_calidad.jpg</code> · Cámara 7: controla calidad con «Falta un paquete en el bolsón» (en desarrollo).</figcaption></figure>
+        <figure><img src="img/08_grabador.jpg" alt="Edición de un grabador"><figcaption><code>img/08_grabador.jpg</code> · Grabador: IP, puerto y el nombre del archivo de claves del servidor. La clave nunca se carga en la web.</figcaption></figure>
+      </div>
+    </section>
+  </div>
+
+  <!-- 3. CAMARA 8 -->
+  <div class="secwrap">
+    <h2 class="sec">3. Cámara 8: por qué no cuenta bolsones</h2>
+    <ul class="l">
+      <li>No está cargada en Maestros → Cámaras y nunca se calibró: el servicio no la analiza.</li>
+      <li>La foto del 01/12 a las 11:25 muestra la cinta de rodillos vacía y gente trabajando: la línea estaba parada, así que tampoco se podía calibrar ese día.</li>
+      <li>Solución: instalar lo nuevo, darla de alta (cuenta bolsones, oficial) y calibrarla con un clip de la línea andando, o de una hora grabada en la que anduvo.</li>
+    </ul>
+    <div class="tres">
+      <figure><img src="img/09_planta_cam08.jpg" alt="Cámara 8: cinta de rodillos vacía"><figcaption><code>img/09_planta_cam08.jpg</code> · Cámara 8, embolsadora (01/12 11:25). Cinta vacía.</figcaption></figure>
+      <figure><img src="img/10_planta_cam07.jpg" alt="Cámara 7: cinta de la empaquetadora"><figcaption><code>img/10_planta_cam07.jpg</code> · Cámara 7, empaquetadora (01/12 11:25). Todavía no activada.</figcaption></figure>
+      <figure><img src="img/11_planta_cam10.jpg" alt="Cámara 10: rebobinadora"><figcaption><code>img/11_planta_cam10.jpg</code> · Cámara 10, rebobinadora (01/12 11:25). La única que hoy cuenta.</figcaption></figure>
+    </div>
+  </div>
+
+  <!-- 4. LANDING LENS -->
+  <div class="secwrap">
+    <h2 class="sec">4. Landing Lens (pedido de la reunión)</h2>
+    <div class="dos">
+      <div class="caja">
+        <h3>Qué es y qué sirve</h3>
+        <ul>
+          <li>Plataforma de LandingAI para entrenar modelos de visión sin programar: se suben fotos, se marcan los defectos y entrena.</li>
+          <li>Detección de objetos: alcanza con unos 50 ejemplos por clase para un primer modelo.</li>
+          <li>El modelo se puede correr fuera de la nube (Docker, sin Internet), lo que encaja con la planta.</li>
+        </ul>
+      </div>
+      <div class="caja">
+        <h3>Costo y propuesta</h3>
+        <ul>
+          <li>Plan gratis: alcanza para probar con fotos de la cámara 7.</li>
+          <li>Producción: plan Enterprise, sin precio público. Hay que pedir cotización.</li>
+          <li>Propuesta: armar el primer dataset (bolsones buenos y con paquete faltante) y probarlo gratis antes de decidir. El sistema ya tiene el lugar para el modelo: la lista de «qué defecto busca».</li>
+          <li>Requerimientos a pedirle a Emiliano: si PSAG acepta una plataforma paga en la nube para entrenar y quién aprueba el costo.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5. SEGURIDAD -->
+  <div class="secwrap">
+    <h2 class="sec">5. Seguridad</h2>
+    <div class="caja">
+      <ul>
+        <li>La clave del grabador queda sólo en el servidor: el video y las fotos los saca el servicio de conteo. En la web y la base sólo va el <b>nombre</b> del archivo de claves.</li>
+        <li>Si alguien cambia la IP del grabador en la web, el servicio no manda la clave a otro equipo (el archivo de claves tiene que ser del mismo host).</li>
+        <li>Ver o pedir video pide sesión con permiso de cámaras; subirlo, la clave del servicio. Un test controla que no quede ningún endpoint abierto sin clave.</li>
+        <li>La calibración sólo acepta zonas y umbrales con rangos, validada dos veces (API y servicio). Nada de rutas ni archivos.</li>
+        <li>Clips: sólo el último por cámara, ≤ 25 MB, se verifica que sea MP4. En vivo: nada en disco ni base.</li>
+        <li>Tres rondas de revisión de código (26 hallazgos, todos corregidos menos uno menor).</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- 6. INSTALACION -->
+  <div class="secwrap">
+    <h2 class="sec">6. Instalación en producción (con Emiliano)</h2>
+    <ol class="l">
+      <li>Probar el script 46 en un SQL Server de prueba (en desarrollo sólo corrió en SQLite).</li>
+      <li>Con la API detenida, correr los scripts <code>46_camaras_configurables.sql</code> y <code>47_clips_calibracion.sql</code> (los dos tienen rollback).</li>
+      <li>Publicar API, Web y el servicio <code>PSAG_ConteoCamara</code>. El ffmpeg del paquete tiene que traer <code>libx264</code> (el script de empaquetado lo verifica).</li>
+      <li>En la API, <code>Camaras:CarpetaClips</code> = <code>C:\PSAG\Mantenimiento\ClipsCamaras</code>, con permiso de escritura para el app pool.</li>
+      <li>Maestros → Cámaras → Grabadores: cargar el grabador con el nombre del archivo de claves que ya usa el servicio (verificar en el servidor cuál es).</li>
+      <li>Probar en el servidor que baje un clip <b>de la grabación</b> (desde la VPN no se pudo: el puerto 554 está cerrado).</li>
+      <li>Dar de alta la cámara 8 y calibrarla mirando el video.</li>
+    </ol>
+  </div>
+
+  <!-- 7. PENDIENTES -->
+  <div class="secwrap">
+    <h2 class="sec">7. Próximos pasos</h2>
+    <div class="dos">
+      <div class="caja">
+        <h3>Para cerrar el pedido del 01/12</h3>
+        <ul>
+          <li>Mandarle a Emiliano el resumen, lo de Landing Lens y una propuesta de día para instalar.</li>
+          <li>Instalar (sección 6).</li>
+          <li>Calibrar la cámara 8 y verificar que cuente bolsones.</li>
+          <li>Activar la cámara 7, grabar bolsones buenos y malos, primer modelo de calidad.</li>
+          <li>Llegar a 3 cámaras andando con funciones distintas.</li>
+        </ul>
+      </div>
+      <div class="caja">
+        <h3>Otros pendientes</h3>
+        <ul>
+          <li>Revisar el encuadre de la cámara 10 cuando la máquina vuelva a arrancar.</li>
+          <li>Información del PLC, pedida a sistemas.</li>
+          <li>Notas en Pillow (T-790, T-553): sólo con el ok de Fran.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- 8. FICHA TECNICA -->
+  <div class="secwrap">
+    <h2 class="sec">8. Ficha técnica para retomar</h2>
+    <div class="caja">
+      <dl class="kv">
+        <dt>Repo</dt><dd><code>psag-arg/psag-produccion-converting</code>, app en <code>45064123_App/</code> (.NET 9: Blazor WASM, API, EF Core, servicio Windows)</dd>
+        <dt>Rama</dt><dd>Todo mergeado en <code>main</code> (<code>8c7f1fb</code>). PR de entrega con el checklist: <code>docs/entrega-camaras-0312</code> → <code>docs/ENTREGA_CAMARAS_2026-12.md</code></dd>
+        <dt>Doc técnica</dt><dd><code>docs/CONTEO_CAMARA.md</code> §12 (12.1 a 12.7)</dd>
+        <dt>Script 46</dt><dd><code>CAM_Grabadores</code>, <code>CAM_ModelosCalidad</code>; en <code>CAM_Camaras</code>: <code>Cuenta</code>, <code>ControlaCalidad</code>, <code>ModeloCalidadId</code>, <code>GrabadorId</code>, <code>StreamGrabador</code>, <code>RutaRtsp</code>, <code>CalibracionJson</code>; se va <code>Funcion</code></dd>
+        <dt>Script 47</dt><dd><code>CAM_ClipsCalibracion</code> (una fila por cámara)</dd>
+        <dt>Web</dt><dd><code>Pages/Maestros/Camaras.razor</code>, <code>ZonasCamara.razor</code>, <code>wwwroot/js/zonasCamara.js</code></dd>
+        <dt>API</dt><dd><code>CamarasController</code>: grabadores, modelos-calidad, <code>{id}/clip</code>, <code>{id}/vivo</code>. Para el servicio (clave de ingesta): <code>configuracion/clips</code> y <code>configuracion/vivo</code></dd>
+        <dt>Servicio</dt><dd><code>PSAG.Mantenimiento.ConteoCamara</code>: <code>PlanCamaras</code>, <code>Clips/CapturadorClips.cs</code>, <code>Clips/TransmisorEnVivo.cs</code>. Pide la configuración cada 5 min y reinicia sólo la cámara que cambió</dd>
+        <dt>Tests</dt><dd>Domain 575 · Application 22 · Web 273 · ConteoCamara 180 · Integration 526</dd>
+      </dl>
+    </div>
+    <div class="caja">
+      <h3>Commits en main</h3>
+      <ul class="commits">
+        <li><b>8fec3f1</b>Cámaras configurables desde Maestros (script 46): funciones, conexión y calibración</li>
+        <li><b>64aec21</b>Review del script 46</li>
+        <li><b>6cde3cb</b>Ruta RTSP propia vacía: usa la del canal</li>
+        <li><b>975da12</b>Calibrar mirando el video (script 47): clip y zonas arrastrables</li>
+        <li><b>f1fc8ae</b>Review del script 47</li>
+        <li><b>73c1dbb</b>Ver la cámara casi en vivo (una foto por segundo, efímero)</li>
+        <li><b>8c7f1fb</b>Review de la vista en vivo</li>
+      </ul>
+    </div>
+    <div class="caja">
+      <h3>Reglas de trabajo en este proyecto</h3>
+      <ul>
+        <li>No probar ni ejecutar nada en los servidores de producción: hay servicios activos. Cambios en producción, coordinados con Emiliano.</li>
+        <li>No tocar el OCR de SKU, ni antivirus ni sistemas de seguridad.</li>
+        <li>Mails: sólo borradores o texto para copiar; nunca enviarlos.</li>
+        <li>Nunca escribir claves, tokens ni el contenido de los archivos <code>.env</code>.</li>
+        <li>Notas en Pillow sólo con el ok explícito de Fran.</li>
+        <li>Respuestas en español, cortas y visuales.</li>
+      </ul>
+    </div>
+  </div>
+
+  <footer>Capturas de la aplicación tomadas en un entorno de prueba local con datos de ejemplo y video real de la cámara 10. Fotos de planta: cámaras 7, 8 y 10 el 01/12/2026 a las 11:25. Producción no se tocó.</footer>
+</div>
