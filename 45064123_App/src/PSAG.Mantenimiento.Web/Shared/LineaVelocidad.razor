@@ -1,7 +1,7 @@
-@* T-770 iteración 2 · 3) VELOCIDAD (lámina 3 de Ferretti): línea m/min a lo largo del turno (eje X: hora; eje Y: m/min),
-   un punto por minuto = mangas del minuto de la cámara oficial × metros por manga del producto de ese minuto. Las
-   paradas caen a 0; un minuto sin datos corta la línea (sin datos no es 0). Raya punteada: velocidad normal 670 m/min.
-   SVG propio, sin librerías. *@
+@* T-770 iteración 2 · 3) VELOCIDAD (lámina 3 de Ferretti): línea m/min a lo largo del turno (eje X: hora; eje Y: m/min).
+   T-1115: un punto por rango de 3 min de corrida = mangas del rango × metros por manga ÷ minutos de corrida (sin paradas;
+   el resto de 1-2 min se une al último rango de la corrida). Las paradas caen a 0; minutos sin datos cortan la línea (sin
+   datos no es 0). "Ahora" = el último rango. Raya punteada: velocidad normal 670 m/min. SVG propio, sin librerías. *@
 
 @{
     var v = Velocidad;
@@ -16,6 +16,7 @@
 <div class="d-flex flex-wrap gap-3 mb-1">
     <span>Ahora: <strong class="fs-5" data-testid="velocidad-actual">@GraficosUi.TextoVelocidad(v.Actual)</strong></span>
     <span class="text-body-secondary">En marcha (promedio): <strong>@GraficosUi.TextoVelocidad(v.Promedio)</strong></span>
+    <span class="text-body-secondary small align-self-center" data-testid="velocidad-rangos">rangos de 3 min de corrida</span>
 </div>
 <svg viewBox="0 0 @Ancho @Alto" class="w-100 grafico-tablero" role="img" aria-label="Velocidad m/min del turno" data-testid="linea-velocidad">
     @foreach (var m in GraficosUi.Marcas(maximo, 4))
@@ -42,7 +43,9 @@
         <line x1="@GraficosUi.N(xt)" x2="@GraficosUi.N(xt)" y1="@Y0" y2="@(Y0 + alto)" stroke-width="1.5" style="stroke: var(--bs-info)" />
         <g><text x="@GraficosUi.N(xt + 3)" y="@(Y0 + 10)" font-size="10" style="fill: var(--bs-info)">@t.ProductoNombre</text></g>
     }
-    @foreach (var tramo in GraficosUi.Polilineas(v.MetrosPorMinuto, desplazamiento, minutosEje, maximo, X0, AnchoPlot, Y0, alto))
+    @foreach (var tramo in v.Rangos.Count > 0
+                  ? GraficosUi.PolilineasRangos(v.Rangos, v.EjeDesde, minutosEje, maximo, X0, AnchoPlot, Y0, alto)
+                  : GraficosUi.Polilineas(v.MetrosPorMinuto, desplazamiento, minutosEje, maximo, X0, AnchoPlot, Y0, alto))
     {
         <polyline points="@tramo" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="stroke: @TableroUi.ColorTema(TableroUi.Tema.Velocidad)" />
     }

@@ -1,6 +1,6 @@
 namespace PSAG.Mantenimiento.Domain.Services;
 
-/// <summary>Un tramo de producto con sus metros por manga (snapshot), para la velocidad minuto a minuto.</summary>
+/// <summary>Un tramo de producto con sus metros por manga (snapshot), para la velocidad (<see cref="VelocidadCorridaReglas"/>).</summary>
 public readonly record struct TramoMetraje(DateTimeOffset Desde, DateTimeOffset Hasta, decimal? MetrosPorManga);
 
 /// <summary>Una detención del turno para el gráfico por tipo de falla.</summary>
@@ -45,8 +45,9 @@ public sealed record CifrasDetenciones(
 /// <summary>
 /// T-770 (iteración 2) · Reglas puras de los 4 indicadores de Ferretti en el tablero (eficiencia, producción, velocidad y
 /// detenciones). Los números de presupuesto vs. real siguen saliendo de <c>IndicadoresService</c>; acá sólo lo que el
-/// tablero agrega: el semáforo de eficiencia, la serie de velocidad minuto a minuto y las
-/// detenciones por tipo de falla con los minutos pendientes. El objetivo del turno (completo y a la hora) es el de
+/// tablero agrega: el semáforo de eficiencia y las
+/// detenciones por tipo de falla con los minutos pendientes. La velocidad (serie, "Ahora" y media) es la de
+/// <see cref="VelocidadCorridaReglas"/> (T-1115, rangos de 3 min de corrida). El objetivo del turno (completo y a la hora) es el de
 /// <see cref="ObjetivoTurnoReglas"/> (T-805), que calcula <c>IndicadoresService</c>.
 /// <para>T-805 · <see cref="NivelEficiencia"/> es EL semáforo de eficiencia de la API (el de la Web, <c>GraficosUi.NivelEficiencia</c>,
 /// usa los mismos cortes): ROJO &lt; 65, AMARILLO 65–85, VERDE &gt; 85.</para>
@@ -89,49 +90,6 @@ public static class TableroIndicadoresReglas
     /// <summary>Minuto entero (segundos en 0) de una hora.</summary>
     public static DateTimeOffset Minuto(DateTimeOffset hora) =>
         new(hora.Year, hora.Month, hora.Day, hora.Hour, hora.Minute, 0, hora.Offset);
-
-    /// <summary>
-    /// Velocidad (m/min) minuto a minuto entre <paramref name="desde"/> y <paramref name="hasta"/>: mangas del minuto de la
-    /// cámara oficial de mangas (Σ de sus carriles) × metros por manga del tramo vigente en ese minuto. Un minuto sin filas
-    /// de la cámara, sin tramo o con un tramo sin metros por manga es null ("sin datos", nunca 0); un minuto con filas y
-    /// 0 mangas (parada) es 0. El índice i es el minuto <c>Minuto(desde) + i</c>.
-    /// </summary>
-    public static IReadOnlyList<decimal?> VelocidadPorMinuto(
-        IEnumerable<MinutoConteo> minutos, int? camaraId, IReadOnlyCollection<TramoMetraje> tramos, DateTimeOffset desde, DateTimeOffset hasta)
-    {
-        var inicio = Minuto(desde);
-        if (hasta <= inicio)
-            return [];
-        var cantidad = (int)Math.Min(MinutosMaximosSerie, Math.Ceiling((hasta - inicio).TotalMinutes));
-        var porMinuto = camaraId is { } id
-            ? minutos.Where(m => m.CamaraId == id).GroupBy(m => m.Minuto.UtcTicks).ToDictionary(g => g.Key, g => g.Sum(m => m.Cantidad))
-            : [];
-        var ordenados = tramos.OrderBy(t => t.Desde).ToList();
-        var serie = new List<decimal?>(cantidad);
-        for (var i = 0; i < cantidad; i++)
-        {
-            var m = inicio.AddMinutes(i);
-            if (!porMinuto.TryGetValue(m.UtcTicks, out var mangas))
-            {
-                serie.Add(null);
-                continue;
-            }
-            var metros = MetrosDelMinuto(ordenados, m);
-            serie.Add(metros is { } mt ? Math.Round(mangas * mt, 1, MidpointRounding.AwayFromZero) : null);
-        }
-        return serie;
-    }
-
-    /// <summary>Metros por manga del tramo vigente en el minuto (el que lo cubre al empezar; si ninguno, el que empieza dentro).</summary>
-    private static decimal? MetrosDelMinuto(IReadOnlyList<TramoMetraje> ordenados, DateTimeOffset minuto)
-    {
-        var vigente = ordenados.LastOrDefault(t => t.Desde <= minuto && t.Hasta > minuto);
-        if (vigente != default)
-            return vigente.MetrosPorManga;
-        var fin = minuto.AddMinutes(1);
-        var dentro = ordenados.FirstOrDefault(t => t.Desde > minuto && t.Desde < fin);
-        return dentro != default ? dentro.MetrosPorManga : null;
-    }
 
     /// <summary>
     /// Minutos pendientes de declaración de una detención de cámara (su MinutosEfectivos todavía es 0): desde la parada

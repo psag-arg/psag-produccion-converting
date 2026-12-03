@@ -110,12 +110,21 @@ public class IndicadoresService : IIndicadoresService
                 .Concat(cruzan.Where(p => p.Camara.LineaId == t.LineaId && p.TurnoProduccionId != t.TurnoProduccionId))
                 .Select(p => (p.TurnoProduccionId, p.FechaHoraInicio, p.FechaHoraFin, p.DuracionSegundos))));
 
+        // T-1115: minutos de cada cámara ordenados, para cortar los del turno sin recorrer todo el período por turno.
+        var minutosPorCamara = minutos.GroupBy(m => m.CamaraId).ToDictionary(g => g.Key, g => g.OrderBy(m => m.Minuto).ToArray());
+
         var resultado = new List<TurnoCalculado>();
         foreach (var tp in turnos)
         {
             var minutosProgramados = programados.GetValueOrDefault(tp.TurnoProduccionId);
             var vivos = tp.Productos.Where(p => !p.Anulado).OrderBy(p => p.Desde).ToList();
             var duraciones = vivos.Select(p => ProduccionOficialReglas.MinutosTramo(p.Desde, FinTramo(tp, p, ahora))).ToList();
+            // T-1115: la velocidad del turno, en rangos de 3 min de corrida (una sola regla con el tablero); cada tramo se
+            // queda con sus rangos (el cambio de producto corta el rango).
+            var camaraVelocidad = camaras.GetValueOrDefault((tp.LineaId, MagnitudProduccion.Mangas));
+            var velocidadTurno = camaraVelocidad == null || vivos.Count == 0
+                ? VelocidadCorrida.Vacia
+                : VelocidadDelTurno(tp, vivos, minutosPorCamara.GetValueOrDefault(camaraVelocidad.CamaraId) ?? [], camaraVelocidad.CamaraId, ahora);
             // T-805: una sola regla de objetivo (huecos sin producto al tramo más cercano, sobre los minutos programados);
             // a la hora = la misma repartición cortada en "ahora" (turno abierto).
             var reparticion = Reparticion(tp, vivos, minutosProgramados, ahora);
@@ -156,16 +165,46 @@ public class IndicadoresService : IIndicadoresService
                     magnitudes[magnitud] = new MagnitudCalculada(magnitud, objetivo, objetivoDelTurno, real, vigente, camara != null);
                 }
 
-                var camaraMangas = camaras.GetValueOrDefault((tp.LineaId, MagnitudProduccion.Mangas));
-                var velocidad = camaraMangas == null
-                    ? null
-                    : IndicadoresProduccionCalculador.VelocidadDelTramo(minutos, camaraMangas.CamaraId, tramo.Desde, fin, tramo.MetrosPorManga);
+                VelocidadTramo? velocidad = null;
+                if (camaraVelocidad != null)
+                {
+                    var (mangasCorrida, minutosCorrida) = velocidadTurno.DelTramo(i);
+                    velocidad = new VelocidadTramo(mangasCorrida, minutosCorrida, tramo.MetrosPorManga);
+                }
                 tramos.Add(new TramoCalculado(tramo, abierto, duraciones[i], reparticion.MinutosHasta(i, corte), reparticion.MinutosTurno(i), magnitudes, velocidad, fin));
             }
             resultado.Add(new TurnoCalculado(tp, minutosProgramados, paradas.GetValueOrDefault(tp.TurnoProduccionId), tramos,
                 lineasConCamara.Contains(tp.LineaId), microcortes.GetValueOrDefault(tp.TurnoProduccionId) ?? []));
         }
         return resultado;
+    }
+
+    /// <summary>
+    /// T-1115 · Velocidad del turno (<see cref="VelocidadCorridaReglas"/>) con sus tramos vivos ordenados: la misma llamada que
+    /// arma el gráfico del tablero. <paramref name="ordenados"/>: minutos de la cámara de mangas ordenados por minuto.
+    /// </summary>
+    public static VelocidadCorrida VelocidadDelTurno(
+        TurnoProduccion tp, IReadOnlyList<TurnoProduccionProducto> vivosOrdenados, IReadOnlyList<MinutoConteo> ordenados, int camaraId, DateTimeOffset ahora)
+    {
+        if (vivosOrdenados.Count == 0)
+            return VelocidadCorrida.Vacia;
+        var tramos = vivosOrdenados.Select(p => new TramoMetraje(p.Desde, FinTramo(tp, p, ahora), p.MetrosPorManga)).ToList();
+        var desde = tramos.Min(t => t.Desde);
+        var hasta = tramos.Max(t => t.Hasta);
+        return VelocidadCorridaReglas.Calcular(Cortar(ordenados, TableroIndicadoresReglas.Minuto(desde), hasta), camaraId, tramos, desde, hasta);
+    }
+
+    /// <summary>Los minutos de [desde, hasta) de una lista ordenada por minuto (búsqueda binaria del primero).</summary>
+    private static IEnumerable<MinutoConteo> Cortar(IReadOnlyList<MinutoConteo> ordenados, DateTimeOffset desde, DateTimeOffset hasta)
+    {
+        int lo = 0, hi = ordenados.Count;
+        while (lo < hi)
+        {
+            var mid = (lo + hi) / 2;
+            if (ordenados[mid].Minuto < desde) lo = mid + 1; else hi = mid;
+        }
+        for (var i = lo; i < ordenados.Count && ordenados[i].Minuto < hasta; i++)
+            yield return ordenados[i];
     }
 
     /// <summary>
@@ -330,7 +369,8 @@ public class IndicadoresService : IIndicadoresService
                     [(t.Magnitudes[MagnitudProduccion.Mangas].Objetivo, t.Magnitudes[MagnitudProduccion.Mangas].Real)]),
                     Redondear1(t.Magnitudes[MagnitudProduccion.Mangas].ObjetivoTurno)),
                 VelocidadMetrosMinuto = t.Velocidad?.MetrosPorMinuto,
-                MinutosMarcha = t.Velocidad?.MinutosMarcha ?? 0,
+                MinutosMarcha = (int)Math.Round(t.Velocidad?.MinutosCorrida ?? 0, MidpointRounding.AwayFromZero),
+                MinutosCorrida = Math.Round(t.Velocidad?.MinutosCorrida ?? 0, 1, MidpointRounding.AwayFromZero),
                 Producciones = tramo.Producciones
                     .OrderBy(p => p.FechaHoraRegistro).ThenBy(p => p.ProduccionTurnoId)
                     .Select(p => ProduccionTurnoDto.De(p, _zonaPlanta))

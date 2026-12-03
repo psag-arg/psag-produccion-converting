@@ -73,6 +73,22 @@ public class GraficosRenderTests
         Assert.Contains("normal 670 m/min", v);
         Assert.DoesNotMatch("points=\"[^\"]*\\d,\\d+,", v);   // sin comas decimales dentro de las coordenadas
 
+        // T-1115: con rangos, un punto por rango de 3 min (no uno por minuto) y la parada en 0
+        var r = await RenderAsync<LineaVelocidad>(new()
+        {
+            ["Velocidad"] = new VelocidadTableroDto
+            {
+                Desde = desde, EjeDesde = desde, EjeHasta = desde.AddHours(8), Referencia = 670m, Actual = 660m, Promedio = 665m,
+                MetrosPorMinuto = [670m, 670m, 670m, 660m, 660m, 660m, 0m],
+                Rangos = [new RangoVelocidadDto { Desde = desde, Minutos = 3, MetrosPorMinuto = 670m },
+                          new RangoVelocidadDto { Desde = desde.AddMinutes(3), Minutos = 3, MetrosPorMinuto = 660m },
+                          new RangoVelocidadDto { Desde = desde.AddMinutes(6), Minutos = 1, Parada = true }]
+            }
+        });
+        var puntos = System.Text.RegularExpressions.Regex.Match(r, "<polyline points=\"([^\"]+)\"").Groups[1].Value.Split(' ');
+        Assert.Equal(4, puntos.Length);                              // 2 rangos + inicio y fin de la parada
+        Assert.Contains("rangos de 3 min de corrida", r);
+
         var d = await RenderAsync<BarrasDetenciones>(new()
         {
             ["Detenciones"] = new DetencionesTipoTableroDto

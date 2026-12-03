@@ -172,7 +172,8 @@ public static class GraficosUi
     }
 
     /// <summary>
-    /// Tramos de la polilínea de velocidad (cada uno "x,y x,y ..."): un punto por minuto con dato; un minuto sin dato
+    /// Tramos de la polilínea de velocidad minuto a minuto (la de antes de T-1115; queda si la API no manda rangos)
+    /// (cada uno "x,y x,y ..."): un punto por minuto con dato; un minuto sin dato
     /// (null) corta la línea (sin datos no es 0). <paramref name="desplazamiento"/> = minutos desde el inicio del eje al
     /// primer valor; <paramref name="minutosEje"/> = largo del eje X.
     /// </summary>
@@ -201,6 +202,54 @@ public static class GraficosUi
         {
             if (actual.Count == 1)
                 actual.Add(actual[0]);   // un minuto suelto igual se ve (como un punto)
+            if (actual.Count > 0)
+                tramos.Add(string.Join(" ", actual));
+            actual.Clear();
+        }
+    }
+
+    /// <summary>
+    /// T-1115 · Tramos de la polilínea de velocidad en rangos de 3 min de corrida (cada uno "x,y x,y ..."): un punto por
+    /// rango, en su centro, con su velocidad; una parada baja a 0 en su inicio y sigue en 0 hasta su fin. Si un segmento no
+    /// empieza donde terminó el anterior hubo minutos sin datos: la línea se corta (sin datos no es 0).
+    /// </summary>
+    public static IReadOnlyList<string> PolilineasRangos(
+        IReadOnlyList<RangoVelocidadDto> rangos, DateTimeOffset ejeDesde, int minutosEje, decimal maximoY, double x0, double ancho, double y0, double alto)
+    {
+        var tramos = new List<string>();
+        if (minutosEje <= 0 || maximoY <= 0)
+            return tramos;
+        var actual = new List<string>();
+        DateTimeOffset? finAnterior = null;
+        foreach (var r in rangos.Where(r => r.Minutos > 0).OrderBy(r => r.Desde))
+        {
+            if (finAnterior is { } f && r.Desde != f)
+                Cortar();
+            if (r.Parada)
+            {
+                Punto(r.Desde, 0m);
+                Punto(r.Desde.AddMinutes(r.Minutos), 0m);
+            }
+            else
+            {
+                Punto(r.Desde.AddMinutes(r.Minutos / 2d), r.MetrosPorMinuto);
+            }
+            finAnterior = r.Desde.AddMinutes(r.Minutos);
+        }
+        Cortar();
+        return tramos;
+
+        void Punto(DateTimeOffset hora, decimal valor)
+        {
+            var x = x0 + ancho * Math.Clamp((hora - ejeDesde).TotalMinutes / minutosEje, 0, 1);
+            var y = y0 + alto - alto * Proporcion(valor, maximoY);
+            actual.Add($"{N(x)},{N(y)}");
+        }
+
+        void Cortar()
+        {
+            if (actual.Count == 1)
+                actual.Add(actual[0]);   // un rango suelto igual se ve (como un punto)
             if (actual.Count > 0)
                 tramos.Add(string.Join(" ", actual));
             actual.Clear();

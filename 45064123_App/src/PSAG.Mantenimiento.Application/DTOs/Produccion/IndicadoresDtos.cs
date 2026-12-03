@@ -154,9 +154,14 @@ public class TramoIndicadorDto
     /// <summary>Eficiencia del tramo (mangas).</summary>
     public ComparacionProduccionDto Eficiencia { get; set; } = new();
 
-    /// <summary>m/min en los minutos en marcha de la cámara oficial de mangas.</summary>
+    /// <summary>m/min de corrida del tramo (cámara oficial de mangas, rangos de 3 min de corrida, T-1115).</summary>
     public decimal? VelocidadMetrosMinuto { get; set; }
+
+    /// <summary>Minutos de corrida del tramo redondeados (compatibilidad; T-1115: Σ segundos de marcha ÷ 60).</summary>
     public int MinutosMarcha { get; set; }
+
+    /// <summary>T-1115 · Minutos de corrida del tramo con un decimal (los minutos parciales cuentan sus segundos de marcha).</summary>
+    public decimal MinutosCorrida { get; set; }
 
     /// <summary>Todas las filas de producción oficial del tramo (vigentes y anuladas), en orden de registro.</summary>
     public List<ProduccionTurnoDto> Producciones { get; set; } = [];

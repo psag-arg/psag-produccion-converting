@@ -487,7 +487,8 @@ Ejemplos con turnos de 8 h (los de la v2, que siguen valiendo):
 
 - **Eficiencia** = Σ real (MANGAS) ÷ Σ objetivo prorrateado de los tramos.
 - **Producción** = real vs. objetivo, por magnitud (mangas y bolsones). Sin `PRD_ProduccionesTurno` de BOLSONES: "sin datos".
-- **Velocidad** = mangas/min × `MetrosPorManga` del tramo vigente (normal: 670 m/min).
+- **Velocidad** = mangas/min × `MetrosPorManga` del tramo vigente (normal: 670 m/min). Desde T-1115, en **rangos de 3 min de
+  corrida** (ver abajo).
 - **Indisponibilidad** = Σ minutos de las detenciones **que cuentan** (`CuentaParaIndicadores`) ÷ Σ minutos programados de los turnos.
 - **Presupuesto vs. real**: por línea, turno, producto y período.
   - Presupuesto = Σ objetivo prorrateado de los tramos (o, si el turno no tiene producto, "sin objetivo").
@@ -555,3 +556,31 @@ Rama `agente-psag-conv/T-798`, sobre `main` + T-784 + T-785 + T-786. Los scripts
 5. Indicadores desde turno + parámetro.
 6. Pantallas: barra de turno, turnos de producción (supervisor), maestros y dashboard.
 7. Conversión de los datos de prueba + paquete para producción (scripts, backup, appsettings, verificación).
+
+## T-1115 · Velocidad en rangos de 3 min de corrida (03/12/2026)
+
+Pedido de la reunión con PSAG (03/12): la velocidad por minuto oscilaba y la media "daba más alta que la real". Un solo
+cálculo, puro: `Domain/Services/VelocidadCorridaReglas` (lo usan el tablero operador y gerencial —gráfico, "Ahora" y media—,
+`IndicadoresService` —detalle del turno, `api/indicadores/produccion`, Presupuesto vs. real, modales— a través de
+`IndicadoresService.VelocidadDelTurno`).
+
+- **Minuto de corrida**: `SegundosMarcha > 0` en la cámara oficial de mangas; cuenta **sus segundos de marcha** (un minuto
+  parcial, al parar o arrancar, aporta lo que corrió). La cámara marca MARCHA sólo las ventanas de 10 s con rodillo girando y
+  alguna manga, y con la parada abierta no cuenta mangas (regla F): las mangas del minuto son las de sus segundos de marcha.
+  `SegundosAcumulacion` (rodillo sin mangas) no es corrida: en la cámara de mangas es la parada `SIN_MANGAS`; con mangas cada
+  ≤ 7 s (empalme) toda ventana de 10 s en marcha tiene alguna manga.
+- **Corrida**: minutos de corrida seguidos del mismo tramo de producto. La cortan un minuto sin marcha (parada o microcorte),
+  un minuto sin datos (sin fila, o sin marcha y más de 30 s sin señal: hueco, no parada), el cambio de producto y un tramo
+  sin metros por manga.
+- **Rangos**: de a 3 min desde el inicio de cada corrida; el resto (1 o 2 min) se une al último rango (queda de 4 o 5); una
+  corrida de menos de 3 min es un rango solo. Velocidad del rango = mangas × metros por manga ÷ minutos de corrida del rango.
+- **Media** = Σ mangas de corrida × metros ÷ Σ minutos de corrida (ponderada por tiempo; igual por rangos o por minutos).
+- **"Ahora"** = la del último rango (el de la corrida en curso, de 3 a 5 min) o 0 si lo último es una parada.
+- **Gráfico**: un punto por rango (en su centro); las paradas en 0 de punta a punta; los huecos sin datos cortan la línea;
+  raya de 670 m/min. La API manda `Velocidad.Rangos` y, por compatibilidad, `MetrosPorMinuto` en escalones (cada minuto con la
+  velocidad de su rango).
+- **Histórico**: la velocidad no se guarda en ninguna tabla (se calcula al vuelo desde `CAM_ConteosMinuto`): los turnos viejos
+  se ven con el cálculo nuevo. `PRD_ProduccionesTurno` guarda mangas, no velocidad.
+- **Ojo con la referencia de la reunión** (4.200 mangas ÷ 480 min × 80 m = 700 m/min): son 336.000 m por turno, lo mismo que
+  el objetivo 11.200 mangas × 30 m de SH 30 (= 700 m/min sobre los 480 min del turno). Dividir por el turno entero (con
+  paradas) es productividad, no velocidad de corrida: con paradas, la velocidad de corrida siempre da más que metros ÷ 480.

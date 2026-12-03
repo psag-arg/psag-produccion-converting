@@ -220,17 +220,20 @@ public class IndicadoresProduccionTests
             .Concat(Enumerable.Range(60, 5).Select(i => new MinutoConteo(1, desde.AddMinutes(i), 0.5m, 0)))   // parada: no entra
             .ToList();
 
-        var v = IndicadoresProduccionCalculador.VelocidadDelTramo(minutos, 1, desde, desde.AddHours(2), 30m);
+        var c = VelocidadCorridaReglas.Calcular(minutos, 1, [new TramoMetraje(desde, desde.AddHours(2), 30m)], desde, desde.AddHours(2));
+        var (mangas, minutosCorrida) = c.DelTramo(0);
+        var v = new VelocidadTramo(mangas, minutosCorrida, 30m);
 
-        Assert.Equal(60, v.MinutosMarcha);
+        Assert.Equal(60m, v.MinutosCorrida);
         Assert.Equal(1339.8m, v.Mangas);
         Assert.InRange(v.MetrosPorMinuto!.Value, 669.5m, 670.5m);
+        Assert.Equal(v.MetrosPorMinuto, c.Promedio);
         Assert.Null(new VelocidadTramo(100, 10, null).MetrosPorMinuto);   // sin metros por manga
         Assert.Null(IndicadoresProduccionCalculador.Velocidad([new VelocidadTramo(0, 0, 30m)]));
     }
 
     [Fact]
-    public void Velocidad_DeVariosTramos_PonderaPorMinutosEnMarcha()
+    public void Velocidad_DeVariosTramos_PonderaPorMinutosDeCorrida()
     {
         // SH 30: 60 min a 22,33 mangas/min (670 m/min); SH 50: 30 min a 13,4 mangas/min (670 m/min).
         var v = IndicadoresProduccionCalculador.Velocidad([new VelocidadTramo(1339.8m, 60, 30m), new VelocidadTramo(402m, 30, 50m)]);

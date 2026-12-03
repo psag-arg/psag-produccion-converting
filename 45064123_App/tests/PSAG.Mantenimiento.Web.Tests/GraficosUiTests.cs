@@ -1,5 +1,6 @@
 using System.Globalization;
 using PSAG.Mantenimiento.Web.Shared;
+using PSAG.Mantenimiento.Web.Models;
 
 namespace PSAG.Mantenimiento.Web.Tests;
 
@@ -92,6 +93,26 @@ public class GraficosUiTests
         // Con desplazamiento (la serie empieza 2 min después del inicio del eje)
         Assert.Equal(["50,25 75,25"], GraficosUi.Polilineas([500m, 500m], 2, 4, 1000m, 0, 100, 0, 50));
         Assert.Empty(GraficosUi.Polilineas([null, null], 0, 4, 1000m, 0, 100, 0, 50));
+    }
+
+    [Fact]
+    public void PolilineasRangos_UnPuntoPorRango_LaParadaEnCero_YElHuecoCorta()
+    {
+        // Eje de 12 minutos, 0..120 de ancho (10 por minuto) y 0..50 de alto, máximo 1000 m/min
+        var d = new DateTimeOffset(2026, 12, 3, 6, 0, 0, TimeSpan.FromHours(-3));
+        var rangos = new List<RangoVelocidadDto>
+        {
+            new() { Desde = d, Minutos = 3, MetrosPorMinuto = 600m },                 // centro en 1,5 min
+            new() { Desde = d.AddMinutes(3), Minutos = 4, MetrosPorMinuto = 800m },   // rango de 4 (resto unido): centro en 5
+            new() { Desde = d.AddMinutes(7), Minutos = 2, Parada = true },            // parada 7-9 en 0
+            // 9-10 sin datos: corta
+            new() { Desde = d.AddMinutes(10), Minutos = 2, MetrosPorMinuto = 500m }   // corrida corta: punto suelto
+        };
+
+        var tramos = GraficosUi.PolilineasRangos(rangos, d, 12, 1000m, 0, 120, 0, 50);
+
+        Assert.Equal(["15,20 50,10 70,50 90,50", "110,25 110,25"], tramos);
+        Assert.Empty(GraficosUi.PolilineasRangos([], d, 12, 1000m, 0, 120, 0, 50));
     }
 
     [Fact]
