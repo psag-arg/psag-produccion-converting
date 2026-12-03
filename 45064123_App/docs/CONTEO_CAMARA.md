@@ -567,6 +567,7 @@ habilitada.
 `CAM_Camaras` `Cuenta`, `ControlaCalidad`, `ModeloCalidadId`, `GrabadorId`, `StreamGrabador`, `RutaRtsp` y
 `CalibracionJson`, migra `Funcion` (CONTEO → Cuenta, CALIDAD → ControlaCalidad) y elimina `Funcion` con sus CHECK.
 Rollback: `46_camaras_configurables_rollback.sql` (antes de tocar verifica que cada cámara entre en el modelo viejo).
+
 ### 12.6 Calibrar mirando el video (script 47)
 
 En *Editar cámara → Análisis del video → Calibrar desde acá* aparece el panel **Video de la cámara**:
@@ -594,7 +595,8 @@ Detalles:
   otro. Entre pedidos de la misma cámara hay que esperar 20 s.
 - ffmpeg del servicio: tiene que tener `libx264` (el *essentials* de gyan.dev lo trae; `Empaquetar-ConteoCamara.ps1` lo
   verifica).
-### 12.8 Ver la cámara casi en vivo
+
+### 12.7 Ver la cámara casi en vivo
 
 En el mismo panel, el botón **En vivo** muestra una foto por segundo de la cámara con las zonas encima (también se
 pueden arrastrar). Sirve para ver si la máquina anda, si se movió la cámara o si la zona cae donde pasan las cosas.
