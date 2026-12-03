@@ -287,6 +287,41 @@ public sealed class TurnoObligadoApiTests : IDisposable
     }
 
     [Fact]
+    public async Task T1114_EntrarConOtroProducto_ValidaDesdeCuandoCorre_EnLaApi()
+    {
+        int a, b;
+        using (var ctx = _api.NuevoContexto())
+        {
+            var pa = new ProductoMaestro { Codigo = "SH-A", Nombre = "SH A", CreadoPorUsuarioId = "admin", ModificadoPorUsuarioId = "admin" };
+            var pb = new ProductoMaestro { Codigo = "SH-B", Nombre = "SH B", CreadoPorUsuarioId = "admin", ModificadoPorUsuarioId = "admin" };
+            ctx.AddRange(pa, pb);
+            await ctx.SaveChangesAsync();
+            ctx.AddRange(
+                new ParametroLineaProducto { LineaId = _linea1, ProductoMaestroId = pa.ProductoMaestroId, VigenteDesde = new DateOnly(2026, 1, 1), MangasObjetivoTurno = 1000 },
+                new ParametroLineaProducto { LineaId = _linea1, ProductoMaestroId = pb.ProductoMaestroId, VigenteDesde = new DateOnly(2026, 1, 1), MangasObjetivoTurno = 2000 });
+            await ctx.SaveChangesAsync();
+            (a, b) = (pa.ProductoMaestroId, pb.ProductoMaestroId);
+        }
+        var cliente = Operario(OperA);
+        Assert.Equal(HttpStatusCode.OK, (await cliente.PostAsJsonAsync("api/turnos-produccion/abrir", new { lineaId = _linea1, productoMaestroId = a })).StatusCode);
+
+        var invalida = await cliente.PostAsJsonAsync("api/turnos-produccion/abrir", new { lineaId = _linea1, productoMaestroId = b, desdeProducto = "AYER" });
+        Assert.Equal(HttpStatusCode.BadRequest, invalida.StatusCode);
+        var texto = await invalida.Content.ReadAsStringAsync();
+        Assert.Contains("DESDE_INVALIDA", texto);
+        Assert.Contains("Hora del producto no válida", texto);
+
+        var sinHora = await cliente.PostAsJsonAsync("api/turnos-produccion/abrir", new { lineaId = _linea1, productoMaestroId = b, desdeProducto = "HORA" });
+        Assert.Contains("DESDE_HORA_REQUERIDA", await sinHora.Content.ReadAsStringAsync());
+
+        var ok = await cliente.PostAsJsonAsync("api/turnos-produccion/abrir", new { lineaId = _linea1, productoMaestroId = b, desdeProducto = "AHORA" });
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        var dto = (await ok.Content.ReadFromJsonAsync<AperturaTurnoProduccionDto>())!;
+        Assert.Contains("Declarado al entrar", dto.ProductoDeclarado);
+        Assert.Equal(b, dto.Turno!.ProductoActual!.ProductoMaestroId);
+    }
+
+    [Fact]
     public async Task EntrarSinProducto_400ProductoRequerido_SiLaLineaTieneProductosConObjetivo()
     {
         using (var ctx = _api.NuevoContexto())

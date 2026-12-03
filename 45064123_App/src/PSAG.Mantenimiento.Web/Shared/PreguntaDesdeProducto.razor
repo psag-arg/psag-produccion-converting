@@ -1,0 +1,50 @@
+@using PSAG.Mantenimiento.Web.Models
+@* T-1114 · Al entrar al turno con un producto DISTINTO del vigente: "¿Desde qué hora corre este producto?". Botones grandes
+   (tablet), la hora de inicio del turno y la de ahora a la vista, hh:mm para "otra hora" y el resumen de lo que va a pasar.
+   La regla y la validación final son de la API (DeclaracionProductoReglas); acá DesdeProductoUi. *@
+
+<div class="border rounded p-2 mb-2" data-testid="pregunta-desde">
+    <div class="fw-semibold mb-1">¿Desde qué hora corre @ProductoNuevo?</div>
+    <div class="small text-muted mb-2" data-testid="horas-turno">
+        Inicio del turno: <strong>@DesdeProductoUi.Hhmm(Opcion.InicioTurno)</strong> · Ahora: <strong>@DesdeProductoUi.Hhmm(Ahora)</strong>
+        @if (Opcion.ProductoActualNombre != null)
+        {
+            <span> · @Opcion.ProductoActualNombre desde las @DesdeProductoUi.Hhmm(Opcion.ProductoActualDesde)@(Opcion.ProductoSinConfirmar ? " (heredado, sin confirmar)" : "")</span>
+        }
+    </div>
+    <div class="d-grid gap-2">
+        @foreach (var op in DesdeProductoUi.Opciones(Opcion, Ahora))
+        {
+            var id = $"desde-{Opcion.LineaId}-{op.Codigo}";
+            <input type="radio" class="btn-check" name="desde-@Opcion.LineaId" id="@id" autocomplete="off"
+                   checked="@(Elegida == op.Codigo)" @onchange="@(async () => await ElegidaChanged.InvokeAsync(op.Codigo))" />
+            <label class="btn btn-lg btn-outline-primary text-start" for="@id" data-testid="opcion-desde-@op.Codigo">@op.Texto</label>
+        }
+    </div>
+    @if (Elegida == DesdeProductoUi.Hora)
+    {
+        <div class="mt-2">
+            <label class="form-label small mb-1" for="hora-@Opcion.LineaId">Hora (hh:mm)</label>
+            <input type="time" class="form-control form-control-lg" id="hora-@Opcion.LineaId" data-testid="hora-desde"
+                   value="@Hora" @onchange="@(async e => await HoraChanged.InvokeAsync(e.Value?.ToString()))" />
+        </div>
+    }
+    @if (DesdeProductoUi.Validar(Opcion, Elegida, Hora, Ahora) is { } error)
+    {
+        <div class="text-danger small mt-2" data-testid="error-desde">@error</div>
+    }
+    else if (DesdeProductoUi.Resumen(Opcion, ProductoNuevo, Elegida, Hora, Ahora) is { } resumen)
+    {
+        <div class="alert alert-info py-2 small mt-2 mb-0" data-testid="resumen-desde"><i class="bi bi-info-circle me-1"></i>@resumen</div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public OpcionTurnoProduccionDto Opcion { get; set; } = null!;
+    [Parameter, EditorRequired] public string ProductoNuevo { get; set; } = string.Empty;
+    [Parameter] public DateTimeOffset Ahora { get; set; }
+    [Parameter] public string Elegida { get; set; } = DesdeProductoUi.Ahora;
+    [Parameter] public EventCallback<string> ElegidaChanged { get; set; }
+    [Parameter] public string? Hora { get; set; }
+    [Parameter] public EventCallback<string?> HoraChanged { get; set; }
+}

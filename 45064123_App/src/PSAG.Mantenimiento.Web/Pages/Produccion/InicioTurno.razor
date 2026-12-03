@@ -66,6 +66,10 @@
                         {
                             <div class="small text-muted">Producto: @t.Turno.ProductoActual.ProductoNombre@Objetivo(t.Turno.ProductoActual.MangasObjetivoTurno, t.Turno.ProductoActual.BolsonesObjetivoTurno)@(t.ProductoConfirmado ? " (confirmado)" : "")</div>
                         }
+                        @if (t.ProductoDeclarado != null)
+                        {
+                            <div class="small text-muted" data-testid="producto-declarado">@t.ProductoDeclarado</div>
+                        }
                         @if (t.Alerta != null)
                         {
                             <div class="alert alert-warning py-2 small mt-2 mb-0" data-testid="alerta-sin-objetivos"><i class="bi bi-exclamation-triangle me-1"></i>@t.Alerta</div>
@@ -116,13 +120,21 @@
                                 </div>
                             }
                             <label class="form-label small mb-1">Producto *</label>
-                            <select class="form-select mb-2" data-testid="producto-turno" value="@ProductoElegido(o)" @onchange="@(e => productos[o.LineaId] = int.TryParse(e.Value?.ToString(), out var id) ? id : null)">
+                            <select class="form-select mb-2" data-testid="producto-turno" value="@ProductoElegido(o)" @onchange="@(e => ElegirProducto(o, int.TryParse(e.Value?.ToString(), out var id) ? id : null))">
                                 <option value="" disabled>(elegí el producto)</option>
                                 @foreach (var p in o.Productos)
                                 {
                                     <option value="@p.ProductoMaestroId">@p.Nombre@Objetivo(p.MangasObjetivoTurno, p.BolsonesObjetivoTurno)</option>
                                 }
                             </select>
+                            @if (DesdeProductoUi.Preguntar(o, productos.GetValueOrDefault(o.LineaId)))
+                            {
+                                <PreguntaDesdeProducto Opcion="o" ProductoNuevo="@NombreProducto(o)" Ahora="Ahora"
+                                                       Elegida="@desdeOpcion.GetValueOrDefault(o.LineaId, DesdeProductoUi.Sugerida(o))"
+                                                       ElegidaChanged="@(v => desdeOpcion[o.LineaId] = v)"
+                                                       Hora="@desdeHora.GetValueOrDefault(o.LineaId)"
+                                                       HoraChanged="@(v => desdeHora[o.LineaId] = v)" />
+                            }
                         }
                         else
                         {
@@ -131,7 +143,7 @@
                                 (Maestros → Parámetros línea + producto). Podés entrar igual: la máquina trabaja.
                             </div>
                         }
-                        <button class="btn btn-primary" disabled="@(enviando || (o.Productos.Count > 0 && ProductoElegido(o) == string.Empty))" @onclick="@(async () => await Tomar(o))">
+                        <button class="btn btn-primary" disabled="@(enviando || (o.Productos.Count > 0 && ProductoElegido(o) == string.Empty) || ErrorDesde(o) != null)" @onclick="@(async () => await Tomar(o))">
                             <i class="bi bi-check-lg me-1"></i>@TextoBoton(o)
                         </button>
                     }
@@ -202,6 +214,29 @@
 
     private bool sesionTerminada;
 
+    // T-1114: "¿desde qué hora corre?" por línea (sólo si el producto elegido es distinto del vigente).
+    private readonly Dictionary<int, string> desdeOpcion = [];
+    private readonly Dictionary<int, string?> desdeHora = [];
+    private readonly DateTimeOffset cargadoUtc = DateTimeOffset.UtcNow;
+
+    /// <summary>"Ahora" en hora de planta: el del servidor al armar la propuesta más lo que pasó desde entonces.</summary>
+    private DateTimeOffset Ahora => propuesta?.Ahora is { } a ? a + (DateTimeOffset.UtcNow - cargadoUtc) : DateTimeOffset.Now;
+
+    private void ElegirProducto(OpcionTurnoProduccionDto o, int? id)
+    {
+        productos[o.LineaId] = id;
+        desdeOpcion[o.LineaId] = DesdeProductoUi.Sugerida(o);
+        desdeHora.Remove(o.LineaId);
+    }
+
+    private string NombreProducto(OpcionTurnoProduccionDto o) =>
+        o.Productos.FirstOrDefault(p => p.ProductoMaestroId == productos.GetValueOrDefault(o.LineaId))?.Nombre ?? "el producto";
+
+    private string? ErrorDesde(OpcionTurnoProduccionDto o) =>
+        DesdeProductoUi.Preguntar(o, productos.GetValueOrDefault(o.LineaId))
+            ? DesdeProductoUi.Validar(o, desdeOpcion.GetValueOrDefault(o.LineaId, DesdeProductoUi.Sugerida(o)), desdeHora.GetValueOrDefault(o.LineaId), Ahora)
+            : null;
+
     /// <summary>Texto del botón: confirma el heredado, guarda el producto o entra (relevando si hay otro).</summary>
     private string TextoBoton(OpcionTurnoProduccionDto o)
     {
@@ -264,6 +299,11 @@
                 // El aviso del relevo ya se mostró en la tarjeta: tocar el botón es la confirmación.
                 Relevar = opcion.OperadorActualUsuarioId != null && !opcion.SoyOperadorActual
             };
+            if (DesdeProductoUi.Preguntar(opcion, request.ProductoMaestroId))
+            {
+                request.DesdeProducto = desdeOpcion.GetValueOrDefault(opcion.LineaId, DesdeProductoUi.Sugerida(opcion));
+                request.DesdeHora = request.DesdeProducto == DesdeProductoUi.Hora ? desdeHora.GetValueOrDefault(opcion.LineaId) : null;
+            }
             var (resultado, mensaje) = await TurnosProduccionService.AbrirAsync(request);
             if (resultado == null)
             {

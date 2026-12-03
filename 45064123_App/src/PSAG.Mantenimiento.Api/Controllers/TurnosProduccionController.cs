@@ -84,10 +84,13 @@ public class TurnosProduccionController : ApiControllerBase
         var origen = (Roles.Contains(RolesSistema.Operario) || obligado) && lineas.Contains(request.LineaId)
             ? OrigenAperturaTurno.LOGIN
             : OrigenAperturaTurno.SUPERVISOR;
-        var resultado = await _servicio.AbrirAsync(request.LineaId, CurrentUserId, origen, request.ProductoMaestroId, request.Relevar, Roles, lineas);
+        var resultado = await _servicio.AbrirAsync(request.LineaId, CurrentUserId, origen, request.ProductoMaestroId, request.Relevar, Roles, lineas,
+            request.DesdeProducto, request.DesdeHora);
         if (resultado.IsFailure)
             return ProblemaDe(resultado, resultado.ErrorCode == Application.Services.Implementations.TurnoProduccionService.CodigoProductoRequerido
-                ? "Producto requerido" : "No se pudo tomar el turno", "Línea no encontrada", "Sin permiso sobre la línea");
+                ? "Producto requerido"
+                : resultado.ErrorCode?.StartsWith("DESDE_") == true ? "Hora del producto no válida" : "No se pudo tomar el turno",
+                "Línea no encontrada", "Sin permiso sobre la línea");
 
         var dto = resultado.Value!;
         var nombres = await _userManager.NombresVisiblesAsync(IdsDe(dto.Turno).Append(dto.ReemplazadoUsuarioId));

@@ -36,6 +36,15 @@ public interface ITurnoProduccionService
         IReadOnlyCollection<string> roles, IReadOnlyCollection<int> lineasAsignadas, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// T-1114: lo mismo, diciendo desde cuándo corre el producto si es distinto del vigente
+    /// (<c>DeclaracionProductoReglas</c>: INICIO, AHORA u HORA con <paramref name="desdeHora"/> hh:mm; null = la sugerida).
+    /// </summary>
+    Task<Result<AperturaTurnoProduccionDto>> AbrirAsync(
+        int lineaId, string usuarioId, OrigenAperturaTurno origen, int? productoMaestroId, bool relevar,
+        IReadOnlyCollection<string> roles, IReadOnlyCollection<int> lineasAsignadas, string? desdeProducto, string? desdeHora,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// El turno de esa línea para ese instante; si no existe, lo crea el SISTEMA (sin operador ni producto): ABIERTO si
     /// el turno no terminó (cerrando el ABIERTO anterior de la línea), CERRADO_AUTOMATICO si ya terminó. Null si ningún
     /// turno de planta cubre la hora o la línea no existe. Lo usan la ingesta de cámara y las detenciones (etapas 3 y 4).
