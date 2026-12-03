@@ -67,6 +67,23 @@ public class DesdeProductoWebTests
     public void ValidarHora(string hora, string? error) =>
         Assert.Equal(error, DesdeProductoUi.Validar(Heredado(), "HORA", hora, Ahora));
 
+    /// <summary>
+    /// Bug de la prueba en el navegador: Blazor entrega el change de un input type="time" como "17:30:00" (aunque el
+    /// navegador muestre 17:30). Antes eso daba "Indicá la hora en formato hh:mm" y dejaba el botón deshabilitado.
+    /// </summary>
+    [Fact]
+    public void HoraDelInputTime_ConSegundos_SeAcepta_YSeNormaliza()
+    {
+        Assert.Equal(new TimeOnly(17, 30), DesdeProductoUi.LeerHora("17:30:00"));
+        Assert.Equal("17:30", DesdeProductoUi.NormalizarHora("17:30:00"));
+        Assert.Equal("05:10", DesdeProductoUi.NormalizarHora("5:10"));
+        Assert.Equal("xx", DesdeProductoUi.NormalizarHora("xx"));
+        Assert.Null(DesdeProductoUi.NormalizarHora(null));
+        Assert.Null(DesdeProductoUi.Validar(DeOtro(), "HORA", "09:30:00", H(10)));
+        Assert.Equal("SH 30 queda hasta las 05:10 (lo confirmás hasta esa hora) y SH 50 corre desde las 05:10.",
+            DesdeProductoUi.Resumen(Heredado(), "SH 50", "HORA", "05:10:00", Ahora));
+    }
+
     [Fact]
     public void ValidarHora_DeclaradoPorOtro_TieneQueSerPosteriorASuDesde()
     {

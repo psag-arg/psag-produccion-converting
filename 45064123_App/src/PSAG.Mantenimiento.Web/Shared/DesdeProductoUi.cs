@@ -44,12 +44,19 @@ public static class DesdeProductoUi
     public static string Sugerida(OpcionTurnoProduccionDto o) =>
         o.DesdeSugerido == Inicio && o.DesdeReemplazo != null ? Inicio : Ahora;
 
-    /// <summary>Lee "hh:mm" (o "h:mm").</summary>
+    /// <summary>
+    /// Lee "hh:mm" (o "h:mm"). También "hh:mm:ss": Blazor normaliza el valor de un &lt;input type="time"&gt; en el evento
+    /// change a "17:30:00" (para poder enlazarlo a TimeOnly), aunque el navegador muestre "17:30".
+    /// </summary>
     public static TimeOnly? LeerHora(string? texto) =>
         !string.IsNullOrWhiteSpace(texto)
-        && TimeOnly.TryParseExact(texto.Trim(), ["H:mm", "HH:mm"], CultureInfo.InvariantCulture, DateTimeStyles.None, out var h)
+        && TimeOnly.TryParseExact(texto.Trim(), ["H:mm", "HH:mm", "H:mm:ss", "HH:mm:ss"], CultureInfo.InvariantCulture, DateTimeStyles.None, out var h)
             ? h
             : null;
+
+    /// <summary>Valor del input de hora tal como llega del evento ("17:30:00") → "17:30"; si no es una hora, el texto tal cual.</summary>
+    public static string? NormalizarHora(string? texto) =>
+        LeerHora(texto) is { } h ? h.ToString("HH:mm", CultureInfo.InvariantCulture) : texto;
 
     /// <summary>Instante de la hora hh:mm dentro del turno (el día más cerca del medio del turno; como la API).</summary>
     public static DateTimeOffset? InstanteDeHora(OpcionTurnoProduccionDto o, TimeOnly hora)

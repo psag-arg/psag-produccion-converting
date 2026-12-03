@@ -76,6 +76,10 @@ public class DeclaracionProductoReglasTests
     }
 
     [Fact]
+    public void HoraConSegundos_ComoLaMandaElInputTime_SeAcepta() =>
+        Assert.Equal(H(5, 10), Planificar([Heredado()], R.Hora, "05:10:00", H(5, 20)).Plan!.Desde);
+
+    [Fact]
     public void HoraIgualAlDesdeDelVigente_EsReemplazo_NoUnTramoDeCeroMinutos()
     {
         var heredado = Heredado();

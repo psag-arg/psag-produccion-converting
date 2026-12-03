@@ -86,7 +86,7 @@ public static class DeclaracionProductoReglas
     /// <summary>Interpreta "hh:mm" (o "h:mm"); null si no es una hora válida.</summary>
     public static TimeOnly? LeerHora(string? texto) =>
         !string.IsNullOrWhiteSpace(texto)
-        && TimeOnly.TryParseExact(texto.Trim(), ["H:mm", "HH:mm", "HH:mm:ss"], System.Globalization.CultureInfo.InvariantCulture,
+        && TimeOnly.TryParseExact(texto.Trim(), ["H:mm", "HH:mm", "H:mm:ss", "HH:mm:ss"], System.Globalization.CultureInfo.InvariantCulture,
             System.Globalization.DateTimeStyles.None, out var h)
             ? h
             : null;
