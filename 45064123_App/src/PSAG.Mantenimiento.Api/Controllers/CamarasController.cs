@@ -165,9 +165,9 @@ public class CamarasController : ApiControllerBase
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [Permiso(AccionPermiso.Ver, Opciones.MaestrosCamaras)]
-    public async Task<IActionResult> EnVivo(int id, [FromServices] IClipCalibracionService clips)
+    public async Task<IActionResult> EnVivo(int id, [FromQuery] long? version, [FromServices] IClipCalibracionService clips)
     {
-        var resultado = await clips.MirarEnVivoAsync(id);
+        var resultado = await clips.MirarEnVivoAsync(id, version);
         Response.Headers.CacheControl = "no-store";
         return resultado.IsFailure ? Error(resultado) : Ok(resultado.Value);
     }

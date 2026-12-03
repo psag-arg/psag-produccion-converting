@@ -166,7 +166,14 @@ public class ClipsCalibracionTests : CalidadTestBase
 
         Assert.Contains("JPEG", (await _clips.GuardarFotoEnVivoAsync("T2-CAM08", new MemoryStream("<html>"u8.ToArray()))).ErrorMessage);
         Assert.True((await _clips.GuardarFotoEnVivoAsync("t2-cam08", new MemoryStream([0xFF, 0xD8, 0xFF, 0xE0, 0, 0xFF, 0xD9]))).IsSuccess);
-        Assert.Equal(7, (await _clips.MirarEnVivoAsync(id)).Value!.Foto!.Length);
+        var conFoto = (await _clips.MirarEnVivoAsync(id)).Value!;
+        Assert.Equal(7, conFoto.Foto!.Length);
+        // El navegador ya la tiene: no se la manda de nuevo.
+        var repetida = (await _clips.MirarEnVivoAsync(id, conFoto.Version)).Value!;
+        Assert.Null(repetida.Foto);
+        Assert.Equal(conFoto.Version, repetida.Version);
+        Assert.True((await _clips.RegistrarErrorEnVivoAsync("T2-CAM08", "No llega imagen de la cámara.")).IsSuccess);
+        Assert.Equal("No llega imagen de la cámara.", (await _clips.MirarEnVivoAsync(id)).Value!.Error);
 
         // Nadie la mira más: se descarta y el servicio deja de recibirla en la lista.
         _ahora = _ahora.AddSeconds(16);

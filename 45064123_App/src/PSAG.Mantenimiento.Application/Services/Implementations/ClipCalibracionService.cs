@@ -134,15 +134,9 @@ public class ClipCalibracionService : IClipCalibracionService
             return Result.Failure("VALIDATION", error!);
 
         // Se lee con tope: más de 25 MB no es un clip de calibración.
-        using var memoria = new MemoryStream();
-        var buffer = new byte[81920];
-        int leidos;
-        while ((leidos = await contenido.ReadAsync(buffer, cancellationToken)) > 0)
-        {
-            if (memoria.Length + leidos > ClipCalibracionReglas.BytesMaximo)
-                return Result.Failure("VALIDATION", $"El clip supera {ClipCalibracionReglas.BytesMaximo / 1024 / 1024} MB.");
-            memoria.Write(buffer, 0, leidos);
-        }
+        using var memoria = await LeerConTopeAsync(contenido, ClipCalibracionReglas.BytesMaximo, cancellationToken);
+        if (memoria == null)
+            return Result.Failure("VALIDATION", $"El clip supera {ClipCalibracionReglas.BytesMaximo / 1024 / 1024} MB.");
         if (!ClipCalibracionReglas.EsMp4(memoria.GetBuffer().AsSpan(0, (int)Math.Min(memoria.Length, 16))))
             return Result.Failure("VALIDATION", "El archivo no es un MP4.");
 
@@ -199,19 +193,31 @@ public class ClipCalibracionService : IClipCalibracionService
 
     // ===================== Vista casi en vivo =====================
 
-    public async Task<Result<VistaEnVivoDto>> MirarEnVivoAsync(int camaraId, CancellationToken cancellationToken = default)
+    public async Task<Result<VistaEnVivoDto>> MirarEnVivoAsync(int camaraId, long? versionQueYaTiene = null, CancellationToken cancellationToken = default)
     {
-        var camara = await _unitOfWork.Camaras.GetByIdAsync(camaraId, cancellationToken);
-        if (camara == null)
-            return Result<VistaEnVivoDto>.Failure("NOT_FOUND", "Cámara no encontrada.");
-        if (!camara.Activo || RutaEnVivo(camara) == null)
-            return Result<VistaEnVivoDto>.Failure("VALIDATION", "La cámara está desactivada o no tiene canal ni ruta guardados.");
-        if (_vistas.Mirar(camaraId) is not { } estado)
+        // La cámara se valida contra la base al empezar a mirarla, no en cada consulta de cada segundo.
+        var codigo = string.Empty;
+        if (!_vistas.SeMira(camaraId))
+        {
+            var camara = await _unitOfWork.Camaras.GetByIdAsync(camaraId, cancellationToken);
+            if (camara == null)
+                return Result<VistaEnVivoDto>.Failure("NOT_FOUND", "Cámara no encontrada.");
+            if (!camara.Activo || RutaEnVivo(camara) == null)
+                return Result<VistaEnVivoDto>.Failure("VALIDATION", "La cámara está desactivada o no tiene canal ni ruta guardados.");
+            codigo = camara.Codigo;
+        }
+        if (_vistas.Mirar(camaraId, codigo) is not { } estado)
             return Result<VistaEnVivoDto>.Failure("VALIDATION",
                 $"Ya se están mirando {VistasEnVivo.CamarasALaVez} cámaras en vivo (para no cargar al grabador). Probá en un rato.");
+        var version = estado.FechaFoto?.UtcTicks;
         return Result<VistaEnVivoDto>.Success(new VistaEnVivoDto
         {
-            Foto = estado.Foto, FechaFoto = HoraPlanta.En(estado.FechaFoto, _zonaPlanta), Error = estado.Error, Vieja = estado.Vieja
+            // Si el navegador ya tiene esta foto no se la vuelve a mandar.
+            Foto = version != null && version == versionQueYaTiene ? null : estado.Foto,
+            Version = version,
+            FechaFoto = HoraPlanta.En(estado.FechaFoto, _zonaPlanta),
+            Error = estado.Error,
+            Vieja = estado.Vieja
         });
     }
 
@@ -242,32 +248,22 @@ public class ClipCalibracionService : IClipCalibracionService
 
     public async Task<Result> GuardarFotoEnVivoAsync(string codigoCamara, Stream contenido, CancellationToken cancellationToken = default)
     {
-        var camara = await _unitOfWork.Camaras.GetByCodigoAsync(CalidadReglas.NormalizarCodigo(codigoCamara), cancellationToken);
-        if (camara == null)
-            return Result.Failure("VALIDATION", "La cámara no existe.");
-        using var memoria = new MemoryStream();
-        var buffer = new byte[65536];
-        int leidos;
-        while ((leidos = await contenido.ReadAsync(buffer, cancellationToken)) > 0)
-        {
-            if (memoria.Length + leidos > VistasEnVivo.BytesMaximo)
-                return Result.Failure("VALIDATION", "La foto supera 2 MB.");
-            memoria.Write(buffer, 0, leidos);
-        }
+        // Sin ir a la base: sólo se aceptan fotos de una cámara que alguien está mirando (como mucho 2, en memoria).
+        if (_vistas.IdDe(codigoCamara) is not { } camaraId)
+            return Result.Failure("NADIE_MIRA", "Nadie está mirando esa cámara.");
+        using var memoria = await LeerConTopeAsync(contenido, VistasEnVivo.BytesMaximo, cancellationToken);
+        if (memoria == null)
+            return Result.Failure("VALIDATION", "La foto supera 2 MB.");
         var foto = memoria.ToArray();
         if (!VistasEnVivo.EsJpeg(foto))
             return Result.Failure("VALIDATION", "No es un JPEG.");
-        return _vistas.Guardar(camara.CamaraId, foto) ? Result.Success() : Result.Failure("NADIE_MIRA", "Nadie está mirando esa cámara.");
+        return _vistas.Guardar(camaraId, foto) ? Result.Success() : Result.Failure("NADIE_MIRA", "Nadie está mirando esa cámara.");
     }
 
-    public async Task<Result> RegistrarErrorEnVivoAsync(string codigoCamara, string mensaje, CancellationToken cancellationToken = default)
-    {
-        var camara = await _unitOfWork.Camaras.GetByCodigoAsync(CalidadReglas.NormalizarCodigo(codigoCamara), cancellationToken);
-        if (camara == null)
-            return Result.Failure("VALIDATION", "La cámara no existe.");
-        return _vistas.RegistrarError(camara.CamaraId, ClipCalibracionReglas.LimpiarError(mensaje))
-            ? Result.Success() : Result.Failure("NADIE_MIRA", "Nadie está mirando esa cámara.");
-    }
+    public Task<Result> RegistrarErrorEnVivoAsync(string codigoCamara, string mensaje, CancellationToken cancellationToken = default) =>
+        Task.FromResult(_vistas.IdDe(codigoCamara) is { } camaraId && _vistas.RegistrarError(camaraId, ClipCalibracionReglas.LimpiarError(mensaje))
+            ? Result.Success()
+            : Result.Failure("NADIE_MIRA", "Nadie está mirando esa cámara."));
 
     /// <summary>
     /// En vivo se lee el stream SECUNDARIO (más liviano) si la cámara va por canal; si tiene ruta propia, ésa. La foto
@@ -277,6 +273,24 @@ public class ClipCalibracionService : IClipCalibracionService
         c.RutaRtsp ?? (c.NumeroCanalGrabador is { } canal ? StreamGrabador.Ruta(canal, StreamGrabador.Secundario) : null);
 
     // ===================== Ayudas =====================
+
+    /// <summary>Lee todo el contenido en memoria; null si pasa de <paramref name="tope"/> bytes.</summary>
+    private static async Task<MemoryStream?> LeerConTopeAsync(Stream contenido, int tope, CancellationToken ct)
+    {
+        var memoria = new MemoryStream();
+        var buffer = new byte[81920];
+        int leidos;
+        while ((leidos = await contenido.ReadAsync(buffer, ct)) > 0)
+        {
+            if (memoria.Length + leidos > tope)
+            {
+                memoria.Dispose();
+                return null;
+            }
+            memoria.Write(buffer, 0, leidos);
+        }
+        return memoria;
+    }
 
     private async Task<(ClipCalibracion? Clip, string? Error)> PedidoEnCursoAsync(string codigoCamara, Guid pedidoId, CancellationToken ct)
     {

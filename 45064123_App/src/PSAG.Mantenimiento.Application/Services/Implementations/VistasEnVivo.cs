@@ -22,6 +22,7 @@ public sealed class VistasEnVivo
     private sealed class Vista
     {
         public DateTimeOffset UltimoInteres;
+        public string Codigo = string.Empty;
         public byte[]? Foto;
         public DateTimeOffset? FechaFoto;
         public string? Error;
@@ -43,18 +44,19 @@ public sealed class VistasEnVivo
     /// Alguien está mirando la cámara: renueva el interés y devuelve la última foto. Null si ya hay
     /// <see cref="CamarasALaVez"/> cámaras mirándose (y ésta no es una de ellas).
     /// </summary>
-    public Estado? Mirar(int camaraId)
+    public Estado? Mirar(int camaraId, string codigo = "")
     {
         var ahora = _ahora();
-        Limpiar(ahora);
         Vista vista;
         lock (_alta)
         {
+            // Bajo el mismo lock: si no, otro hilo podría descartar la vista justo después de renovarle el interés.
+            Limpiar(ahora);
             if (!_vistas.TryGetValue(camaraId, out vista!))
             {
                 if (_vistas.Count >= CamarasALaVez)
                     return null;
-                vista = new Vista();
+                vista = new Vista { Codigo = codigo };
                 _vistas[camaraId] = vista;
             }
             vista.UltimoInteres = ahora;
@@ -66,8 +68,23 @@ public sealed class VistasEnVivo
     /// <summary>Cámaras que alguien está mirando (para el servicio).</summary>
     public IReadOnlyList<int> Miradas()
     {
-        Limpiar(_ahora());
-        return _vistas.Keys.ToList();
+        lock (_alta)
+        {
+            Limpiar(_ahora());
+            return _vistas.Keys.ToList();
+        }
+    }
+
+    /// <summary>Ya se está mirando (no hace falta volver a validar la cámara contra la base).</summary>
+    public bool SeMira(int camaraId) => _vistas.ContainsKey(camaraId);
+
+    /// <summary>La cámara de ese código que se está mirando, o null. Sin ir a la base: son como mucho 2.</summary>
+    public int? IdDe(string codigo)
+    {
+        foreach (var (id, vista) in _vistas)
+            if (string.Equals(vista.Codigo, codigo.Trim(), StringComparison.OrdinalIgnoreCase))
+                return id;
+        return null;
     }
 
     /// <summary>El servicio subió una foto. False si nadie la está mirando (se descarta).</summary>

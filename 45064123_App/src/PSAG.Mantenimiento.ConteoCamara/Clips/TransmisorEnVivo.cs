@@ -109,6 +109,9 @@ public sealed class TransmisorEnVivo
             var url = credenciales.UrlRtsp(fuente.PuertoRtsp, vista.RutaRtsp);
             await LeerFotosAsync(FuenteFfmpeg.ResolverFfmpeg(fuente.RutaFfmpeg), url, credenciales.Ocultar,
                 foto => SubirAsync(vista.Codigo, foto, ct), ct);
+            // El grabador cerró la conexión sin error: un respiro antes de reconectar (no abrir una conexión cada 2 s).
+            if (!ct.IsCancellationRequested)
+                try { await Task.Delay(TimeSpan.FromSeconds(5), ct); } catch (OperationCanceledException) { }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception ex)
@@ -145,6 +148,12 @@ public sealed class TransmisorEnVivo
         try { proceso.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { /* sin permiso: sigue normal */ }
         var errores = proceso.StandardError.ReadToEndAsync(CancellationToken.None);
         using var limite = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        // La lectura de la salida de un proceso no siempre respeta la cancelación (en Windows el pipe es sincrónico):
+        // al cancelar o al vencer el límite se mata ffmpeg, así la lectura termina sí o sí.
+        using var matar = limite.Token.Register(() =>
+        {
+            try { proceso.Kill(entireProcessTree: true); } catch { /* ya terminó */ }
+        });
         try
         {
             var salida = proceso.StandardOutput.BaseStream;
@@ -163,7 +172,7 @@ public sealed class TransmisorEnVivo
                 }
             }
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        catch (OperationCanceledException) when (limite.IsCancellationRequested && !ct.IsCancellationRequested)
         {
             throw new TimeoutException("No llega imagen de la cámara.");
         }
@@ -172,6 +181,8 @@ public sealed class TransmisorEnVivo
             if (!proceso.HasExited)
                 try { proceso.Kill(entireProcessTree: true); } catch { /* ya terminó */ }
         }
+        if (limite.IsCancellationRequested && !ct.IsCancellationRequested)
+            throw new TimeoutException("No llega imagen de la cámara.");
         await proceso.WaitForExitAsync(CancellationToken.None);
         if (!ct.IsCancellationRequested && proceso.ExitCode != 0)
             throw new InvalidOperationException("ffmpeg no pudo leer la cámara: " + CapturadorClips.UltimoError(ocultar(await errores)));

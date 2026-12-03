@@ -177,6 +177,7 @@ public class ClipCalibracionDto
 public class VistaEnVivoDto
 {
     public byte[]? Foto { get; set; }
+    public long? Version { get; set; }
     public DateTimeOffset? FechaFoto { get; set; }
     public string? Error { get; set; }
     public bool Vieja { get; set; }

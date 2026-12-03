@@ -22,6 +22,17 @@ public class VistasEnVivoTests
     }
 
     [Fact]
+    public void IdDe_PorCodigo_SoloSiSeMira()
+    {
+        var v = new VistasEnVivo(() => _ahora);
+        Assert.Null(v.IdDe("T2-CAM08"));
+        v.Mirar(8, "T2-CAM08");
+        Assert.Equal(8, v.IdDe("t2-cam08 "));
+        Assert.True(v.SeMira(8));
+        Assert.Null(v.IdDe("T2-CAM10"));
+    }
+
+    [Fact]
     public void ComoMuchoDosCamarasALaVez()
     {
         var v = new VistasEnVivo(() => _ahora);

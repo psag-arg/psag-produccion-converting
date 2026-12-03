@@ -988,26 +988,33 @@
         sondeoVivo?.Cancel();
         sondeoVivo = new CancellationTokenSource();
         var ct = sondeoVivo.Token;
-        DateTimeOffset? ultima = null;
+        long? ultima = null;   // versión de la foto que ya se muestra
         _ = Task.Run(async () =>
         {
             while (!ct.IsCancellationRequested)
             {
                 try
                 {
-                    var (estado, error) = await CamarasService.GetEnVivoAsync(camaraId);
+                    var (estado, error) = await CamarasService.GetEnVivoAsync(camaraId, ultima);
                     if (ct.IsCancellationRequested) return;
                     await InvokeAsync(async () =>
                     {
                         if (ct.IsCancellationRequested || actual?.CamaraId != camaraId) return;
                         errorVivo = error;
                         vivo = estado;
-                        if (estado?.Foto is { } foto && estado.FechaFoto != ultima)
+                        if (estado?.Foto is { } foto && estado.Version != ultima)
                         {
-                            ultima = estado.FechaFoto;
+                            ultima = estado.Version;
                             moduloZonas ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/zonasCamara.js");
+                            var nueva = await moduloZonas.InvokeAsync<string>("crearUrlImagen", foto);
+                            // Mientras se creaba la URL se pudo cerrar la vista o cambiar de cámara: no dejarla colgada.
+                            if (ct.IsCancellationRequested || actual?.CamaraId != camaraId)
+                            {
+                                await moduloZonas.InvokeVoidAsync("liberarUrl", nueva);
+                                return;
+                            }
                             var anterior = vivoUrl;
-                            vivoUrl = await moduloZonas.InvokeAsync<string>("crearUrlImagen", foto);
+                            vivoUrl = nueva;
                             if (anterior != null) await moduloZonas.InvokeVoidAsync("liberarUrl", anterior);
                         }
                         StateHasChanged();

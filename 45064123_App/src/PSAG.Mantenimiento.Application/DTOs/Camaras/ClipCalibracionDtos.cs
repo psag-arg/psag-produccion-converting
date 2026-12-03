@@ -57,7 +57,12 @@ public class ClipPendienteDto
 /// <summary>Vista casi en vivo: la última foto (o por qué no hay).</summary>
 public class VistaEnVivoDto
 {
+    /// <summary>La foto, o null si no hay todavía o si el navegador ya tiene esta misma versión.</summary>
     public byte[]? Foto { get; set; }
+
+    /// <summary>Identifica la última foto: el navegador la devuelve para no recibirla de nuevo.</summary>
+    public long? Version { get; set; }
+
     public DateTimeOffset? FechaFoto { get; set; }
     public string? Error { get; set; }
 
