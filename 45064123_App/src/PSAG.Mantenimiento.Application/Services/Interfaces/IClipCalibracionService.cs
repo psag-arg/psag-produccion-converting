@@ -28,4 +28,18 @@ public interface IClipCalibracionService
 
     /// <summary>El servicio no lo pudo bajar.</summary>
     Task<Result> RegistrarErrorAsync(string codigoCamara, ErrorClipRequest request, CancellationToken cancellationToken = default);
+
+    // ===================== Vista casi en vivo (efímera, en memoria) =====================
+
+    /// <summary>Alguien mira la cámara: renueva el pedido y devuelve la última foto (si hay).</summary>
+    Task<Result<VistaEnVivoDto>> MirarEnVivoAsync(int camaraId, CancellationToken cancellationToken = default);
+
+    /// <summary>Cámaras que se están mirando, con la conexión (stream secundario si tiene canal), para el servicio.</summary>
+    Task<IReadOnlyList<ClipPendienteDto>> ObtenerVistasEnVivoAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>El servicio sube una foto (JPEG, hasta 2 MB).</summary>
+    Task<Result> GuardarFotoEnVivoAsync(string codigoCamara, Stream contenido, CancellationToken cancellationToken = default);
+
+    /// <summary>El servicio no pudo leer la cámara en vivo.</summary>
+    Task<Result> RegistrarErrorEnVivoAsync(string codigoCamara, string mensaje, CancellationToken cancellationToken = default);
 }

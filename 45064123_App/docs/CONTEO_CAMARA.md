@@ -594,3 +594,19 @@ Detalles:
   otro. Entre pedidos de la misma cámara hay que esperar 20 s.
 - ffmpeg del servicio: tiene que tener `libx264` (el *essentials* de gyan.dev lo trae; `Empaquetar-ConteoCamara.ps1` lo
   verifica).
+### 12.8 Ver la cámara casi en vivo
+
+En el mismo panel, el botón **En vivo** muestra una foto por segundo de la cámara con las zonas encima (también se
+pueden arrastrar). Sirve para ver si la máquina anda, si se movió la cámara o si la zona cae donde pasan las cosas.
+
+- **Efímero**: la última foto de cada cámara vive en memoria de la API (`VistasEnVivo`, singleton). No va a la base ni a
+  disco. Si nadie la consulta en 15 s se descarta; si se reinicia la API, se pierde y la siguiente llega en un segundo.
+- La Web consulta `GET api/camaras/{id}/vivo` cada segundo (con sesión, ver Maestros → Cámaras); esa consulta es la que
+  le dice a la API que alguien está mirando. Como mucho **2 cámaras a la vez** (para no cargar al grabador).
+- El servicio de conteo pregunta cada 2 s `GET api/camaras/configuracion/vivo` (clave de ingesta) qué cámaras se miran;
+  para cada una mantiene un ffmpeg leyendo el **stream secundario** (`/Streaming/Channels/{canal}02`, liviano) a 1 foto
+  por segundo (JPEG, 960 px como mucho, prioridad baja) y la sube a `POST .../vivo/{codigo}`. Cuando nadie mira, corta
+  ffmpeg. Si no llega imagen en 20 s, avisa el motivo (sin rutas ni claves) y reintenta a los 10 s.
+- La foto del stream secundario tiene otra resolución pero el mismo encuadre: se estira al tamaño de la imagen original
+  y las zonas se ven en su lugar. Para ajustar fino, el clip (stream principal).
+- Usa la misma conexión que el conteo (RTSP, puerto 554), así que no depende de permisos de fotos por HTTP del grabador.

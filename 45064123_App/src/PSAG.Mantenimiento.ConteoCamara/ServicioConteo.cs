@@ -113,6 +113,10 @@ public sealed class ServicioConteo : BackgroundService
         var clips = _base == null
             ? Task.CompletedTask
             : Task.Run(() => new Clips.CapturadorClips(_camaras, _base, _api, _httpFactory.CreateClient("api"), _logger).CorrerAsync(ctsClips.Token), CancellationToken.None);
+        // Y la vista casi en vivo (una foto por segundo sólo mientras alguien mira).
+        var enVivo = _base == null
+            ? Task.CompletedTask
+            : Task.Run(() => new Clips.TransmisorEnVivo(_camaras, _base, _api, _httpFactory.CreateClient("api"), _logger).CorrerAsync(ctsClips.Token), CancellationToken.None);
         try
         {
             while (!stoppingToken.IsCancellationRequested)
@@ -183,6 +187,7 @@ public sealed class ServicioConteo : BackgroundService
         {
             ctsClips.Cancel();
             await EsperarAsync(clips);
+            await EsperarAsync(enVivo);
             foreach (var (cts, _, _) in corriendo.Values) cts.Cancel();
             foreach (var (cts, tarea, _) in corriendo.Values)
             {

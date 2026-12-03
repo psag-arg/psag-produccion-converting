@@ -108,6 +108,42 @@ public sealed class CapturadorClipsTests : IDisposable
         Assert.Contains("ffmpeg no pudo bajar el video", ex.Message);
     }
 
+    [Fact]
+    public void SeparadorJpeg_PartidoEnPedazosYConBasuraAntes()
+    {
+        byte[] a = [0xFF, 0xD8, 0xFF, 0xE0, 1, 0xFF, 0x00, 2, 0xFF, 0xD9];
+        byte[] b = [0xFF, 0xD8, 0xFF, 0xDB, 3, 4, 0xFF, 0xD9];
+        var flujo = new byte[] { 9, 9, 0xFF }.Concat(a).Concat(b).ToArray();
+        var s = new SeparadorJpeg();
+        var fotos = new List<byte[]>();
+        foreach (var pedazo in flujo.Chunk(3))
+            fotos.AddRange(s.Agregar(pedazo));
+        Assert.Equal(2, fotos.Count);
+        Assert.Equal(a, fotos[0]);
+        Assert.Equal(b, fotos[1]);
+    }
+
+    /// <summary>ffmpeg real a una foto por segundo desde un video (a velocidad real, como una cámara): llegan JPEG.</summary>
+    [Fact]
+    public async Task EnVivo_ConFfmpegReal_LleganFotosJpeg()
+    {
+        var ffmpeg = BuscarFfmpeg();
+        if (ffmpeg == null)
+            return;
+        Directory.CreateDirectory(_carpeta);
+        var entrada = Path.Combine(_carpeta, "camara.mp4");
+        var generar = Process.Start(new ProcessStartInfo(ffmpeg, ["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=704x576:rate=25",
+            "-t", "4", "-c:v", "libx264", "-preset", "ultrafast", entrada]) { RedirectStandardError = true, UseShellExecute = false })!;
+        await generar.WaitForExitAsync();
+
+        var fotos = new List<byte[]>();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await TransmisorEnVivo.LeerFotosAsync(ffmpeg, entrada, s => s, foto => { fotos.Add(foto); return Task.CompletedTask; }, cts.Token);
+
+        Assert.InRange(fotos.Count, 3, 6);   // ~1 por segundo durante 4 s
+        Assert.All(fotos, f => Assert.True(f[0] == 0xFF && f[1] == 0xD8 && f[^2] == 0xFF && f[^1] == 0xD9));
+    }
+
     private static string? BuscarFfmpeg()
     {
         if (Environment.GetEnvironmentVariable("PSAG_FFMPEG") is { Length: > 0 } env && File.Exists(env))

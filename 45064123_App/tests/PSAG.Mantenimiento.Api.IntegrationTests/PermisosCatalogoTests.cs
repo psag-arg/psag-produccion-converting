@@ -46,7 +46,8 @@ public class PermisosCatalogoTests
         {
             "AuthController.Login", "AuthController.RefreshToken", "AuthController.SeedPasswords",
             "CalidadIngestaController.Ingestar", "CamarasConfiguracionController.ClipsPendientes", "CamarasConfiguracionController.ErrorClip",
-            "CamarasConfiguracionController.Get", "CamarasConfiguracionController.SubirClip", "ConteoCamaraIngestaController.Ingestar"
+            "CamarasConfiguracionController.ErrorEnVivo", "CamarasConfiguracionController.FotoEnVivo", "CamarasConfiguracionController.Get",
+            "CamarasConfiguracionController.SubirClip", "CamarasConfiguracionController.VistasEnVivo", "ConteoCamaraIngestaController.Ingestar"
         }, anonimas);
 
         // Las anónimas que no son de login piden la clave de ingesta del servicio (script 47: también los clips).

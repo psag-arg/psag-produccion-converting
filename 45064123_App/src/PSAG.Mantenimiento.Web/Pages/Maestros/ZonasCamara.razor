@@ -6,7 +6,12 @@
    Se arrastran para moverlas y se estiran desde la esquina (tirador). Las coordenadas son las de la imagen original
    (viewBox = ancho x alto), las mismas que usa el servicio de conteo. *@
 <div class="position-relative border rounded overflow-hidden bg-body-tertiary" style="aspect-ratio: @Ancho / @Alto;" data-testid="editor-zonas">
-    @if (!string.IsNullOrEmpty(VideoUrl))
+    @if (!string.IsNullOrEmpty(ImagenUrl))
+    {
+        @* En vivo: foto del stream secundario (otra resolución, mismo encuadre): se estira al tamaño de la imagen original. *@
+        <img src="@ImagenUrl" alt="Cámara en vivo" class="position-absolute top-0 start-0 w-100 h-100" style="object-fit: fill;" data-testid="foto-en-vivo" />
+    }
+    else if (!string.IsNullOrEmpty(VideoUrl))
     {
         <video src="@VideoUrl" class="position-absolute top-0 start-0 w-100 h-100" style="object-fit: fill;"
                autoplay muted loop playsinline controls="@MostrarControles" data-testid="video-calibracion"></video>
@@ -49,7 +54,7 @@
     <div class="form-text m-0">
         Arrastrá cada caja para moverla; estirala desde la esquina. Imagen original de @Ancho x @Alto px.
     </div>
-    @if (!string.IsNullOrEmpty(VideoUrl))
+    @if (!string.IsNullOrEmpty(VideoUrl) && string.IsNullOrEmpty(ImagenUrl))
     {
         <div class="form-check form-switch m-0">
             <input type="checkbox" class="form-check-input" id="zonasControles" @bind="MostrarControles" />
@@ -71,6 +76,9 @@
 
     /// <summary>URL local (blob) del clip, o null: fondo gris.</summary>
     [Parameter] public string? VideoUrl { get; set; }
+
+    /// <summary>URL local (blob) de la última foto en vivo; si está, se muestra en lugar del video.</summary>
+    [Parameter] public string? ImagenUrl { get; set; }
 
     /// <summary>Se movió una zona: el formulario se actualiza.</summary>
     [Parameter] public EventCallback CambioZona { get; set; }

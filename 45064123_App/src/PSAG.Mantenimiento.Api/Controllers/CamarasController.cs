@@ -156,6 +156,22 @@ public class CamarasController : ApiControllerBase
         return File(contenido, "video/mp4", enableRangeProcessing: true);
     }
 
+    /// <summary>
+    /// Vista casi en vivo (una foto por segundo): mientras la Web lo consulta, el servicio de conteo manda fotos del stream
+    /// secundario. Efímero: la última foto vive en memoria de la API y se descarta a los 15 s sin consultas.
+    /// </summary>
+    [HttpGet("{id:int}/vivo")]
+    [ProducesResponseType(typeof(VistaEnVivoDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [Permiso(AccionPermiso.Ver, Opciones.MaestrosCamaras)]
+    public async Task<IActionResult> EnVivo(int id, [FromServices] IClipCalibracionService clips)
+    {
+        var resultado = await clips.MirarEnVivoAsync(id);
+        Response.Headers.CacheControl = "no-store";
+        return resultado.IsFailure ? Error(resultado) : Ok(resultado.Value);
+    }
+
     private IActionResult Error(Result resultado) =>
         ProblemaDe(resultado, "Error de validación", "Cámara no encontrada", "Sin permiso sobre las cámaras");
 
@@ -205,6 +221,34 @@ public class CamarasConfiguracionController : ApiControllerBase
     {
         var resultado = await clips.RecibirAsync(codigo, pedido, ancho, alto, Request.Body);
         return resultado.IsFailure ? ProblemaDe(resultado, "Clip rechazado") : NoContent();
+    }
+
+    /// <summary>Cámaras que alguien mira en vivo (el servicio pregunta cada 2 s), con la conexión.</summary>
+    [HttpGet("vivo")]
+    [ProducesResponseType(typeof(IEnumerable<ClipPendienteDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> VistasEnVivo([FromServices] IClipCalibracionService clips) =>
+        Ok(await clips.ObtenerVistasEnVivoAsync());
+
+    /// <summary>El servicio manda la última foto en vivo (cuerpo crudo image/jpeg, hasta 2 MB).</summary>
+    [HttpPost("vivo/{codigo}")]
+    [RequestSizeLimit(Application.Services.Implementations.VistasEnVivo.BytesMaximo + 1024)]
+    [Consumes("image/jpeg")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> FotoEnVivo(string codigo, [FromServices] IClipCalibracionService clips)
+    {
+        var resultado = await clips.GuardarFotoEnVivoAsync(codigo, Request.Body);
+        return resultado.IsFailure ? ProblemaDe(resultado, "Foto rechazada") : NoContent();
+    }
+
+    /// <summary>El servicio no pudo leer la cámara en vivo (el motivo, sin credenciales ni rutas).</summary>
+    [HttpPost("vivo/{codigo}/error")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> ErrorEnVivo(string codigo, [FromBody] ErrorClipRequest request, [FromServices] IClipCalibracionService clips)
+    {
+        var resultado = await clips.RegistrarErrorEnVivoAsync(codigo, request.Mensaje);
+        return resultado.IsFailure ? ProblemaDe(resultado, "Error rechazado") : NoContent();
     }
 
     /// <summary>El servicio no pudo bajar el clip (el motivo, sin credenciales ni rutas).</summary>

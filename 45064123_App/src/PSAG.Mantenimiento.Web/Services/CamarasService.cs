@@ -18,6 +18,9 @@ public interface ICamarasService
     Task<(ClipCalibracionDto? Clip, string? Error)> PedirClipAsync(int camaraId, DateTimeOffset? desde, int segundos);
     Task<ClipCalibracionDto?> GetClipEstadoAsync(int camaraId);
     Task<byte[]?> GetClipAsync(int camaraId);
+
+    // Vista casi en vivo: la última foto (y avisa que alguien mira)
+    Task<(VistaEnVivoDto? Vista, string? Error)> GetEnVivoAsync(int camaraId);
 }
 
 public class CamarasService : ICamarasService
@@ -97,6 +100,9 @@ public class CamarasService : ICamarasService
         await ApiErrores.AsegurarExitoAsync(response);
         return await response.Content.ReadAsByteArrayAsync();
     }
+
+    public async Task<(VistaEnVivoDto? Vista, string? Error)> GetEnVivoAsync(int camaraId) =>
+        await LeerAsync<VistaEnVivoDto>(await _httpClient.GetAsync($"{Base}/{camaraId}/vivo"), "No se pudo ver la cámara en vivo");
 
     private static async Task<(T? Valor, string? Error)> LeerAsync<T>(HttpResponseMessage response, string mensajeGenerico)
     {

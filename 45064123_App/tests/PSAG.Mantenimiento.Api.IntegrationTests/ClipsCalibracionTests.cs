@@ -151,6 +151,31 @@ public class ClipsCalibracionTests : CalidadTestBase
     }
 
     [Fact]
+    public async Task EnVivo_StreamSecundario_FotoJpeg_YSoloMientrasSeMira()
+    {
+        var id = await CamaraConGrabadorAsync();
+        Assert.Empty(await _clips.ObtenerVistasEnVivoAsync());
+
+        var primera = await _clips.MirarEnVivoAsync(id);
+        Assert.True(primera.IsSuccess, primera.ErrorMessage);
+        Assert.Null(primera.Value!.Foto);
+
+        var vista = Assert.Single(await _clips.ObtenerVistasEnVivoAsync());
+        Assert.Equal("/Streaming/Channels/802", vista.RutaRtsp);   // el stream liviano
+        Assert.Equal("nvr", vista.Grabador!.Credencial);
+
+        Assert.Contains("JPEG", (await _clips.GuardarFotoEnVivoAsync("T2-CAM08", new MemoryStream("<html>"u8.ToArray()))).ErrorMessage);
+        Assert.True((await _clips.GuardarFotoEnVivoAsync("t2-cam08", new MemoryStream([0xFF, 0xD8, 0xFF, 0xE0, 0, 0xFF, 0xD9]))).IsSuccess);
+        Assert.Equal(7, (await _clips.MirarEnVivoAsync(id)).Value!.Foto!.Length);
+
+        // Nadie la mira más: se descarta y el servicio deja de recibirla en la lista.
+        _ahora = _ahora.AddSeconds(16);
+        Assert.Empty(await _clips.ObtenerVistasEnVivoAsync());
+        Assert.True((await _clips.GuardarFotoEnVivoAsync("T2-CAM08", new MemoryStream([0xFF, 0xD8, 0xFF, 0xD9]))).IsFailure);
+        Assert.Equal("NOT_FOUND", (await _clips.MirarEnVivoAsync(99999)).ErrorCode);
+    }
+
+    [Fact]
     public async Task SinPermiso_NoPide_YSeguidoTampoco()
     {
         var id = await CamaraConGrabadorAsync();

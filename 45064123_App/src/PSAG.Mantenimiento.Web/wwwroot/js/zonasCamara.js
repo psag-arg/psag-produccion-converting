@@ -101,6 +101,11 @@ export function crearUrlVideo(bytes) {
     return URL.createObjectURL(new Blob([bytes], { type: 'video/mp4' }));
 }
 
+// Foto en vivo (JPEG) de la API, igual que el video.
+export function crearUrlImagen(bytes) {
+    return URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
+}
+
 export function liberarUrl(url) {
     if (url) URL.revokeObjectURL(url);
 }

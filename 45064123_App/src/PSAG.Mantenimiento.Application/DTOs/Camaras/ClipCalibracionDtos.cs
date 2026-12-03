@@ -54,6 +54,17 @@ public class ClipPendienteDto
     public bool EnVivo { get; set; }
 }
 
+/// <summary>Vista casi en vivo: la última foto (o por qué no hay).</summary>
+public class VistaEnVivoDto
+{
+    public byte[]? Foto { get; set; }
+    public DateTimeOffset? FechaFoto { get; set; }
+    public string? Error { get; set; }
+
+    /// <summary>Hace más de 10 s que no llega foto (el servicio dejó de mandar).</summary>
+    public bool Vieja { get; set; }
+}
+
 /// <summary>El servicio no pudo bajar el clip.</summary>
 public class ErrorClipRequest
 {

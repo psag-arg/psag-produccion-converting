@@ -22,23 +22,25 @@ public class ClipCalibracionService : IClipCalibracionService
     private readonly ILogger<ClipCalibracionService> _logger;
     private readonly Func<DateTimeOffset> _ahora;
     private readonly IPermisosUsuarioActual? _permisos;
+    private readonly VistasEnVivo _vistas;
 
     public ClipCalibracionService(IUnitOfWork unitOfWork, IAlmacenClipsCamara almacen, TimeZoneInfo zonaPlanta,
-        ILogger<ClipCalibracionService> logger, IPermisosUsuarioActual? permisos = null)
-        : this(unitOfWork, almacen, zonaPlanta, logger, () => DateTimeOffset.UtcNow)
+        ILogger<ClipCalibracionService> logger, VistasEnVivo vistas, IPermisosUsuarioActual? permisos = null)
+        : this(unitOfWork, almacen, zonaPlanta, logger, () => DateTimeOffset.UtcNow, vistas)
     {
         _permisos = permisos;
     }
 
     /// <summary>Con reloj inyectable, para los tests.</summary>
     public ClipCalibracionService(IUnitOfWork unitOfWork, IAlmacenClipsCamara almacen, TimeZoneInfo zonaPlanta,
-        ILogger<ClipCalibracionService> logger, Func<DateTimeOffset> ahora)
+        ILogger<ClipCalibracionService> logger, Func<DateTimeOffset> ahora, VistasEnVivo? vistas = null)
     {
         _unitOfWork = unitOfWork;
         _almacen = almacen;
         _zonaPlanta = zonaPlanta;
         _logger = logger;
         _ahora = ahora;
+        _vistas = vistas ?? new VistasEnVivo(ahora);
     }
 
     public async Task<Result<ClipCalibracionDto>> PedirAsync(int camaraId, PedirClipRequest request, string usuarioId,
@@ -194,6 +196,85 @@ public class ClipCalibracionService : IClipCalibracionService
         _logger.LogWarning("Clip de calibración de la cámara {Codigo}: el servicio no lo pudo bajar ({Error})", codigoCamara, clip.Error);
         return Result.Success();
     }
+
+    // ===================== Vista casi en vivo =====================
+
+    public async Task<Result<VistaEnVivoDto>> MirarEnVivoAsync(int camaraId, CancellationToken cancellationToken = default)
+    {
+        var camara = await _unitOfWork.Camaras.GetByIdAsync(camaraId, cancellationToken);
+        if (camara == null)
+            return Result<VistaEnVivoDto>.Failure("NOT_FOUND", "Cámara no encontrada.");
+        if (!camara.Activo || RutaEnVivo(camara) == null)
+            return Result<VistaEnVivoDto>.Failure("VALIDATION", "La cámara está desactivada o no tiene canal ni ruta guardados.");
+        if (_vistas.Mirar(camaraId) is not { } estado)
+            return Result<VistaEnVivoDto>.Failure("VALIDATION",
+                $"Ya se están mirando {VistasEnVivo.CamarasALaVez} cámaras en vivo (para no cargar al grabador). Probá en un rato.");
+        return Result<VistaEnVivoDto>.Success(new VistaEnVivoDto
+        {
+            Foto = estado.Foto, FechaFoto = HoraPlanta.En(estado.FechaFoto, _zonaPlanta), Error = estado.Error, Vieja = estado.Vieja
+        });
+    }
+
+    public async Task<IReadOnlyList<ClipPendienteDto>> ObtenerVistasEnVivoAsync(CancellationToken cancellationToken = default)
+    {
+        var miradas = _vistas.Miradas();
+        if (miradas.Count == 0)
+            return [];   // lo normal: el servicio pregunta cada 2 s y casi nunca hay nadie mirando
+        var lista = new List<ClipPendienteDto>();
+        foreach (var camara in (await _unitOfWork.Camaras.GetListadoAsync(null, incluirInactivas: false, cancellationToken))
+                     .Where(c => miradas.Contains(c.CamaraId)))
+        {
+            if (RutaEnVivo(camara) is not { } ruta)
+                continue;
+            lista.Add(new ClipPendienteDto
+            {
+                Codigo = camara.Codigo,
+                RutaRtsp = ruta,
+                Canal = camara.NumeroCanalGrabador,
+                EnVivo = true,
+                Grabador = camara.Grabador is { } g
+                    ? new GrabadorConexionDto { Codigo = g.Codigo, Host = g.Host, PuertoRtsp = g.PuertoRtsp, Credencial = g.Credencial }
+                    : null
+            });
+        }
+        return lista;
+    }
+
+    public async Task<Result> GuardarFotoEnVivoAsync(string codigoCamara, Stream contenido, CancellationToken cancellationToken = default)
+    {
+        var camara = await _unitOfWork.Camaras.GetByCodigoAsync(CalidadReglas.NormalizarCodigo(codigoCamara), cancellationToken);
+        if (camara == null)
+            return Result.Failure("VALIDATION", "La cámara no existe.");
+        using var memoria = new MemoryStream();
+        var buffer = new byte[65536];
+        int leidos;
+        while ((leidos = await contenido.ReadAsync(buffer, cancellationToken)) > 0)
+        {
+            if (memoria.Length + leidos > VistasEnVivo.BytesMaximo)
+                return Result.Failure("VALIDATION", "La foto supera 2 MB.");
+            memoria.Write(buffer, 0, leidos);
+        }
+        var foto = memoria.ToArray();
+        if (!VistasEnVivo.EsJpeg(foto))
+            return Result.Failure("VALIDATION", "No es un JPEG.");
+        return _vistas.Guardar(camara.CamaraId, foto) ? Result.Success() : Result.Failure("NADIE_MIRA", "Nadie está mirando esa cámara.");
+    }
+
+    public async Task<Result> RegistrarErrorEnVivoAsync(string codigoCamara, string mensaje, CancellationToken cancellationToken = default)
+    {
+        var camara = await _unitOfWork.Camaras.GetByCodigoAsync(CalidadReglas.NormalizarCodigo(codigoCamara), cancellationToken);
+        if (camara == null)
+            return Result.Failure("VALIDATION", "La cámara no existe.");
+        return _vistas.RegistrarError(camara.CamaraId, ClipCalibracionReglas.LimpiarError(mensaje))
+            ? Result.Success() : Result.Failure("NADIE_MIRA", "Nadie está mirando esa cámara.");
+    }
+
+    /// <summary>
+    /// En vivo se lee el stream SECUNDARIO (más liviano) si la cámara va por canal; si tiene ruta propia, ésa. La foto
+    /// sale con otra resolución pero el mismo encuadre: las zonas se dibujan en proporción.
+    /// </summary>
+    public static string? RutaEnVivo(Camara c) =>
+        c.RutaRtsp ?? (c.NumeroCanalGrabador is { } canal ? StreamGrabador.Ruta(canal, StreamGrabador.Secundario) : null);
 
     // ===================== Ayudas =====================
 

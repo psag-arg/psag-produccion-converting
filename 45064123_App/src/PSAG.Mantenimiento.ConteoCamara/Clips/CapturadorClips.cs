@@ -133,12 +133,21 @@ public sealed partial class CapturadorClips
     /// </summary>
     public OpcionesFuente Fuente(ClipPendiente clip)
     {
-        if (!PlanCamaras.RutaValida(clip.RutaRtsp))
-            throw new InvalidOperationException("La ruta del clip no es válida.");
         if (clip.Segundos is < 5 or > 60)
             throw new InvalidOperationException("La duración del clip va de 5 a 60 s.");
-        var local = _locales.FirstOrDefault(l => string.Equals(l.Camara, clip.Codigo, StringComparison.OrdinalIgnoreCase));
-        var fuente = (local ?? _base).Fuente.Copiar();
+        return Conexion(_locales, _base, clip);
+    }
+
+    /// <summary>
+    /// Conexión de una cámara pedida desde Maestros (clip o vista en vivo): la base (calibración local o sección común),
+    /// el grabador de Maestros si lo tiene y siempre la ruta que armó la API, validada.
+    /// </summary>
+    public static OpcionesFuente Conexion(IReadOnlyList<OpcionesConteo> locales, OpcionesConteo baseComun, ClipPendiente clip)
+    {
+        if (!PlanCamaras.RutaValida(clip.RutaRtsp))
+            throw new InvalidOperationException("La ruta de la cámara no es válida.");
+        var local = locales.FirstOrDefault(l => string.Equals(l.Camara, clip.Codigo, StringComparison.OrdinalIgnoreCase));
+        var fuente = (local ?? baseComun).Fuente.Copiar();
         if (clip.Grabador is { } g)
             PlanCamaras.AplicarGrabador(fuente, g);
         fuente.Canal = null;

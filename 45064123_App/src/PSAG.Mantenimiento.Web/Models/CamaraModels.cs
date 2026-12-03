@@ -173,3 +173,11 @@ public class ClipCalibracionDto
     public int? AltoOriginal { get; set; }
     public string? Error { get; set; }
 }
+/// <summary>Vista casi en vivo: la última foto (JPEG) o por qué no hay. Espejo del DTO de la API.</summary>
+public class VistaEnVivoDto
+{
+    public byte[]? Foto { get; set; }
+    public DateTimeOffset? FechaFoto { get; set; }
+    public string? Error { get; set; }
+    public bool Vieja { get; set; }
+}

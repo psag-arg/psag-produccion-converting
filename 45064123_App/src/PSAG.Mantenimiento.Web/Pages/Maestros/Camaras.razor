@@ -393,11 +393,42 @@
                         @if (cal != null && !string.IsNullOrEmpty(actual.MetodoDeteccion))
                         {
                             <div class="border rounded p-2 mt-2 bg-body-tertiary" data-testid="panel-video">
+                                <div class="btn-group btn-group-sm mb-2" role="group" aria-label="Qué mostrar">
+                                    <button type="button" class="btn @(modoVivo ? "btn-outline-secondary" : "btn-secondary")" data-testid="modo-clip"
+                                            @onclick="@(async () => await CambiarModo(false))"><i class="bi bi-film me-1"></i>Clip</button>
+                                    <button type="button" class="btn @(modoVivo ? "btn-danger" : "btn-outline-danger")" data-testid="modo-vivo"
+                                            disabled="@(actual.CamaraId == 0)" @onclick="@(async () => await CambiarModo(true))"><i class="bi bi-broadcast me-1"></i>En vivo</button>
+                                </div>
+                                @if (modoVivo)
+                                {
+                                    <div class="small" data-testid="estado-vivo">
+                                        @if (!string.IsNullOrEmpty(errorVivo))
+                                        {
+                                            <span class="text-danger">@errorVivo</span>
+                                        }
+                                        else if (vivo?.Error is { } e)
+                                        {
+                                            <span class="text-danger">No se puede ver en vivo: @e</span>
+                                        }
+                                        else if (vivo?.FechaFoto is { } f && !vivo.Vieja)
+                                        {
+                                            <span class="text-danger fw-semibold">● En vivo</span>
+                                            <span class="text-muted"> · una foto por segundo · @f.ToString("HH:mm:ss") · sale del stream liviano de la cámara</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+                                            <span>Conectando con la cámara (unos segundos)…</span>
+                                        }
+                                    </div>
+                                }
+                                else
+                                {
                                 <div class="d-flex flex-wrap align-items-end gap-2">
                                     <div>
-                                        <label class="form-label small mb-0" for="clipOrigen">Video de la cámara</label>
+                                        <label class="form-label small mb-0" for="clipOrigen">Clip</label>
                                         <select id="clipOrigen" class="form-select form-select-sm" @bind="clipOrigen">
-                                            <option value="VIVO">En vivo (ahora)</option>
+                                            <option value="VIVO">De ahora</option>
                                             <option value="GRABADO">De la grabación</option>
                                         </select>
                                     </div>
@@ -440,7 +471,8 @@
                                         }
                                     </div>
                                 </div>
-                                @if (!string.IsNullOrEmpty(errorClip))
+                                }
+                                @if (!modoVivo && !string.IsNullOrEmpty(errorClip))
                                 {
                                     <div class="text-danger small mt-1">@errorClip</div>
                                 }
@@ -451,7 +483,7 @@
                             </div>
                             <div class="mt-2" style="max-width: 960px;">
                                 <ZonasCamara Calibracion="cal" Metodo="@actual.MetodoDeteccion" Ancho="@AnchoImagen" Alto="@AltoImagen"
-                                             VideoUrl="@videoUrl" CambioZona="@(() => StateHasChanged())" />
+                                             VideoUrl="@videoUrl" ImagenUrl="@(modoVivo ? vivoUrl : null)" CambioZona="@(() => StateHasChanged())" />
                             </div>
                         }
 
@@ -932,8 +964,83 @@
         }
     }
 
+    // ===================== Vista casi en vivo (una foto por segundo, nada se guarda) =====================
+
+    private bool modoVivo;
+    private VistaEnVivoDto? vivo;
+    private string? vivoUrl;
+    private string? errorVivo;
+    private CancellationTokenSource? sondeoVivo;
+
+    private async Task CambiarModo(bool enVivo)
+    {
+        if (actual == null || enVivo == modoVivo) return;
+        modoVivo = enVivo;
+        if (enVivo)
+            MirarEnVivo(actual.CamaraId);
+        else
+            await PararVivoAsync();
+    }
+
+    /// <summary>Pide la foto cada segundo mientras está abierta la vista (eso mismo le dice a la API que alguien mira).</summary>
+    private void MirarEnVivo(int camaraId)
+    {
+        sondeoVivo?.Cancel();
+        sondeoVivo = new CancellationTokenSource();
+        var ct = sondeoVivo.Token;
+        DateTimeOffset? ultima = null;
+        _ = Task.Run(async () =>
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                try
+                {
+                    var (estado, error) = await CamarasService.GetEnVivoAsync(camaraId);
+                    if (ct.IsCancellationRequested) return;
+                    await InvokeAsync(async () =>
+                    {
+                        if (ct.IsCancellationRequested || actual?.CamaraId != camaraId) return;
+                        errorVivo = error;
+                        vivo = estado;
+                        if (estado?.Foto is { } foto && estado.FechaFoto != ultima)
+                        {
+                            ultima = estado.FechaFoto;
+                            moduloZonas ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/zonasCamara.js");
+                            var anterior = vivoUrl;
+                            vivoUrl = await moduloZonas.InvokeAsync<string>("crearUrlImagen", foto);
+                            if (anterior != null) await moduloZonas.InvokeVoidAsync("liberarUrl", anterior);
+                        }
+                        StateHasChanged();
+                    });
+                    await Task.Delay(1000, ct);
+                }
+                catch (OperationCanceledException) { return; }
+                catch (Exception ex)
+                {
+                    await InvokeAsync(() => { errorVivo = $"No se pudo consultar la cámara: {ex.Message}"; StateHasChanged(); });
+                    try { await Task.Delay(3000, ct); } catch (OperationCanceledException) { return; }
+                }
+            }
+        }, CancellationToken.None);
+    }
+
+    private async Task PararVivoAsync()
+    {
+        sondeoVivo?.Cancel();
+        sondeoVivo = null;
+        vivo = null;
+        errorVivo = null;
+        if (vivoUrl != null && moduloZonas != null)
+        {
+            try { await moduloZonas.InvokeVoidAsync("liberarUrl", vivoUrl); } catch (JSDisconnectedException) { }
+        }
+        vivoUrl = null;
+    }
+
     private async Task LimpiarClipAsync()
     {
+        modoVivo = false;
+        await PararVivoAsync();
         sondeo?.Cancel();
         sondeo = null;
         clip = null;
