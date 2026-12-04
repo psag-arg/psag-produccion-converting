@@ -67,6 +67,7 @@ public class CatalogosController : ApiControllerBase
         var items = lineas.Select(l => new LineaDto
         {
             LineaId = l.LineaId,
+            Codigo = l.Codigo,
             Nombre = l.Nombre,
             Descripcion = l.Descripcion,
             Orden = l.Orden,
@@ -89,6 +90,7 @@ public class CatalogosController : ApiControllerBase
         return Ok(new LineaDto
         {
             LineaId = linea.LineaId,
+            Codigo = linea.Codigo,
             Nombre = linea.Nombre,
             Descripcion = linea.Descripcion,
             Orden = linea.Orden,
@@ -104,9 +106,19 @@ public class CatalogosController : ApiControllerBase
         if (string.IsNullOrEmpty(CurrentUserId))
             return Unauthorized();
 
+        if (string.IsNullOrWhiteSpace(request.Nombre))
+            return BadRequest(new ProblemDetails
+            {
+                Title = "Línea inválida",
+                Detail = "El nombre es obligatorio.",
+                Status = StatusCodes.Status400BadRequest
+            });
+
+        // T-1118: sin código, lo genera el guardado desde el nombre (ver CodigosCatalogoAlGuardar).
         var linea = new Domain.Entities.Linea
         {
-            Nombre = request.Nombre,
+            Codigo = request.Codigo?.Trim() ?? string.Empty,
+            Nombre = request.Nombre.Trim(),
             Descripcion = request.Descripcion,
             Orden = request.Orden,
             Activo = true,
@@ -122,6 +134,7 @@ public class CatalogosController : ApiControllerBase
         return CreatedAtAction(nameof(GetLinea), new { id = linea.LineaId }, new LineaDto
         {
             LineaId = linea.LineaId,
+            Codigo = linea.Codigo,
             Nombre = linea.Nombre,
             Descripcion = linea.Descripcion,
             Orden = linea.Orden,
@@ -158,6 +171,7 @@ public class CatalogosController : ApiControllerBase
             }
         }
 
+        linea.Codigo = request.Codigo?.Trim() ?? string.Empty;   // vacío: se conserva el que tiene (T-1118)
         linea.Nombre = request.Nombre;
         linea.Descripcion = request.Descripcion;
         linea.Orden = request.Orden;
@@ -173,6 +187,7 @@ public class CatalogosController : ApiControllerBase
         return Ok(new LineaDto
         {
             LineaId = linea.LineaId,
+            Codigo = linea.Codigo,
             Nombre = linea.Nombre,
             Descripcion = linea.Descripcion,
             Orden = linea.Orden,
@@ -252,7 +267,7 @@ public class CatalogosController : ApiControllerBase
         var equipo = new Domain.Entities.Equipo
         {
             LineaId = request.LineaId,
-            Codigo = request.Codigo,
+            Codigo = request.Codigo?.Trim() ?? string.Empty,
             Nombre = request.Nombre,
             Descripcion = request.Descripcion,
             Orden = request.Orden,
@@ -310,7 +325,7 @@ public class CatalogosController : ApiControllerBase
         }
 
         equipo.LineaId = request.LineaId;
-        equipo.Codigo = request.Codigo;
+        equipo.Codigo = request.Codigo?.Trim() ?? string.Empty;
         equipo.Nombre = request.Nombre;
         equipo.Descripcion = request.Descripcion;
         equipo.Orden = request.Orden;
@@ -406,7 +421,7 @@ public class CatalogosController : ApiControllerBase
 
         var tipo = new Domain.Entities.TipoFalla
         {
-            Codigo = request.Codigo,
+            Codigo = request.Codigo?.Trim() ?? string.Empty,
             Nombre = request.Nombre,
             Descripcion = request.Descripcion,
             Orden = request.Orden,
@@ -472,7 +487,7 @@ public class CatalogosController : ApiControllerBase
             }
         }
 
-        tipo.Codigo = request.Codigo;
+        tipo.Codigo = request.Codigo?.Trim() ?? string.Empty;
         tipo.Nombre = request.Nombre;
         tipo.Descripcion = request.Descripcion;
         tipo.Orden = request.Orden;
@@ -580,7 +595,7 @@ public class CatalogosController : ApiControllerBase
         {
             TipoFallaId = request.TipoFallaId,
             EquipoId = request.EquipoId,
-            Codigo = request.Codigo,
+            Codigo = request.Codigo?.Trim() ?? string.Empty,
             Nombre = request.Nombre,
             Descripcion = request.Descripcion,
             Orden = request.Orden,
@@ -624,7 +639,7 @@ public class CatalogosController : ApiControllerBase
 
         detalle.TipoFallaId = request.TipoFallaId;
         detalle.EquipoId = request.EquipoId;
-        detalle.Codigo = request.Codigo;
+        detalle.Codigo = request.Codigo?.Trim() ?? string.Empty;
         detalle.Nombre = request.Nombre;
         detalle.Descripcion = request.Descripcion;
         detalle.Orden = request.Orden;
@@ -841,14 +856,13 @@ public class CatalogosController : ApiControllerBase
     }
 
     /// <summary>
-    /// Código y nombre obligatorios; un turno activo no se superpone con otro ni hace pasar el día de 24 h.
+    /// Nombre obligatorio (el código, si falta, se genera); un turno activo no se superpone con otro ni hace pasar el día de 24 h.
     /// </summary>
     private async Task<ProblemDetails?> ValidarTurnoAsync(Domain.Entities.Turno turno)
     {
         string? motivo = null;
-        if (string.IsNullOrWhiteSpace(turno.Codigo))
-            motivo = "Completá el código del turno.";
-        else if (string.IsNullOrWhiteSpace(turno.Nombre))
+        // T-1118: sin código, se genera desde el nombre (o se conserva el que tenía, en la edición).
+        if (string.IsNullOrWhiteSpace(turno.Nombre))
             motivo = "Completá el nombre del turno.";
         else if (turno.ToleranciaCierreOperadorMinutos is < 0 or > Domain.Entities.Turno.ToleranciaOperadorMaxima)
             motivo = $"La tolerancia del operario tiene que estar entre 0 y {Domain.Entities.Turno.ToleranciaOperadorMaxima} minutos.";

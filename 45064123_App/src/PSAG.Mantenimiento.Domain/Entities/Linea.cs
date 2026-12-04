@@ -6,7 +6,8 @@ namespace PSAG.Mantenimiento.Domain.Entities;
 /// Representa una línea de producción en el área de Converting.
 /// En planta la llaman "la máquina" (ej: "la Futura 2", "la Tango 1").
 /// </summary>
-public class Linea : CatalogoBase
+[CodigoCatalogo("una línea")]
+public class Linea : CatalogoBase, ICatalogoConCodigo
 {
     public int LineaId { get; set; }
     public string Codigo { get; set; } = string.Empty;

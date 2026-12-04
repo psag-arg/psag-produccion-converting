@@ -7,7 +7,8 @@ namespace PSAG.Mantenimiento.Domain.Entities;
 /// DEC-027: Asignado a un puesto operativo (no a un rol).
 /// R14: Operarios ven solo planes de su puesto y línea asignada.
 /// </summary>
-public class PlanInspeccion
+[PSAG.Mantenimiento.Domain.Common.CodigoCatalogo("un plan de inspección")]
+public class PlanInspeccion : PSAG.Mantenimiento.Domain.Common.ICatalogoConCodigo
 {
     public int PlanInspeccionId { get; set; }
 

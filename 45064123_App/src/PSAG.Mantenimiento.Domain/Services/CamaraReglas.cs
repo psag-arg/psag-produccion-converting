@@ -35,8 +35,7 @@ public static partial class CamaraReglas
     {
         var faltan = new List<string>();
         if (c.LineaId <= 0) faltan.Add("línea");
-        if (string.IsNullOrWhiteSpace(c.Codigo)) faltan.Add("código");
-        if (string.IsNullOrWhiteSpace(c.Nombre)) faltan.Add("nombre");
+        if (string.IsNullOrWhiteSpace(c.Nombre)) faltan.Add("nombre");   // sin código: se genera desde el nombre (T-1118)
         if (faltan.Count > 0)
             return "Falta completar: " + string.Join(", ", faltan) + ".";
 
@@ -112,8 +111,7 @@ public static partial class CamaraReglas
     public static string? MotivoGrabadorInvalido(Grabador g)
     {
         var faltan = new List<string>();
-        if (string.IsNullOrWhiteSpace(g.Codigo)) faltan.Add("código");
-        if (string.IsNullOrWhiteSpace(g.Nombre)) faltan.Add("nombre");
+        if (string.IsNullOrWhiteSpace(g.Nombre)) faltan.Add("nombre");   // sin código: se genera desde el nombre (T-1118)
         if (string.IsNullOrWhiteSpace(g.Host)) faltan.Add("IP o nombre");
         if (string.IsNullOrWhiteSpace(g.Credencial)) faltan.Add("credencial");
         if (faltan.Count > 0)

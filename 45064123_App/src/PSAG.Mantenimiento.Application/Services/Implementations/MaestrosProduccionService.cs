@@ -15,6 +15,8 @@ namespace PSAG.Mantenimiento.Application.Services.Implementations;
 /// </summary>
 public class MaestrosProduccionService : IMaestrosProduccionService
 {
+    private const string DuplicadoProducto = "Ya existe un producto con el código";
+
     public const string MensajeSinPermiso = "Los productos y la parametrización línea + producto los administra el administrador.";
 
     private readonly IUnitOfWork _unitOfWork;
@@ -59,7 +61,7 @@ public class MaestrosProduccionService : IMaestrosProduccionService
             return Result<ProductoMaestroDto>.Failure("FORBIDDEN", MensajeSinPermiso);
         var motivo = await MotivoProductoInvalidoAsync(request, null, cancellationToken);
         if (motivo != null)
-            return Result<ProductoMaestroDto>.Failure("VALIDATION", motivo);
+            return Result<ProductoMaestroDto>.Failure(motivo.StartsWith(DuplicadoProducto) ? "CONFLICT" : "VALIDATION", motivo);
 
         var producto = new ProductoMaestro { CreadoPorUsuarioId = usuarioId, FechaHoraCreacion = DateTimeOffset.UtcNow };
         Aplicar(producto, request, usuarioId);
@@ -79,7 +81,7 @@ public class MaestrosProduccionService : IMaestrosProduccionService
             return Result<ProductoMaestroDto>.Failure("NOT_FOUND", "Producto no encontrado.");
         var motivo = await MotivoProductoInvalidoAsync(request, productoMaestroId, cancellationToken);
         if (motivo != null)
-            return Result<ProductoMaestroDto>.Failure("VALIDATION", motivo);
+            return Result<ProductoMaestroDto>.Failure(motivo.StartsWith(DuplicadoProducto) ? "CONFLICT" : "VALIDATION", motivo);
 
         Aplicar(producto, request, usuarioId);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
@@ -90,8 +92,7 @@ public class MaestrosProduccionService : IMaestrosProduccionService
     private async Task<string?> MotivoProductoInvalidoAsync(GuardarProductoMaestroRequest r, int? id, CancellationToken ct)
     {
         var excluir = id ?? 0;   // fuera de la expresión: EF no traduce (int? ?? 0) en la comparación
-        var codigo = r.Codigo?.Trim() ?? string.Empty;
-        if (codigo.Length == 0) return "Completá el código.";
+        var codigo = r.Codigo?.Trim() ?? string.Empty;   // vacío: se genera desde el nombre al guardar (T-1118)
         if (codigo.Length > 50) return "El código admite hasta 50 caracteres.";
         if (string.IsNullOrWhiteSpace(r.Nombre)) return "Completá el nombre.";
         if (r.Nombre.Trim().Length > 100) return "El nombre admite hasta 100 caracteres.";
@@ -100,14 +101,14 @@ public class MaestrosProduccionService : IMaestrosProduccionService
         if (r.MetrosPorManga is <= 0) return "Los metros por manga tienen que ser mayores que 0 (o vacío si no se sabe).";
         if (r.RollosPorManga is <= 0) return "Los rollos por manga tienen que ser mayores que 0 (o vacío si no se sabe).";
         if (r.RollosPorPaquete is <= 0) return "Los rollos por paquete tienen que ser mayores que 0 (o vacío si no se sabe).";
-        if (await _unitOfWork.ProductosMaestro.ExistsAsync(p => p.Codigo == codigo && p.ProductoMaestroId != excluir, ct))
-            return $"Ya existe un producto con el código {codigo}.";
+        if (codigo.Length > 0 && await _unitOfWork.ProductosMaestro.ExistsAsync(p => p.Codigo == codigo && p.ProductoMaestroId != excluir, ct))
+            return $"{DuplicadoProducto} {codigo}.";
         return null;
     }
 
     private static void Aplicar(ProductoMaestro p, GuardarProductoMaestroRequest r, string usuarioId)
     {
-        p.Codigo = r.Codigo.Trim();
+        p.Codigo = r.Codigo?.Trim() ?? string.Empty;
         p.Nombre = r.Nombre.Trim();
         p.Descripcion = string.IsNullOrWhiteSpace(r.Descripcion) ? null : r.Descripcion.Trim();
         p.Orden = r.Orden;

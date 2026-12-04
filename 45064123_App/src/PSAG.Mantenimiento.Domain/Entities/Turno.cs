@@ -6,7 +6,8 @@ namespace PSAG.Mantenimiento.Domain.Entities;
 /// Turno de trabajo. Los horarios se expresan como TimeOnly.
 /// Turno nocturno: HoraFin < HoraInicio (cruza medianoche).
 /// </summary>
-public class Turno : CatalogoBase
+[CodigoCatalogo("un turno")]
+public class Turno : CatalogoBase, ICatalogoConCodigo
 {
     public int TurnoId { get; set; }
     public string Codigo { get; set; } = string.Empty;

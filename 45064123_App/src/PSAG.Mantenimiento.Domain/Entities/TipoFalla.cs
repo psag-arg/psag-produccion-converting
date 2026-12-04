@@ -6,7 +6,8 @@ namespace PSAG.Mantenimiento.Domain.Entities;
 /// Tipo de falla (primer nivel del árbol de clasificación).
 /// Ejemplo: Mecánica, Eléctrica, Operativa, Calidad.
 /// </summary>
-public class TipoFalla : CatalogoBase
+[CodigoCatalogo("un tipo de falla")]
+public class TipoFalla : CatalogoBase, ICatalogoConCodigo
 {
     public int TipoFallaId { get; set; }
     public string Codigo { get; set; } = string.Empty;

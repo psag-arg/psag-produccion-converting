@@ -6,7 +6,8 @@ namespace PSAG.Mantenimiento.Domain.Entities;
 /// Detalle de falla (tercer nivel del árbol de clasificación).
 /// Se filtra por Equipo y/o TipoFalla. Si ambos son null, es genérico.
 /// </summary>
-public class DetalleFalla : CatalogoBase
+[CodigoCatalogo("un detalle de falla")]
+public class DetalleFalla : CatalogoBase, ICatalogoConCodigo
 {
     public int DetalleFallaId { get; set; }
 
