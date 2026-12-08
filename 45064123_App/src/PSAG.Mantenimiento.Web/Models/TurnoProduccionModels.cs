@@ -136,6 +136,9 @@ public class PropuestaTurnoProduccionDto
 
     /// <summary>Turno automático: turno ya terminado en el que sigue en su tolerancia (declarar lo suyo y terminarlo).</summary>
     public SesionToleranciaDto? MiSesionEnTolerancia { get; set; }
+
+    /// <summary>T-1114: hora de planta del servidor al armar la propuesta (el "ahora" de la pregunta del producto).</summary>
+    public DateTimeOffset? Ahora { get; set; }
 }
 
 /// <summary>Turno automático: la sesión del operario en un turno de máquina que ya cerró (GET api/turnos-produccion/mio/tolerancia).</summary>
@@ -187,6 +190,26 @@ public class OpcionTurnoProduccionDto
     public bool SinObjetivos { get; set; }
 
     public List<ProductoHabilitadoDto> Productos { get; set; } = [];
+
+    // T-1114 · "¿Desde qué hora corre este producto?" (hora de planta).
+    /// <summary>Inicio y fin del turno (programados).</summary>
+    public DateTimeOffset? InicioTurno { get; set; }
+    public DateTimeOffset? FinTurno { get; set; }
+
+    /// <summary>Desde cuándo corre el producto vigente (null = el turno no tiene producto).</summary>
+    public DateTimeOffset? ProductoActualDesde { get; set; }
+
+    /// <summary>El producto vigente lo declaró o confirmó otra persona: no se reemplaza desde el login.</summary>
+    public bool ProductoActualDeOtro { get; set; }
+
+    /// <summary>Desde de la opción "desde el inicio" (inicio del turno o del tramo vigente); null = no se ofrece.</summary>
+    public DateTimeOffset? DesdeReemplazo { get; set; }
+
+    /// <summary>Primera hora aceptada para el producto nuevo.</summary>
+    public DateTimeOffset? DesdeMinimo { get; set; }
+
+    /// <summary>Opción sugerida si elige otro producto: INICIO o AHORA.</summary>
+    public string? DesdeSugerido { get; set; }
 }
 
 // ===================== Requests y respuestas =====================
@@ -198,6 +221,16 @@ public class AbrirTurnoProduccionRequest
 
     /// <summary>El usuario confirmó que releva al operador que está (si hay otro).</summary>
     public bool Relevar { get; set; }
+
+    /// <summary>
+    /// T-1114: si el producto es distinto del vigente, desde cuándo corre: INICIO (inicio del turno / del tramo vigente:
+    /// lo reemplaza), AHORA (cambio real) u HORA (con <see cref="DesdeHora"/>). Null = la sugerida (INICIO si el vigente
+    /// es un heredado sin confirmar; si no, AHORA).
+    /// </summary>
+    public string? DesdeProducto { get; set; }
+
+    /// <summary>T-1114: hora hh:mm (de planta) para DesdeProducto = HORA.</summary>
+    public string? DesdeHora { get; set; }
 }
 
 public class AperturaTurnoProduccionDto
@@ -219,6 +252,11 @@ public class AperturaTurnoProduccionDto
 
     /// <summary>Turno automático: aviso para el operario (línea sin objetivos).</summary>
     public string? Alerta { get; set; }
+    /// <summary>T-1114: qué se registró al declarar un producto distinto del vigente (el motivo automático del tramo).</summary>
+    public string? ProductoDeclarado { get; set; }
+
+    /// <summary>T-1114: el producto anterior quedó anulado (corría desde el inicio: no hubo cambio).</summary>
+    public bool ProductoReemplazado { get; set; }
 }
 
 public class CambiarProductoTurnoRequest

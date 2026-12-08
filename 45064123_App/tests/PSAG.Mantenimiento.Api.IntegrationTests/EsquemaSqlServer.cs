@@ -33,7 +33,7 @@ public sealed class EsquemaSqlServer
         "37_t798_indicadores.sql", "38_t798_conversion_turnos.sql",
         "39_t802_roles_permisos.sql", "40_t802_obligado_turno.sql", "41_t770_tablero_operador.sql", "42_t770_tablero_gerencial.sql",
         "43_t803_menu_dashboards.sql", "44_turno_automatico.sql",
-        "45_horas_programadas_maestros.sql"
+        "45_horas_programadas_maestros.sql", "46_camaras_configurables.sql", "47_clips_calibracion.sql"
     ];
 
     private static readonly Lazy<bool> Armado = new(Armar, LazyThreadSafetyMode.ExecutionAndPublication);
