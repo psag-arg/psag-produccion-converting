@@ -246,6 +246,54 @@ public class TableroIndicadoresTests : IDisposable
         Assert.False(v.FaltaMetraje);
         Assert.Equal([30m, 50m], v.Tramos.Select(x => x.MetrosPorManga!.Value));
         Assert.Equal(t.Indicadores.VelocidadMetrosMinuto, v.Promedio);
+
+        // T-1115: rangos de 3 min de corrida; la parada y el cambio de producto cortan; el hueco sin datos no es segmento.
+        Assert.Equal((H(13), 60, false), (v.Rangos[0].Desde, v.Rangos.TakeWhile(r => !r.Parada).Sum(r => r.Minutos), v.Rangos[0].Parada));
+        var parada = Assert.Single(v.Rangos, r => r.Parada);
+        Assert.Equal((H(14), 10, 0m), (parada.Desde, parada.Minutos, parada.MetrosPorMinuto));
+        Assert.Contains(v.Rangos, r => r.Desde == H(16) && !r.Parada);                   // el cambio de producto empieza un rango
+        Assert.DoesNotContain(v.Rangos, r => r.Desde < H(16, 35) && r.Desde.AddMinutes(r.Minutos) > H(16, 30));
+        Assert.All(v.Rangos.Where(r => !r.Parada), r => Assert.InRange(r.Minutos, 3, 5));
+        Assert.Equal(650m, v.Rangos[^1].MetrosPorMinuto);
+    }
+
+    [Fact]
+    public async Task Velocidad_RangosDe3MinDeCorrida_MinutosParciales_YLaMediaEsLaMismaEnTodosLados()
+    {
+        // 13:00-13:09 corre 22 y 23 alternados (SH 30); 13:10 corre 20 s (7 mangas) y para; 13:11-13:14 parada;
+        // 13:15 arranca a los 30 s (11 mangas); 13:16-13:20 corre 22.
+        for (var i = 0; i < 10; i++)
+            Minutos(H(13, i), 1, i % 2 == 0 ? 22 : 23);
+        Minutos(H(13, 10), 1, 7, 20);
+        Minutos(H(13, 11), 4, 0, 0);
+        Minutos(H(13, 15), 1, 11, 30);
+        Minutos(H(13, 16), 5, 22);
+        _reloj = H(13);
+        var abierto = await _turnos.AbrirAsync(_tango2.LineaId, Oper1, OrigenAperturaTurno.LOGIN, _sh30.ProductoMaestroId, true, RolOperario, [_tango2.LineaId]);
+        Assert.True(abierto.IsSuccess, abierto.ErrorMessage);
+        _context.ChangeTracker.Clear();
+        _reloj = H(13, 21);
+
+        var t = await TableroAsync(abierto.Value!.Turno!.TurnoProduccionId);
+        var v = t.Velocidad;
+
+        // Corrida 1: 11 min (10 completos + 20 s) → 3 + 3 + 5; parada 4 min; corrida 2: 6 min (30 s + 5) → 3 + 3
+        Assert.Equal(["13:00 3 R", "13:03 3 R", "13:06 5 R", "13:11 4 P", "13:15 3 R", "13:18 3 R"],
+            v.Rangos.Select(r => $"{r.Desde:HH:mm} {r.Minutos} {(r.Parada ? "P" : "R")}"));
+        Assert.Equal(670m, v.Rangos[0].MetrosPorMinuto);                 // (22 + 23 + 22) × 30 ÷ 3
+        Assert.Equal(4.33m, v.Rangos[2].MinutosCorrida);                 // 4 min + 20 s
+        Assert.Equal(Math.Round(97m * 30m / (4m + 20m / 60m), 1, MidpointRounding.AwayFromZero), v.Rangos[2].MetrosPorMinuto);
+        Assert.Equal(2.5m, v.Rangos[3 + 1].MinutosCorrida);              // 30 s + 2 min
+        Assert.Equal(660m, v.Rangos[^1].MetrosPorMinuto);
+        Assert.Equal(660m, v.Actual);                                    // "Ahora" = el último rango
+        // Serie minuto a minuto en escalones: los 3 minutos del primer rango valen lo mismo (no 660/690/660)
+        Assert.Equal([670m, 670m, 670m], v.MetrosPorMinuto.Take(3));
+        // Media = Σ mangas de corrida × 30 ÷ minutos de corrida (15 min + 20 s + 30 s), la misma en indicadores y en el tablero
+        var mangas = 5 * 22 + 5 * 23 + 7 + 11 + 5 * 22;
+        Assert.Equal(Math.Round(mangas * 30m / (15m + 50m / 60m), 1, MidpointRounding.AwayFromZero), v.Promedio);   // 668,8
+        Assert.Equal(t.Indicadores.VelocidadMetrosMinuto, v.Promedio);
+        Assert.Equal(15.8m, t.Indicadores.Tramos[0].MinutosCorrida);
+        Assert.Equal(16, t.Indicadores.Tramos[0].MinutosMarcha);
     }
 
     [Fact]

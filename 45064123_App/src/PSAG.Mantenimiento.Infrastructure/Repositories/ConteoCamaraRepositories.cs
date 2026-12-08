@@ -103,9 +103,9 @@ public class ConteoCamaraMinutoRepository :RepositoryBase<ConteoCamaraMinuto>, I
             return [];
         var filas = await _dbSet.AsNoTracking()
             .Where(m => camaraIds.Contains(m.CamaraId) && m.Minuto >= desde && m.Minuto < hasta)
-            .Select(m => new { m.CamaraId, m.Minuto, m.Cantidad, m.SegundosMarcha })
+            .Select(m => new { m.CamaraId, m.Minuto, m.Cantidad, m.SegundosMarcha, m.SegundosSinSenal })
             .ToListAsync(cancellationToken);
-        return filas.Select(m => new MinutoConteo(m.CamaraId, m.Minuto, m.Cantidad, m.SegundosMarcha)).ToList();
+        return filas.Select(m => new MinutoConteo(m.CamaraId, m.Minuto, m.Cantidad, m.SegundosMarcha, m.SegundosSinSenal)).ToList();
     }
 
     public async Task<DateTimeOffset?> GetUltimoMinutoAsync(int camaraId, CancellationToken cancellationToken = default)

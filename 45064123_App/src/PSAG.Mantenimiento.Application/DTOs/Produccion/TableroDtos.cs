@@ -164,17 +164,26 @@ public class VelocidadTableroDto
     /// <summary>Minuto del primer valor de la serie (hora de planta).</summary>
     public DateTimeOffset Desde { get; set; }
 
-    /// <summary>m/min de cada minuto desde <see cref="Desde"/> (índice i = Desde + i min). Null = sin datos; 0 = parada.</summary>
+    /// <summary>
+    /// m/min de cada minuto desde <see cref="Desde"/> (índice i = Desde + i min). T-1115: cada minuto lleva la velocidad de
+    /// SU rango de 3 min de corrida (escalones), no la del minuto suelto. Null = sin datos; 0 = parada.
+    /// </summary>
     public List<decimal?> MetrosPorMinuto { get; set; } = [];
+
+    /// <summary>
+    /// T-1115 · Rangos de 3 min de corrida y paradas, en orden (lo que dibuja el gráfico: un punto por rango, las paradas en
+    /// 0). Entre dos segmentos que no se tocan hubo minutos sin datos (la línea se corta).
+    /// </summary>
+    public List<RangoVelocidadDto> Rangos { get; set; } = [];
 
     /// <summary>Eje X: el turno completo (inicio y fin programados, o reales si se pasaron).</summary>
     public DateTimeOffset EjeDesde { get; set; }
     public DateTimeOffset EjeHasta { get; set; }
 
-    /// <summary>Velocidad en marcha del turno (la de IndicadoresService: sólo los minutos en marcha).</summary>
+    /// <summary>Velocidad media del turno (la de IndicadoresService): Σ mangas de corrida × metros ÷ Σ minutos de corrida.</summary>
     public decimal? Promedio { get; set; }
 
-    /// <summary>Último minuto con dato.</summary>
+    /// <summary>"Ahora" (T-1115): la del último rango de corrida (el en curso) o 0 si lo último es una parada.</summary>
     public decimal? Actual { get; set; }
 
     /// <summary>Velocidad normal de referencia (670 m/min).</summary>
@@ -185,6 +194,27 @@ public class VelocidadTableroDto
 
     /// <summary>Tramos de producto (para marcar el cambio de producto en el gráfico).</summary>
     public List<TramoVelocidadDto> Tramos { get; set; } = [];
+}
+
+/// <summary>T-1115 · Un rango de corrida (3 a 5 min; menos si la corrida fue más corta) o una parada de la serie de velocidad.</summary>
+public class RangoVelocidadDto
+{
+    /// <summary>Primer minuto (hora de planta).</summary>
+    public DateTimeOffset Desde { get; set; }
+
+    /// <summary>Minutos de reloj que abarca.</summary>
+    public int Minutos { get; set; }
+
+    /// <summary>true: parada (minutos con datos y sin marcha), se dibuja en 0.</summary>
+    public bool Parada { get; set; }
+
+    /// <summary>m/min del rango: mangas × metros por manga ÷ minutos de corrida (0 en una parada).</summary>
+    public decimal MetrosPorMinuto { get; set; }
+
+    public decimal Mangas { get; set; }
+
+    /// <summary>Minutos de corrida (Σ segundos de marcha ÷ 60).</summary>
+    public decimal MinutosCorrida { get; set; }
 }
 
 public class TramoVelocidadDto
