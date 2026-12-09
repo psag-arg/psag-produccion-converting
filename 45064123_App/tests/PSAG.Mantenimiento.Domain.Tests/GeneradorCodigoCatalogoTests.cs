@@ -20,6 +20,21 @@ public class GeneradorCodigoCatalogoTests
         Assert.Equal("MANCHA-DE-TINTA", GeneradorCodigoCatalogo.Base("  Mancha  de tinta ", 50, sinEspacios: true));
 
     [Theory]
+    [InlineData("T2 / Salida", "T2-SALIDA")]
+    [InlineData("Cámara_10 (mesa)", "CAMARA-10-MESA")]
+    [InlineData("---", "")]
+    public void Base_SinEspacios_SoloLetrasYNumeros(string nombre, string esperado) =>
+        Assert.Equal(esperado, GeneradorCodigoCatalogo.Base(nombre, 30, sinEspacios: true));
+
+    [Fact]
+    public void Base_SinCaracteresInvisiblesNiEmojis()
+    {
+        Assert.Equal("TANGO 2", GeneradorCodigoCatalogo.Base("Tan​go 2", 50));
+        Assert.Equal("TANGO", GeneradorCodigoCatalogo.Base("Tango 😀", 50));
+        Assert.Equal(string.Empty, GeneradorCodigoCatalogo.Base("​", 50));
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]

@@ -25,9 +25,12 @@ public static class GeneradorCodigoCatalogo
         foreach (var c in nombre.Normalize(NormalizationForm.FormD))
         {
             var categoria = CharUnicodeInfo.GetUnicodeCategory(c);
-            if (categoria is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark)
-                continue;
-            if (char.IsWhiteSpace(c) || char.IsControl(c))
+            if (categoria is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark
+                or UnicodeCategory.Format or UnicodeCategory.Surrogate or UnicodeCategory.PrivateUse or UnicodeCategory.OtherNotAssigned)
+                continue;   // acentos, caracteres invisibles (espacio de ancho cero) y emojis: no van al código
+            // En los catálogos sin espacios el código viaja a otros sistemas (servicio de cámaras): sólo letras y números,
+            // lo demás ("T2 / Salida") pasa a ser un separador ("T2-SALIDA").
+            if (char.IsWhiteSpace(c) || char.IsControl(c) || (sinEspacios && !char.IsLetterOrDigit(c)))
             {
                 pendienteSeparador = sb.Length > 0;
                 continue;
@@ -74,6 +77,8 @@ public static class GeneradorCodigoCatalogo
     private static string Recortar(string texto, int largo)
     {
         var recortado = texto.Length > largo ? texto[..largo] : texto;
+        if (recortado.Length > 0 && char.IsHighSurrogate(recortado[^1]))
+            recortado = recortado[..^1];   // no dejar medio carácter
         return recortado.TrimEnd(' ', '-');
     }
 }

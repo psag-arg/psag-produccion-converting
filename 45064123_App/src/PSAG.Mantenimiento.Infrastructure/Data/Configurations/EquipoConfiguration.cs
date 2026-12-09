@@ -42,7 +42,8 @@ public class EquipoConfiguration : IEntityTypeConfiguration<Equipo>
 
         builder.HasIndex(x => x.LineaId);
         builder.HasIndex(x => x.Activo);
-        builder.HasIndex(x => x.Codigo).IsUnique();
+        // Como en producción (script 05, UQ_Equipos_Linea_Codigo): el código es único dentro de la línea, no global.
+        builder.HasIndex(x => new { x.LineaId, x.Codigo }).IsUnique().HasDatabaseName("UQ_Equipos_Linea_Codigo");
         builder.HasIndex(x => new { x.LineaId, x.Nombre }).IsUnique();
     }
 }

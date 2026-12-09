@@ -119,8 +119,8 @@
                 </div>
                 <div class="modal-body">
                     <div class="mb-3">
-                        <label class="form-label">Código *</label>
-                        <input type="text" class="form-control" @bind="turnoActual.Codigo" placeholder="Ej: T1, T2, T3" />
+                        <label class="form-label">Código</label>
+                        <input type="text" class="form-control" maxlength="20" @bind="turnoActual.Codigo" placeholder="Se genera si queda vacío (ej: T1)" />
                     </div>
                     <div class="mb-3">
                         <label class="form-label">Nombre *</label>
@@ -249,11 +249,6 @@
 
     private async Task GuardarTurno()
     {
-        if (string.IsNullOrWhiteSpace(turnoActual.Codigo))
-        {
-            errorMessage = "Completá el código.";
-            return;
-        }
         if (string.IsNullOrWhiteSpace(turnoActual.Nombre))
         {
             errorMessage = "Completá el nombre.";
