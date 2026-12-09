@@ -56,6 +56,15 @@ public class DesdeProductoWebTests
         propio.ProductoSinConfirmar = false;
         propio.ProductoActualDesde = propio.DesdeReemplazo = H(9, 15);
         Assert.Equal("Desde que empezó SH 30 (09:15)", DesdeProductoUi.Opciones(propio, H(10))[0].Texto);
+
+        // Sin producto vigente pero con un tramo ya cerrado a las 08:00: no es "desde que empezó".
+        var sinVigente = Heredado();
+        sinVigente.ProductoActualId = null;
+        sinVigente.ProductoActualNombre = null;
+        sinVigente.ProductoSinConfirmar = false;
+        sinVigente.ProductoActualDesde = null;
+        sinVigente.DesdeReemplazo = sinVigente.DesdeMinimo = H(8);
+        Assert.Equal("Desde que terminó el producto anterior (08:00)", DesdeProductoUi.Opciones(sinVigente, H(10))[0].Texto);
     }
 
     [Theory]

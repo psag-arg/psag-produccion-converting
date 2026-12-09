@@ -193,6 +193,7 @@
     protected override async Task OnInitializedAsync()
     {
         propuesta = await TurnosProduccionService.GetPropuestaAsync();
+        cargadoUtc = DateTimeOffset.UtcNow;
         if (propuesta is not { Preguntar: true })
         {
             // El obligado a turno sin turno no sigue de largo (si la API falló, el layout lo vuelve a traer acá).
@@ -217,7 +218,8 @@
     // T-1114: "¿desde qué hora corre?" por línea (sólo si el producto elegido es distinto del vigente).
     private readonly Dictionary<int, string> desdeOpcion = [];
     private readonly Dictionary<int, string?> desdeHora = [];
-    private readonly DateTimeOffset cargadoUtc = DateTimeOffset.UtcNow;
+    // Cuándo llegó la propuesta actual: se renueva cada vez que se recarga (si no, "Ahora" queda adelantado).
+    private DateTimeOffset cargadoUtc = DateTimeOffset.UtcNow;
 
     /// <summary>"Ahora" en hora de planta: el del servidor al armar la propuesta más lo que pasó desde entonces.</summary>
     private DateTimeOffset Ahora => propuesta?.Ahora is { } a ? a + (DateTimeOffset.UtcNow - cargadoUtc) : DateTimeOffset.Now;
@@ -314,7 +316,11 @@
             {
                 // Entró otro operador mientras tanto: se recarga para mostrar el aviso de relevo.
                 error = "Mientras tanto tomó el turno otro operador. Revisá el aviso y confirmá el relevo.";
-                propuesta = await TurnosProduccionService.GetPropuestaAsync() ?? propuesta;
+                if (await TurnosProduccionService.GetPropuestaAsync() is { } nueva)
+                {
+                    propuesta = nueva;
+                    cargadoUtc = DateTimeOffset.UtcNow;
+                }
                 return;
             }
             tomadas[opcion.LineaId] = resultado;

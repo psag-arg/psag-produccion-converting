@@ -76,6 +76,17 @@ public class DeclaracionProductoReglasTests
     }
 
     [Fact]
+    public void SinVigente_DesdeElInicio_EsDesdeQueTerminoElAnterior_YElMotivoLoDice()
+    {
+        // SH 30 corrió 05:00–08:00 y quedó cerrado; no hay vigente. "Desde el inicio" arranca a las 08:00.
+        var cerrado = Tramo("SH 30", Inicio, OrigenTramoProducto.LOGIN, Yo, hasta: H(8));
+        var plan = Planificar([cerrado], R.Inicio, null, H(10)).Plan!;
+        Assert.Equal(H(8), plan.Desde);
+        Assert.Equal("Declarado al entrar: corre desde que terminó el producto anterior (08:00).", plan.Motivo);
+        Assert.Contains("(hora indicada)", Planificar([cerrado], R.Hora, "09:00", H(10)).Plan!.Motivo);
+    }
+
+    [Fact]
     public void HoraConSegundos_ComoLaMandaElInputTime_SeAcepta() =>
         Assert.Equal(H(5, 10), Planificar([Heredado()], R.Hora, "05:10:00", H(5, 20)).Plan!.Desde);
 

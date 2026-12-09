@@ -143,7 +143,9 @@ public static class DeclaracionProductoReglas
             if (desde < limites.Minimo)
                 return ResultadoDeclaracionProducto.Rechazo(CodigoAnteriorAlTramo,
                     $"La hora no puede ser anterior a las {Hhmm(limites.Minimo)}: hasta esa hora el turno ya tiene producto declarado.");
-            var texto = desde <= limites.InicioTurno ? $"corre desde el inicio del turno ({Hhmm(desde)})" : DescribirDesde(elegida, Hhmm(desde));
+            var texto = desde <= limites.InicioTurno ? $"corre desde el inicio del turno ({Hhmm(desde)})"
+                : elegida == Inicio ? $"corre desde que terminó el producto anterior ({Hhmm(desde)})"
+                : DescribirDesde(elegida, Hhmm(desde));
             return ResultadoDeclaracionProducto.Ok(new PlanDeclaracionProducto(desde, null, null, false, OrigenTramoProducto.LOGIN,
                 $"Declarado al entrar: {texto}."));
         }

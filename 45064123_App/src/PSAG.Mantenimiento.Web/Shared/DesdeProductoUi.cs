@@ -33,7 +33,9 @@ public static class DesdeProductoUi
         {
             lista.Add(new OpcionDesde(Inicio, r <= o.InicioTurno
                 ? $"Desde el inicio del turno ({Hhmm(o.InicioTurno)})"
-                : $"Desde que empezó {o.ProductoActualNombre ?? "el producto actual"} ({Hhmm(r)})"));
+                : o.ProductoActualId == null
+                    ? $"Desde que terminó el producto anterior ({Hhmm(r)})"
+                    : $"Desde que empezó {o.ProductoActualNombre ?? "el producto actual"} ({Hhmm(r)})"));
         }
         lista.Add(new OpcionDesde(Ahora, $"Desde ahora ({Hhmm(ahora)})"));
         lista.Add(new OpcionDesde(Hora, "Desde otra hora"));
