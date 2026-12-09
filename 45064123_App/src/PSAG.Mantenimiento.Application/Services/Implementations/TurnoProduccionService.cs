@@ -110,6 +110,8 @@ public class TurnoProduccionService : ITurnoProduccionService
         propuesta.TurnoCodigo = turno.Codigo;
         propuesta.TurnoNombre = turno.Nombre;
         propuesta.FechaProduccion = fecha;
+        propuesta.Ahora = HoraPlanta.En(_ahora(), _zonaPlanta);
+        var ventana = TurnoProduccionReglas.Ventana(fecha, turno, _zonaPlanta);
 
         var habilitaciones = await _unitOfWork.OperadoresLinea.FindAsync(a => a.UsuarioId == usuarioId, cancellationToken);
         var lineas = (await _unitOfWork.Lineas.GetAllAsync(cancellationToken)).Where(l => l.Activo).ToDictionary(l => l.LineaId);
@@ -129,6 +131,9 @@ public class TurnoProduccionService : ITurnoProduccionService
             var producto = tp == null ? null : TurnoProduccionReglas.ProductoVigente(tp.Productos);
             var ocupado = miTurno != null && miTurno.LineaId != linea.LineaId;
             var productos = await ProductosHabilitadosAsync(linea.LineaId, fecha, cancellationToken);
+            // T-1114: límites de "¿desde qué hora corre?" si elige un producto distinto del vigente.
+            var limites = DeclaracionProductoReglas.Limites(tp?.InicioProgramado ?? ventana.Inicio, tp?.FinProgramado ?? ventana.Fin,
+                tp?.Productos ?? [], usuarioId);
             propuesta.Lineas.Add(new OpcionTurnoProduccionDto
             {
                 LineaId = linea.LineaId,
@@ -147,7 +152,14 @@ public class TurnoProduccionService : ITurnoProduccionService
                 ProductoSinConfirmar = producto?.SinConfirmar == true,
                 SinOperador = tp is { EstaAbierto: true } && operador == null,
                 SinObjetivos = productos.Count == 0,
-                Productos = productos
+                Productos = productos,
+                InicioTurno = HoraPlanta.En(limites.InicioTurno, _zonaPlanta),
+                FinTurno = HoraPlanta.En(limites.FinTurno, _zonaPlanta),
+                ProductoActualDesde = HoraPlanta.En(producto?.Desde, _zonaPlanta),
+                ProductoActualDeOtro = producto != null && !limites.VigenteReemplazable,
+                DesdeReemplazo = HoraPlanta.En(limites.DesdeReemplazo, _zonaPlanta),
+                DesdeMinimo = HoraPlanta.En(limites.Minimo, _zonaPlanta),
+                DesdeSugerido = DeclaracionProductoReglas.OpcionSugerida(limites)
             });
         }
 
@@ -166,9 +178,15 @@ public class TurnoProduccionService : ITurnoProduccionService
         return propuesta;
     }
 
+    public Task<Result<AperturaTurnoProduccionDto>> AbrirAsync(
+        int lineaId, string usuarioId, OrigenAperturaTurno origen, int? productoMaestroId, bool relevar,
+        IReadOnlyCollection<string> roles, IReadOnlyCollection<int> lineasAsignadas, CancellationToken cancellationToken = default) =>
+        AbrirAsync(lineaId, usuarioId, origen, productoMaestroId, relevar, roles, lineasAsignadas, null, null, cancellationToken);
+
     public async Task<Result<AperturaTurnoProduccionDto>> AbrirAsync(
         int lineaId, string usuarioId, OrigenAperturaTurno origen, int? productoMaestroId, bool relevar,
-        IReadOnlyCollection<string> roles, IReadOnlyCollection<int> lineasAsignadas, CancellationToken cancellationToken = default)
+        IReadOnlyCollection<string> roles, IReadOnlyCollection<int> lineasAsignadas, string? desdeProducto, string? desdeHora,
+        CancellationToken cancellationToken = default)
     {
         if (origen == OrigenAperturaTurno.SISTEMA)
             return Result<AperturaTurnoProduccionDto>.Failure("VALIDATION", "El sistema abre turnos con AsegurarTurnoAsync, no desde la pantalla.");
@@ -233,6 +251,24 @@ public class TurnoProduccionService : ITurnoProduccionService
             resultado.ReemplazadoUsuarioId = otro.OperadorUsuarioId;
             resultado.Turno = Mapear(tp, sinObjetivos);
             return Result<AperturaTurnoProduccionDto>.Success(resultado);
+        }
+
+        // T-1114: producto distinto del vigente → desde cuándo corre (inicio del turno, ahora u otra hora). Se valida antes
+        // de tocar nada; el mismo producto confirma (sin pregunta ni tramo nuevo).
+        PlanDeclaracionProducto? plan = null;
+        if (parametro != null)
+        {
+            var tramosActuales = tp?.Productos ?? [];
+            if (TurnoProduccionReglas.ProductoVigente(tramosActuales)?.ProductoMaestroId != parametro.ProductoMaestroId)
+            {
+                var (inicioTurno, finTurno) = tp != null ? (tp.InicioProgramado, tp.FinProgramado) : TurnoProduccionReglas.Ventana(fecha, turno, _zonaPlanta);
+                var limites = DeclaracionProductoReglas.Limites(inicioTurno, finTurno, tramosActuales, usuarioId);
+                var declaracion = DeclaracionProductoReglas.Planificar(limites, desdeProducto, desdeHora, ahora, _zonaPlanta,
+                    parametro.ProductoMaestro?.Nombre ?? "el producto");
+                if (!declaracion.EsValido)
+                    return Result<AperturaTurnoProduccionDto>.Failure(declaracion.Codigo!, declaracion.Mensaje!);
+                plan = declaracion.Plan;
+            }
         }
 
         TurnoProduccion? anteriorCerrado = null;
@@ -300,13 +336,10 @@ public class TurnoProduccionService : ITurnoProduccionService
                 }
                 else
                 {
-                    // Cambia: tramo nuevo desde ahora. Si el anterior era un heredado sin confirmar, queda como supuesto
-                    // (lo ve el supervisor) para lo que va del turno.
-                    var desde = vigente != null && vigente.Desde >= ahora ? vigente.Desde.AddSeconds(1) : ahora;
-                    if (vigente != null)
-                        vigente.Hasta = desde;
-                    tp.Productos.Add(NuevoTramoProducto(parametro, desde, null,
-                        vigente == null ? OrigenTramoProducto.LOGIN : OrigenTramoProducto.CAMBIO, usuarioId, ahora, null));
+                    // T-1114: según desde cuándo corre: reemplaza (anula) el vigente o lo corta en la hora indicada.
+                    await AplicarDeclaracionAsync(tp, parametro, plan!, usuarioId, ahora, cancellationToken);
+                    resultado.ProductoDeclarado = plan!.Motivo;
+                    resultado.ProductoReemplazado = plan.Anula != null;
                 }
             }
 
@@ -325,6 +358,35 @@ public class TurnoProduccionService : ITurnoProduccionService
 
         resultado.Turno = Mapear((await _unitOfWork.TurnosProduccion.GetConDetalleAsync(tp.TurnoProduccionId, cancellationToken))!, sinObjetivos);
         return Result<AperturaTurnoProduccionDto>.Success(resultado);
+    }
+
+    /// <summary>
+    /// T-1114: aplica la declaración del producto al entrar. Insert-only: el tramo nuevo (snapshot del parámetro vigente)
+    /// arranca en <see cref="PlanDeclaracionProducto.Desde"/>; el vigente se corta en esa hora (y se confirma si era un
+    /// heredado sin confirmar) o queda ANULADO por el nuevo. El tramo anulado estaba abierto, así que no tenía producción
+    /// oficial; la del tramo cortado se registra ahora (RegistrarProduccionTramosCerradosAsync, ventana [Desde, corte)).
+    /// </summary>
+    private async Task AplicarDeclaracionAsync(
+        TurnoProduccion tp, ParametroLineaProducto parametro, PlanDeclaracionProducto plan, string usuarioId, DateTimeOffset ahora,
+        CancellationToken cancellationToken)
+    {
+        if (plan.Corta is { } cortado)
+        {
+            cortado.Hasta = plan.Desde;
+            if (plan.ConfirmaCortado)
+            {
+                cortado.ConfirmadoPorUsuarioId = usuarioId;
+                cortado.FechaHoraConfirmacion = ahora;
+            }
+        }
+        var nuevo = NuevoTramoProducto(parametro, plan.Desde, null, plan.Origen, usuarioId, ahora, plan.Motivo);
+        tp.Productos.Add(nuevo);
+        tp.ModificadoPorUsuarioId = usuarioId;
+        if (plan.Anula is { } anulado)
+        {
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            anulado.AnuladoPorId = nuevo.TurnoProduccionProductoId;
+        }
     }
 
     /// <summary>Código del 400 cuando el operario quiere entrar sin producto (extensión "codigo" del ProblemDetails).</summary>

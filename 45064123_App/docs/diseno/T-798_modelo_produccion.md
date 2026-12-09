@@ -384,7 +384,8 @@ Las reglas 1, 3 y 5 de 2.6 quedan reemplazadas por esto.
 
 | # | Regla |
 |---|---|
-| C.10 | Producto **obligatorio** al entrar: si el turno tiene producto (heredado o cargado) se sugiere y lo **confirma** (sin tramo nuevo; queda `ConfirmadoPorUsuarioId`) o lo **cambia** (tramo nuevo desde ahora; el heredado queda supuesto para lo que va del turno, y lo ve el supervisor). Sin producto: 400 `PRODUCTO_REQUERIDO`. La API valida parámetro vigente y habilitado para la línea y la fecha. Línea sin productos con objetivo: entra igual (la máquina trabaja) con el aviso "avisale al supervisor". El obligado que ya está en un turno sin producto (casos viejos) vuelve a *Inicio de turno* hasta confirmarlo o elegirlo. |
+| C.10 | Producto **obligatorio** al entrar: si el turno tiene producto (heredado o cargado) se sugiere y lo **confirma** (sin tramo nuevo; queda `ConfirmadoPorUsuarioId`) o lo **cambia** (T-1114: se le pregunta desde qué hora corre, ver C.10 bis). Sin producto: 400 `PRODUCTO_REQUERIDO`. La API valida parámetro vigente y habilitado para la línea y la fecha. Línea sin productos con objetivo: entra igual (la máquina trabaja) con el aviso "avisale al supervisor". El obligado que ya está en un turno sin producto (casos viejos) vuelve a *Inicio de turno* hasta confirmarlo o elegirlo. |
+| C.10 bis | **T-1114 · "¿Desde qué hora corre este producto?"** (pedido 03/12). Al entrar con un producto **distinto** del vigente (el mismo confirma, sin pregunta) el operario elige: **1. Desde el inicio del turno** (sugerida si el vigente es HEREDADO sin confirmar): el vigente queda **ANULADO** (`AnuladoPorId` → el nuevo, insert-only) y el tramo nuevo (origen `LOGIN`, snapshot del parámetro vigente) arranca en el `Desde` del anulado (el inicio del turno). Si el vigente es un tramo **propio** que empezó después, la opción dice "Desde que empezó SH 30 (09:15)". **2. Desde ahora** (sugerida en los demás casos): el vigente se corta ahora (si era HEREDADO sin confirmar queda **confirmado** por el operario hasta esa hora) y el nuevo (`CAMBIO`) arranca ahora. **3. Desde otra hora** hh:mm: igual que 2, a esa hora (el T3 resuelve el día por cercanía al medio del turno: 02:00 es del día siguiente). **Límites**: no antes del inicio del turno (`InicioProgramado`) ni del `Desde` del tramo vigente; si el vigente lo **declaró o confirmó otra persona** (relevo, supervisor) no se ofrece la opción 1 y la hora tiene que ser **posterior** a su `Desde` (igual = reescribirlo: no; lo corrige el supervisor con "Corregir producto"); hora igual al `Desde` de un vigente reemplazable = reemplazo (no un tramo de 0 min; al minuto); hora futura: rechazada. Sin producto vigente: desde el inicio o desde el fin del último tramo cerrado. Códigos (400, extensión `codigo`): `DESDE_INVALIDA`, `DESDE_HORA_REQUERIDA`, `DESDE_INICIO_NO_DISPONIBLE`, `DESDE_ANTERIOR_AL_TURNO`, `DESDE_ANTERIOR_AL_TRAMO`, `DESDE_FUTURA`; se valida también parámetro vigente y habilitado (como antes). **Motivo automático** del tramo nuevo: "Declarado al entrar: corre desde el inicio del turno (05:00); reemplaza SH 30 (heredado, sin confirmar)." / "…cambio de producto desde ahora (05:20); SH 30 queda hasta esa hora (confirmado)." **Qué se corrige hacia atrás**: sólo tramos de producto; objetivo prorrateado, objetivo a la hora, eficiencia y velocidad (`MetrosPorManga` del tramo) se calculan al vuelo desde los tramos no anulados (`IndicadoresService`, `ObjetivoTurnoReglas`), así que quedan con el producto correcto desde la hora indicada (SH 50 desde 05:00 → objetivo 8.960). Producción oficial: el tramo anulado estaba abierto (no tenía filas); el cortado registra la suya al cortarse ([Desde, corte)). Los conteos y paradas cuelgan del turno, no del tramo. Sin opción en el pedido (cliente viejo): la sugerida. API: `POST api/turnos-produccion/abrir` con `desdeProducto` (`INICIO`/`AHORA`/`HORA`) y `desdeHora` ("hh:mm"); la propuesta trae `InicioTurno`, `ProductoActualDesde`, `ProductoActualDeOtro`, `DesdeReemplazo`, `DesdeMinimo`, `DesdeSugerido` y `Ahora`. Regla: `DeclaracionProductoReglas` (Domain); Web: `PreguntaDesdeProducto` + `DesdeProductoUi`. **Sin script** (no hace falta columna ni CHECK: `LOGIN`/`CAMBIO` ya existen). "Cambiar producto" de la barra y "Corregir producto" del supervisor no cambian. |
 | C.11 | Alertas para el supervisor (tablero gerencial y Turnos de producción): "Turno sin producto", "Producto supuesto sin confirmar" y "línea sin objetivos". Se resuelven con `corregir-producto` (con motivo), que funciona sobre turnos abiertos sin operador y cerrados: el tramo de supervisor que **anula** al heredado lo reemplaza (confirmado); si la corrección cierra el heredado vigente en la hora del cambio, el heredado queda confirmado por el supervisor. |
 
 **D. Detenciones que cruzan de turno**
@@ -487,7 +488,8 @@ Ejemplos con turnos de 8 h (los de la v2, que siguen valiendo):
 
 - **Eficiencia** = Σ real (MANGAS) ÷ Σ objetivo prorrateado de los tramos.
 - **Producción** = real vs. objetivo, por magnitud (mangas y bolsones). Sin `PRD_ProduccionesTurno` de BOLSONES: "sin datos".
-- **Velocidad** = mangas/min × `MetrosPorManga` del tramo vigente (normal: 670 m/min).
+- **Velocidad** = mangas/min × `MetrosPorManga` del tramo vigente (normal: 670 m/min). Desde T-1115, en **rangos de 3 min de
+  corrida** (ver abajo).
 - **Indisponibilidad** = Σ minutos de las detenciones **que cuentan** (`CuentaParaIndicadores`) ÷ Σ minutos programados de los turnos.
 - **Presupuesto vs. real**: por línea, turno, producto y período.
   - Presupuesto = Σ objetivo prorrateado de los tramos (o, si el turno no tiene producto, "sin objetivo").
@@ -555,3 +557,31 @@ Rama `agente-psag-conv/T-798`, sobre `main` + T-784 + T-785 + T-786. Los scripts
 5. Indicadores desde turno + parámetro.
 6. Pantallas: barra de turno, turnos de producción (supervisor), maestros y dashboard.
 7. Conversión de los datos de prueba + paquete para producción (scripts, backup, appsettings, verificación).
+
+## T-1115 · Velocidad en rangos de 3 min de corrida (03/12/2026)
+
+Pedido de la reunión con PSAG (03/12): la velocidad por minuto oscilaba y la media "daba más alta que la real". Un solo
+cálculo, puro: `Domain/Services/VelocidadCorridaReglas` (lo usan el tablero operador y gerencial —gráfico, "Ahora" y media—,
+`IndicadoresService` —detalle del turno, `api/indicadores/produccion`, Presupuesto vs. real, modales— a través de
+`IndicadoresService.VelocidadDelTurno`).
+
+- **Minuto de corrida**: `SegundosMarcha > 0` en la cámara oficial de mangas; cuenta **sus segundos de marcha** (un minuto
+  parcial, al parar o arrancar, aporta lo que corrió). La cámara marca MARCHA sólo las ventanas de 10 s con rodillo girando y
+  alguna manga, y con la parada abierta no cuenta mangas (regla F): las mangas del minuto son las de sus segundos de marcha.
+  `SegundosAcumulacion` (rodillo sin mangas) no es corrida: en la cámara de mangas es la parada `SIN_MANGAS`; con mangas cada
+  ≤ 7 s (empalme) toda ventana de 10 s en marcha tiene alguna manga.
+- **Corrida**: minutos de corrida seguidos del mismo tramo de producto. La cortan un minuto sin marcha (parada o microcorte),
+  un minuto sin datos (sin fila, o sin marcha y más de 30 s sin señal: hueco, no parada), el cambio de producto y un tramo
+  sin metros por manga.
+- **Rangos**: de a 3 min desde el inicio de cada corrida; el resto (1 o 2 min) se une al último rango (queda de 4 o 5); una
+  corrida de menos de 3 min es un rango solo. Velocidad del rango = mangas × metros por manga ÷ minutos de corrida del rango.
+- **Media** = Σ mangas de corrida × metros ÷ Σ minutos de corrida (ponderada por tiempo; igual por rangos o por minutos).
+- **"Ahora"** = la del último rango (el de la corrida en curso, de 3 a 5 min) o 0 si lo último es una parada.
+- **Gráfico**: un punto por rango (en su centro); las paradas en 0 de punta a punta; los huecos sin datos cortan la línea;
+  raya de 670 m/min. La API manda `Velocidad.Rangos` y, por compatibilidad, `MetrosPorMinuto` en escalones (cada minuto con la
+  velocidad de su rango).
+- **Histórico**: la velocidad no se guarda en ninguna tabla (se calcula al vuelo desde `CAM_ConteosMinuto`): los turnos viejos
+  se ven con el cálculo nuevo. `PRD_ProduccionesTurno` guarda mangas, no velocidad.
+- **Ojo con la referencia de la reunión** (4.200 mangas ÷ 480 min × 80 m = 700 m/min): son 336.000 m por turno, lo mismo que
+  el objetivo 11.200 mangas × 30 m de SH 30 (= 700 m/min sobre los 480 min del turno). Dividir por el turno entero (con
+  paradas) es productividad, no velocidad de corrida: con paradas, la velocidad de corrida siempre da más que metros ÷ 480.

@@ -57,9 +57,9 @@ public class TableroSinDuplicadosTests
 
         // Detenciones: las 4 cifras adentro del bloque (y las barras por tipo, sólo en los modales)
         Assert.Contains("<CifrasDetenciones", m);
-        Assert.Equal(1, Regex.Matches(m, "<CifrasDetenciones").Count);
-        Assert.Equal(1, Regex.Matches(m, "<MedidorEficiencia").Count);
-        Assert.Equal(1, Regex.Matches(m, "<BarrasProduccion").Count);
+        Assert.Single(Regex.Matches(m, "<CifrasDetenciones"));
+        Assert.Single(Regex.Matches(m, "<MedidorEficiencia"));
+        Assert.Single(Regex.Matches(m, "<BarrasProduccion"));
         // Los modales llevan el color de su tema
         Assert.Contains("TableroUi.EstiloAcento(tema)", m);
     }

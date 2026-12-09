@@ -26,12 +26,15 @@ public sealed record ComparacionProduccion(
     int TramosSinDatos,
     int TramosSinObjetivo);
 
-/// <summary>Velocidad de un tramo: mangas contadas en los minutos en marcha, esos minutos y los metros por manga (snapshot).</summary>
-public sealed record VelocidadTramo(decimal Mangas, int MinutosMarcha, decimal? MetrosPorManga)
+/// <summary>
+/// Velocidad de un tramo (T-1115): mangas de corrida, minutos de corrida (Σ segundos de marcha ÷ 60) y metros por manga
+/// (snapshot). Sale de <see cref="VelocidadCorridaReglas"/> (rangos de 3 min de corrida), nunca se arma a mano.
+/// </summary>
+public sealed record VelocidadTramo(decimal Mangas, decimal MinutosCorrida, decimal? MetrosPorManga)
 {
     public decimal? Metros => MetrosPorManga is { } m ? Mangas * m : null;
 
-    /// <summary>m/min del tramo, o null sin metros por manga o sin minutos en marcha.</summary>
+    /// <summary>m/min del tramo, o null sin metros por manga o sin minutos de corrida.</summary>
     public decimal? MetrosPorMinuto => IndicadoresProduccionCalculador.Velocidad([this]);
 }
 
@@ -41,7 +44,7 @@ public sealed record VelocidadTramo(decimal Mangas, int MinutosMarcha, decimal? 
 /// <item>Objetivo del tramo = objetivo por turno (snapshot) × minutos del tramo ÷ minutos de referencia (snapshot); qué
 /// minutos le tocan a cada tramo lo decide <see cref="ObjetivoTurnoReglas"/> (T-805).</item>
 /// <item>Eficiencia (MANGAS) = Σ real ÷ Σ objetivo prorrateado; producción por magnitud (mangas y bolsones), igual.</item>
-/// <item>Velocidad = mangas de los minutos en marcha × metros por manga ÷ minutos en marcha.</item>
+/// <item>Velocidad = mangas de corrida × metros por manga ÷ minutos de corrida (<see cref="VelocidadCorridaReglas"/>, T-1115).</item>
 /// <item>Indisponibilidad = Σ minutos de las detenciones que cuentan ÷ Σ minutos programados de los turnos.</item>
 /// </list>
 /// Qué cuenta como real: <see cref="ProduccionOficialReglas.RealParaIndicadores"/>; qué detenciones cuentan:
@@ -87,25 +90,13 @@ public static class IndicadoresProduccionCalculador
     }
 
     /// <summary>
-    /// Mangas y minutos en marcha de una cámara en [desde, hasta): un minuto está en marcha si alguna fila (carril) tiene
-    /// SegundosMarcha &gt; 0; se suman las mangas de esos minutos.
+    /// m/min de varios tramos: Σ metros ÷ Σ minutos de corrida (sólo los tramos con metros por manga), ponderada por tiempo
+    /// como la media de <see cref="VelocidadCorrida"/>. Null sin datos.
     /// </summary>
-    public static VelocidadTramo VelocidadDelTramo(
-        IEnumerable<MinutoConteo> minutos, int camaraId, DateTimeOffset desde, DateTimeOffset hasta, decimal? metrosPorManga)
-    {
-        var enMarcha = minutos
-            .Where(m => m.CamaraId == camaraId && m.Minuto >= desde && m.Minuto < hasta)
-            .GroupBy(m => m.Minuto)
-            .Where(g => g.Any(m => m.SegundosMarcha > 0))
-            .ToList();
-        return new VelocidadTramo(enMarcha.Sum(g => g.Sum(m => m.Cantidad)), enMarcha.Count, metrosPorManga);
-    }
-
-    /// <summary>m/min de varios tramos: Σ metros ÷ Σ minutos en marcha (sólo los tramos con metros por manga). Null sin datos.</summary>
     public static decimal? Velocidad(IEnumerable<VelocidadTramo> tramos)
     {
-        var conMetros = tramos.Where(t => t.MetrosPorManga != null && t.MinutosMarcha > 0).ToList();
-        var minutos = conMetros.Sum(t => t.MinutosMarcha);
+        var conMetros = tramos.Where(t => t.MetrosPorManga != null && t.MinutosCorrida > 0).ToList();
+        var minutos = conMetros.Sum(t => t.MinutosCorrida);
         return minutos == 0 ? null : Redondear(conMetros.Sum(t => t.Metros!.Value) / minutos);
     }
 

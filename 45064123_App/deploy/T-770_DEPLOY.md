@@ -97,8 +97,9 @@ sqlcmd -S $srv -d PSAG_Mantenimiento -I -b -f 65001 -i 41_t770_tablero_operador_
    la aguja al tope; el número muestra el valor).
 2. **Producción** (barras horizontales): mangas y bolsones acumulados contra el objetivo del turno completo ("Obj: 11.200
    mangas"), con una raya en el objetivo a la hora y el producto. Sin dato de bolsones: "Sin datos" (nunca 0 %).
-3. **Velocidad** (línea): m/min de cada minuto = mangas del minuto de la cámara oficial × metros por manga del producto
-   vigente en ese minuto. Paradas = 0; minutos sin datos de la cámara cortan la línea. Raya verde: 670 m/min (constante
+3. **Velocidad** (línea): T-1115, un punto por rango de 3 min de corrida = mangas del rango de la cámara oficial × metros por
+   manga del producto ÷ minutos de corrida (ver `docs/diseno/T-798_modelo_produccion.md`, T-1115). Paradas = 0; minutos sin
+   datos de la cámara cortan la línea. Raya verde: 670 m/min (constante
    `VelocidadReferenciaMetrosMinuto`; si cambia por producto, pasarla al parámetro línea + producto).
 4. **Detenciones** (barras por tipo de falla del maestro, todos los activos aunque estén en 0): minutos acumulados del turno,
    **total** y **minutos pendientes de declaración** (tocarlo abre las pendientes). Una pendiente tiene `MinutosEfectivos` = 0,

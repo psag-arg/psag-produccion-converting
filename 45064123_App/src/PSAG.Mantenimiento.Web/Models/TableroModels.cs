@@ -152,6 +152,20 @@ public class VelocidadTableroDto
     public decimal Referencia { get; set; }
     public bool FaltaMetraje { get; set; }
     public List<TramoVelocidadDto> Tramos { get; set; } = [];
+
+    /// <summary>T-1115 · Rangos de 3 min de corrida y paradas, en orden (un punto por rango; paradas en 0).</summary>
+    public List<RangoVelocidadDto> Rangos { get; set; } = [];
+}
+
+/// <summary>T-1115 · Un rango de corrida o una parada de la serie de velocidad.</summary>
+public class RangoVelocidadDto
+{
+    public DateTimeOffset Desde { get; set; }
+    public int Minutos { get; set; }
+    public bool Parada { get; set; }
+    public decimal MetrosPorMinuto { get; set; }
+    public decimal Mangas { get; set; }
+    public decimal MinutosCorrida { get; set; }
 }
 
 public class TramoVelocidadDto

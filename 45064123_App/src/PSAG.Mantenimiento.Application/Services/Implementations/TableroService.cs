@@ -204,7 +204,7 @@ public class TableroService : ITableroService
         var tramosVivos = tp.Productos.Where(p => !p.Anulado).OrderBy(p => p.Desde).ToList();
         dto.Eficiencia = Eficiencia(ind);
         dto.Produccion = Produccion(ind);
-        dto.Velocidad = Velocidad(ind, tramosVivos, minutos, oficialMangas?.CamaraId, inicioTurno, finTurno, tp);
+        dto.Velocidad = Velocidad(ind, tramosVivos, minutos, oficialMangas?.CamaraId, inicioTurno, finTurno, tp, ahora);
         var tipos = (await _unitOfWork.TiposFalla.GetAllAsync(cancellationToken))
             .Select(t => new TipoFallaTablero(t.TipoFallaId, t.Nombre, t.Orden, t.CuentaParaIndicadores, t.Activo));
         var detencionesTablero = detenciones.Select(d => d.EsPendienteDeclaracion
@@ -286,20 +286,37 @@ public class TableroService : ITableroService
         };
     }
 
+    /// <summary>
+    /// T-1115 · Velocidad en rangos de 3 min de corrida: la MISMA llamada que los indicadores
+    /// (<see cref="IndicadoresService.VelocidadDelTurno"/>), así el gráfico, "Ahora" y la media salen de los mismos rangos.
+    /// </summary>
     private VelocidadTableroDto Velocidad(IndicadoresTurnoDto ind, IReadOnlyList<TurnoProduccionProducto> tramos, IReadOnlyList<MinutoConteo> minutos,
-        int? camaraId, DateTimeOffset inicioTurno, DateTimeOffset finTurno, TurnoProduccion tp)
+        int? camaraId, DateTimeOffset inicioTurno, DateTimeOffset finTurno, TurnoProduccion tp, DateTimeOffset ahora)
     {
-        var serie = TableroIndicadoresReglas.VelocidadPorMinuto(
-            minutos, camaraId, tramos.Select(t => new TramoMetraje(t.Desde, t.Hasta ?? finTurno, t.MetrosPorManga)).ToList(), inicioTurno, finTurno);
+        var velocidad = camaraId is { } id
+            ? IndicadoresService.VelocidadDelTurno(tp, tramos, minutos.Where(m => m.CamaraId == id).OrderBy(m => m.Minuto).ToList(), id, ahora)
+            : VelocidadCorrida.Vacia;
+        var inicioSerie = TableroIndicadoresReglas.Minuto(inicioTurno);
+        var cantidad = finTurno <= inicioSerie ? 0
+            : (int)Math.Min(TableroIndicadoresReglas.MinutosMaximosSerie, Math.Ceiling((finTurno - inicioSerie).TotalMinutes));
         var finEje = finTurno > tp.FinProgramado ? finTurno : tp.FinProgramado;
         return new VelocidadTableroDto
         {
-            Desde = HoraPlanta.En(TableroIndicadoresReglas.Minuto(inicioTurno), _zonaPlanta)!.Value,
-            MetrosPorMinuto = serie.ToList(),
+            Desde = HoraPlanta.En(inicioSerie, _zonaPlanta)!.Value,
+            MetrosPorMinuto = velocidad.PorMinuto(inicioSerie, cantidad).ToList(),
+            Rangos = velocidad.Segmentos.Select(r => new RangoVelocidadDto
+            {
+                Desde = HoraPlanta.En(r.Desde, _zonaPlanta)!.Value,
+                Minutos = r.Minutos,
+                Parada = r.EsParada,
+                MetrosPorMinuto = r.MetrosPorMinuto,
+                Mangas = r.Mangas,
+                MinutosCorrida = Math.Round(r.MinutosCorrida, 2, MidpointRounding.AwayFromZero)
+            }).ToList(),
             EjeDesde = HoraPlanta.En(inicioTurno, _zonaPlanta)!.Value,
             EjeHasta = HoraPlanta.En(finEje, _zonaPlanta)!.Value,
             Promedio = ind.VelocidadMetrosMinuto,
-            Actual = serie.LastOrDefault(v => v != null),
+            Actual = velocidad.Actual,
             Referencia = TableroIndicadoresReglas.VelocidadReferenciaMetrosMinuto,
             FaltaMetraje = tramos.Any(t => t.MetrosPorManga == null),
             Tramos = tramos.Select(t => new TramoVelocidadDto

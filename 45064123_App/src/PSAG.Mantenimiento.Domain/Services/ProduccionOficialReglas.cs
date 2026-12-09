@@ -3,8 +3,12 @@ using PSAG.Mantenimiento.Domain.Enums;
 
 namespace PSAG.Mantenimiento.Domain.Services;
 
-/// <summary>Un minuto de una cámara, liviano (sin navegación), para los cálculos de producción y velocidad.</summary>
-public readonly record struct MinutoConteo(int CamaraId, DateTimeOffset Minuto, decimal Cantidad, short SegundosMarcha);
+/// <summary>
+/// Un minuto de una cámara (una fila: cámara + minuto + carril), liviano (sin navegación), para los cálculos de producción
+/// y velocidad. <see cref="SegundosSinSenal"/> (T-1115): un minuto sin marcha y mayormente sin señal es "sin datos" para la
+/// velocidad, no parada.
+/// </summary>
+public readonly record struct MinutoConteo(int CamaraId, DateTimeOffset Minuto, decimal Cantidad, short SegundosMarcha, short SegundosSinSenal = 0);
 
 /// <summary>Estado del real de un tramo para los indicadores.</summary>
 public static class EstadoRealProduccion

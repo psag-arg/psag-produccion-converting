@@ -5,7 +5,7 @@ namespace PSAG.Mantenimiento.Domain.Tests;
 
 /// <summary>
 /// T-770 iteración 2 · Reglas de los 4 indicadores de Ferretti: semáforo de eficiencia (65 / 85), objetivo del turno
-/// completo con cambio de producto, velocidad minuto a minuto (dos metrajes, parada en 0, sin datos null), minutos
+/// completo con cambio de producto, minutos
 /// pendientes desde la parada de cámara, detenciones por tipo de falla y alcance por línea.
 /// </summary>
 public class TableroIndicadoresReglasTests
@@ -35,33 +35,7 @@ public class TableroIndicadoresReglasTests
         Assert.Null(TableroIndicadoresReglas.Porcentaje(100, 0));
     }
 
-    [Fact]
-    public void Velocidad_PorMinuto_DosMetrajes_ParadaEnCero_YSinDatosNull()
-    {
-        const int cam = 7;
-        var minutos = new List<MinutoConteo>
-        {
-            new(cam, H(5, 0), 10, 60), new(cam, H(5, 0), 10, 60),   // dos carriles: 20 mangas
-            new(cam, H(5, 1), 0, 0),                                // parada: fila con 0
-            // 05:02 sin fila → sin datos
-            new(cam, H(5, 3), 13, 60),                              // ya es SH 50
-            new(99, H(5, 3), 500, 60)                               // otra cámara: no suma
-        };
-        var tramos = new[] { new TramoMetraje(H(5), H(5, 3), 30m), new TramoMetraje(H(5, 3), H(13), 50m) };
-
-        var serie = TableroIndicadoresReglas.VelocidadPorMinuto(minutos, cam, tramos, H(5).AddSeconds(20), H(5, 4));
-
-        Assert.Equal([600m, 0m, null, 650m], serie);
-    }
-
-    [Fact]
-    public void Velocidad_SinMetrajeOSinCamara_EsNull()
-    {
-        var minutos = new List<MinutoConteo> { new(1, H(5), 20, 60) };
-        Assert.Equal([null], TableroIndicadoresReglas.VelocidadPorMinuto(minutos, 1, [new TramoMetraje(H(5), H(6), null)], H(5), H(5, 1)));
-        Assert.Equal([null], TableroIndicadoresReglas.VelocidadPorMinuto(minutos, null, [new TramoMetraje(H(5), H(6), 30)], H(5), H(5, 1)));
-        Assert.Empty(TableroIndicadoresReglas.VelocidadPorMinuto(minutos, 1, [], H(6), H(5)));
-    }
+    // T-1115: la velocidad (rangos de 3 min de corrida) se prueba en VelocidadCorridaReglasTests.
 
     [Fact]
     public void MinutosPendiente_DesdeLaParadaDeCamara()
