@@ -143,7 +143,7 @@ public sealed class ServicioConteo : BackgroundService
                     {
                         var sigue = huellas.TryGetValue(codigo, out var huella);
                         var mismaConfiguracion = sigue && huella == corriendo[codigo].Huella;
-                        // Una cámara que no pudo arrancar (sin archivo de claves, host distinto del de Maestros) terminó
+                        // Una cámara que no pudo arrancar (sin archivo de claves) terminó
                         // sola: se reintenta en cada refresco (la alerta no se repite, ver _alertasArranque).
                         if (mismaConfiguracion && !corriendo[codigo].Tarea.IsCompleted)
                             continue;
@@ -253,23 +253,16 @@ public sealed class ServicioConteo : BackgroundService
         CredencialesNvr credenciales;
         try
         {
-            credenciales = CredencialesNvr.Leer(opciones.Fuente.ArchivoCredenciales);
+            // Script 48 (T-1150): las de Maestros, o el .env del grabador con el host de Maestros (ya no se compara el
+            // host del archivo con el del grabador: manda Maestros).
+            credenciales = CredencialesNvr.De(opciones.Fuente);
         }
         catch (Exception ex) when (ex is FileNotFoundException or InvalidOperationException)
         {
-            // Una cámara mal configurada no tira abajo a las otras.
+            // Una cámara mal configurada no tira abajo a las otras. El mensaje nunca lleva la clave.
             _logger.LogError("Cámara {Camara} sin credenciales del NVR: {Mensaje}. No se analiza.", opciones.Camara, ex.Message);
-            if (opciones.Fuente.HostEsperado != null)
+            if (opciones.Fuente.HostGrabador != null)
                 await AlertarArranqueAsync(opciones.Camara, $"Sin credenciales del grabador en el servidor ({Path.GetFileName(opciones.Fuente.ArchivoCredenciales)}).", stoppingToken);
-            return;
-        }
-        if (!CredencialesNvr.MismoHost(credenciales.Host, opciones.Fuente.HostEsperado))
-        {
-            // La clave del archivo es de otro grabador: no se usa con el host cargado en Maestros.
-            var motivo = $"El grabador de Maestros ({opciones.Fuente.HostEsperado}) no es el del archivo de credenciales " +
-                         $"{Path.GetFileName(opciones.Fuente.ArchivoCredenciales)}. Corregí el host en Maestros o la credencial en el servidor.";
-            _logger.LogError("Cámara {Camara}: {Motivo} No se analiza.", opciones.Camara, motivo);
-            await AlertarArranqueAsync(opciones.Camara, motivo, stoppingToken);
             return;
         }
         OlvidarAlertasArranque(opciones.Camara);

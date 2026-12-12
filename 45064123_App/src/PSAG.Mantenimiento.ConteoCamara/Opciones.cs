@@ -4,7 +4,8 @@ namespace PSAG.Mantenimiento.ConteoCamara;
 
 /// <summary>
 /// Configuración del servicio (sección "ConteoCamara" de appsettings.json; las zonas en zonas-camara.json).
-/// Las credenciales del NVR NO van acá: se leen del archivo de <see cref="OpcionesFuente.ArchivoCredenciales"/>.
+/// Las credenciales del NVR NO van acá: las de cada grabador llegan de Maestros por la API (script 48, T-1150) o se leen
+/// del archivo de <see cref="OpcionesFuente.ArchivoCredenciales"/> (respaldo).
 /// La clave de ingesta va en la variable de entorno ConteoCamara__Api__ClaveIngesta (NSSM AppEnvironmentExtra).
 /// </summary>
 public sealed class OpcionesConteo
@@ -281,10 +282,20 @@ public sealed class OpcionesFuente
     public string? CarpetaCredenciales { get; set; }
 
     /// <summary>
-    /// Script 46: host del grabador según Maestros. Si está, el NVR del archivo de credenciales tiene que ser ese mismo
-    /// host; si no, la cámara no se lee (así la clave nunca va a un host cargado desde la web que no sea el del archivo).
+    /// Host del grabador según Maestros (script 46). Desde el script 48 (T-1150) manda sobre el NVR= del archivo de
+    /// credenciales: ya no se exige que sean el mismo. Null = el host del archivo (cámara sin grabador en Maestros).
     /// </summary>
-    public string? HostEsperado { get; set; }
+    public string? HostGrabador { get; set; }
+
+    /// <summary>
+    /// Script 48: usuario y clave del grabador de Maestros (la API los manda por el endpoint interno de configuración).
+    /// Null = el archivo <see cref="ArchivoCredenciales"/>. Nunca se serializa (ni a la huella ni a disco).
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Video.CredencialesNvr? CredencialesMaestros { get; set; }
+
+    /// <summary>Huella no reversible de las credenciales de Maestros: si cambian, la cámara se reinicia (ver CredencialesNvr.Version).</summary>
+    public string? VersionCredenciales { get; set; }
 
     public int PuertoRtsp { get; set; } = 554;
 

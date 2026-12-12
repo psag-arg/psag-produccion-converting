@@ -12,10 +12,13 @@ namespace PSAG.Mantenimiento.ConteoCamara.Tests;
 /// </summary>
 public class PlanCamarasMaestrosTests
 {
+    /// <summary>Carpeta de secretos con el separador del SO (así el test pasa en Windows y en Linux).</summary>
+    private static readonly string Secretos = Path.Combine(Path.GetTempPath(), "PSAG", "secretos");
+
     private static OpcionesConteo Base() => new()
     {
         Camara = string.Empty,
-        Fuente = new OpcionesFuente { ArchivoCredenciales = @"C:\PSAG\secretos\nvr.env" },
+        Fuente = new OpcionesFuente { ArchivoCredenciales = Path.Combine(Secretos, "nvr.env") },
         Api = new OpcionesApi { CarpetaPendientes = "pendientes" }
     };
 
@@ -23,6 +26,7 @@ public class PlanCamarasMaestrosTests
     {
         var c10 = new OpcionesConteo { Camara = "T2-CAM10", Metodo = MetodosConteo.Mangas, RutaPropia = true };
         c10.Fuente.RutaRtsp = "/Streaming/Channels/1001";
+        c10.Fuente.ArchivoCredenciales = Path.Combine(Secretos, "nvr.env");
         c10.Mangas.UmbralPasoAlto = 15;
         var c09 = new OpcionesConteo { Camara = "T2-CAM09", Metodo = MetodosConteo.Carriles };
         c09.Zonas.Carriles = [new ZonaCarril { Carril = 1, X = 10, Y = 10 }, new ZonaCarril { Carril = 2, X = 20, Y = 10 },
@@ -100,19 +104,19 @@ public class PlanCamarasMaestrosTests
 
         Assert.Empty(correr);
         Assert.Contains("alibración", Assert.Single(sin).Motivo);
-        Assert.Equal(@"C:\PSAG\secretos\nvr.env", locales[0].Fuente.ArchivoCredenciales);
+        Assert.Equal(Path.Combine(Secretos, "nvr.env"), locales[0].Fuente.ArchivoCredenciales);
     }
 
     [Fact]
-    public void ConGrabadorDeMaestros_CredencialDeLaCarpeta_HostEsperado_YRuta()
+    public void ConGrabadorDeMaestros_CredencialDeLaCarpeta_HostGrabador_YRuta()
     {
         var grabador = new GrabadorConexionDto { Codigo = "NVR-PLANTA", Host = "172.16.9.67", PuertoRtsp = 10554, Credencial = "nvr_servicio" };
 
         var (correr, _) = PlanCamaras.Elegir(Locales(), [Remota(Dto("T2-CAM10", grabador: grabador, ruta: "/Streaming/Channels/1002"))], Base());
 
         var c10 = Assert.Single(correr);
-        Assert.Equal(Path.Combine(@"C:\PSAG\secretos", "nvr_servicio.env"), c10.Fuente.ArchivoCredenciales);
-        Assert.Equal("172.16.9.67", c10.Fuente.HostEsperado);
+        Assert.Equal(Path.Combine(Secretos, "nvr_servicio.env"), c10.Fuente.ArchivoCredenciales);
+        Assert.Equal("172.16.9.67", c10.Fuente.HostGrabador);
         Assert.Equal(10554, c10.Fuente.PuertoRtsp);
         Assert.Equal("/Streaming/Channels/1002", c10.Fuente.RutaEfectiva);
     }
@@ -183,12 +187,14 @@ public class PlanCamarasMaestrosTests
             huella = Assert.Single(PlanCamaras.Elegir(Locales(), [Remota(Dto("T2-CAM10", calibracion: cal))], Base()).Correr).Huella();
     }
 
+    /// <summary>T-1150: el host se acepta como lo copia IT o el navegador y queda sólo el host (el puerto va aparte).</summary>
     [Theory]
-    [InlineData("172.16.9.67", "172.16.9.67", true)]
-    [InlineData("172.16.9.67:80", "172.16.9.67", true)]
-    [InlineData("NVR.PSAG.LOCAL", "nvr.psag.local", true)]
-    [InlineData("172.16.9.67", "172.16.9.68", false)]
-    [InlineData("172.16.9.67", null, true)]
-    public void MismoHost(string archivo, string? esperado, bool igual) =>
-        Assert.Equal(igual, CredencialesNvr.MismoHost(archivo, esperado));
+    [InlineData("172.16.9.67", "172.16.9.67")]
+    [InlineData("172.16.9.67:554", "172.16.9.67")]
+    [InlineData("http://172.16.9.68", "172.16.9.68")]
+    [InlineData("http://172.16.9.68/", "172.16.9.68")]
+    [InlineData("rtsp://172.16.19.212:554/Streaming", "172.16.19.212")]
+    [InlineData("NVR.PSAG.LOCAL", "nvr.psag.local")]
+    public void NormalizarHost(string escrito, string host) =>
+        Assert.Equal(host, CredencialesNvr.NormalizarHost(escrito));
 }

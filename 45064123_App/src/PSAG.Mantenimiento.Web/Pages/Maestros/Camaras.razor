@@ -149,7 +149,7 @@
         <div class="card-body p-0 table-responsive">
             <table class="table table-sm mb-0 align-middle">
                 <thead class="table-light">
-                    <tr><th>Código</th><th>Nombre</th><th>IP o nombre</th><th class="text-center">Puerto RTSP</th><th>Credencial (servidor)</th><th class="text-center">Cámaras</th><th></th></tr>
+                    <tr><th>Código</th><th>Nombre</th><th>Tipo</th><th>IP o nombre</th><th class="text-center">Puerto RTSP</th><th>Credenciales</th><th class="text-center">Cámaras</th><th></th></tr>
                 </thead>
                 <tbody>
                     @if (grabadores.Any())
@@ -159,9 +159,20 @@
                             <tr data-testid="fila-grabador" class="@(g.Activo ? "" : "text-muted")">
                                 <td class="font-monospace">@g.Codigo</td>
                                 <td>@g.Nombre @if (!g.Activo) { <span class="badge bg-secondary ms-1">Inactivo</span> }</td>
+                                <td class="small">@g.TipoTexto</td>
                                 <td class="font-monospace">@g.Host</td>
                                 <td class="text-center">@g.PuertoRtsp</td>
-                                <td class="font-monospace small">@(g.Credencial).env</td>
+                                <td class="small" data-testid="credenciales-grabador">
+                                    @if (g.TieneClave)
+                                    {
+                                        <span class="badge bg-success-subtle text-success-emphasis me-1"><i class="bi bi-key me-1"></i>Clave cargada</span>
+                                    }
+                                    else if (string.IsNullOrWhiteSpace(g.Credencial))
+                                    {
+                                        <span class="badge bg-danger-subtle text-danger-emphasis me-1">Sin credenciales</span>
+                                    }
+                                    <span class="text-muted">@g.TextoCredenciales</span>
+                                </td>
                                 <td class="text-center">@g.Camaras</td>
                                 <td class="text-end">
                                     <SiPermiso Opcion="@Opciones.MaestrosCamaras" Accion="AccionPermiso.Modificar">
@@ -173,16 +184,16 @@
                     }
                     else
                     {
-                        <tr><td colspan="7" class="text-center text-muted py-3">Sin grabadores cargados: las cámaras usan el grabador del servicio (su appsettings).</td></tr>
+                        <tr><td colspan="8" class="text-center text-muted py-3">Sin grabadores cargados: las cámaras usan el grabador del servicio (su appsettings).</td></tr>
                     }
                 </tbody>
             </table>
         </div>
     </div>
     <div class="small text-muted mt-2 mb-4">
-        Las claves de los grabadores <strong>no</strong> se cargan acá: el servicio las lee del archivo
-        <code>&lt;credencial&gt;.env</code> en la carpeta de secretos del servidor, y sólo las usa si el grabador de ese
-        archivo es el mismo que el cargado acá.
+        Cada grabador tiene su usuario y clave: la clave se guarda <strong>cifrada</strong> y no se vuelve a mostrar
+        (sólo "Clave cargada"); la recibe únicamente el servicio de conteo. Si un grabador no tiene usuario y clave, el
+        servicio usa su archivo <code>&lt;credencial&gt;.env</code> del servidor (respaldo), siempre con la IP cargada acá.
     </div>
 </div>
 
@@ -264,7 +275,7 @@
                         {
                             <span>Sin grabador elegido, el servicio usa el de su appsettings y el canal de acá (como hasta ahora).</span>
                         }
-                        else if (CalibracionUi.RutaEfectiva(actual) is { } ruta)
+                        else if (CalibracionUi.RutaEfectiva(actual, grabadores.FirstOrDefault(g => g.GrabadorId == actual.GrabadorId)) is { } ruta)
                         {
                             <span>El servicio va a leer <code>@ruta</code> del grabador elegido. La ruta propia (sólo la ruta, sin usuario ni clave) manda sobre canal y stream.</span>
                         }
@@ -629,24 +640,87 @@
                             <label class="form-label" for="grabNombre">Nombre *</label>
                             <input id="grabNombre" type="text" class="form-control" maxlength="100" placeholder="Grabador de planta" @bind="grabadorActual.Nombre" />
                         </div>
+                        <div class="col-12">
+                            <label class="form-label" for="grabTipo">Tipo *</label>
+                            <select id="grabTipo" class="form-select" @bind="grabadorActual.Tipo">
+                                <option value="NVR">NVR IP (cámaras IP, Hikvision)</option>
+                                <option value="DVR">DVR analógico (cámaras analógicas)</option>
+                            </select>
+                        </div>
                         <div class="col-8">
-                            <label class="form-label" for="grabHost">IP o nombre *</label>
+                            <label class="form-label" for="grabHost">Host / IP *</label>
                             <input id="grabHost" type="text" class="form-control font-monospace" maxlength="100" placeholder="172.16.9.67" @bind="grabadorActual.Host" />
+                            <div class="form-text">Se acepta "172.16.9.68", "http://172.16.9.68" o "172.16.9.68:554" (el puerto pasa a Puerto RTSP).</div>
                         </div>
                         <div class="col-4">
                             <label class="form-label" for="grabPuerto">Puerto RTSP</label>
                             <input id="grabPuerto" type="number" min="1" max="65535" class="form-control" @bind="grabadorActual.PuertoRtsp" />
                         </div>
+                        <div class="col-6">
+                            <label class="form-label" for="grabUsuario">Usuario</label>
+                            <input id="grabUsuario" type="text" class="form-control font-monospace" maxlength="100" autocomplete="off"
+                                   disabled="@grabadorActual.BorrarClave" @bind="grabadorActual.Usuario" />
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label" for="grabClave">
+                                Clave
+                                @if (grabadorActual.TieneClave)
+                                {
+                                    <span class="badge bg-success-subtle text-success-emphasis ms-1" data-testid="clave-cargada"><i class="bi bi-key me-1"></i>Clave cargada</span>
+                                }
+                            </label>
+                            <input id="grabClave" type="password" class="form-control" maxlength="128" autocomplete="new-password"
+                                   placeholder="@(grabadorActual.TieneClave ? "Dejar vacío para no cambiar" : "Clave del grabador")"
+                                   disabled="@grabadorActual.BorrarClave" @bind="grabadorActual.Clave" />
+                        </div>
                         <div class="col-12">
-                            <label class="form-label" for="grabCredencial">Credencial *</label>
-                            <div class="input-group">
-                                <input id="grabCredencial" type="text" class="form-control font-monospace" maxlength="40" placeholder="nvr" @bind="grabadorActual.Credencial" />
-                                <span class="input-group-text">.env</span>
-                            </div>
                             <div class="form-text">
-                                Nombre del archivo de claves en la carpeta de secretos del servidor (lo prepara IT o desarrollo).
-                                La clave nunca se carga en la web.
+                                La clave se guarda cifrada y no se vuelve a mostrar. Vacía = no se cambia. Si cambiás la IP, volvé a
+                                cargar la clave.
                             </div>
+                            @if (grabadorActual.TieneClave)
+                            {
+                                <div class="form-check mt-1">
+                                    <input type="checkbox" class="form-check-input" id="grabBorrarClave" @bind="grabadorActual.BorrarClave" />
+                                    <label class="form-check-label" for="grabBorrarClave">Borrar usuario y clave (usar el archivo de credenciales del servidor)</label>
+                                </div>
+                            }
+                        </div>
+                        <div class="col-12">
+                            <details class="mt-1" open="@grabadorAvanzado">
+                                <summary class="small">Avanzado: plantilla de la ruta RTSP y archivo de credenciales (respaldo)</summary>
+                                <div class="row g-2 mt-1">
+                                    @if (grabadorActual.EsDvr)
+                                    {
+                                        <div class="col-12">
+                                            <label class="form-label" for="grabPlantilla">Plantilla de la ruta RTSP</label>
+                                            <input id="grabPlantilla" type="text" class="form-control font-monospace" maxlength="200"
+                                                   placeholder="@GrabadorDto.PlantillaHikvision" @bind="grabadorActual.PlantillaRutaRtsp" />
+                                            <div class="form-text">
+                                                Vacía = la de Hikvision (<code>/Streaming/Channels/{canal}01</code>). Marcadores: <code>{canal}</code>,
+                                                <code>{stream}</code> (01 principal / 02 secundario) y <code>{subtipo}</code> (0 / 1).
+                                                Dahua: <code>/cam/realmonitor?channel={canal}&amp;subtype={subtipo}</code>. La ruta del DVR la confirma IT.
+                                                La ruta propia de una cámara manda sobre ésta.
+                                            </div>
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <div class="col-12 form-text">Un NVR IP usa la ruta de Hikvision: <code>/Streaming/Channels/{canal}01</code> (o <code>02</code> con stream secundario).</div>
+                                    }
+                                    <div class="col-12">
+                                        <label class="form-label" for="grabCredencial">Archivo de credenciales (respaldo)</label>
+                                        <div class="input-group">
+                                            <input id="grabCredencial" type="text" class="form-control font-monospace" maxlength="40" placeholder="nvr" @bind="grabadorActual.Credencial" />
+                                            <span class="input-group-text">.env</span>
+                                        </div>
+                                        <div class="form-text">
+                                            Sólo si el grabador no tiene usuario y clave: el servicio lee ese archivo de la carpeta de secretos del
+                                            servidor (lo prepara IT o desarrollo) y lo usa con la IP de acá.
+                                        </div>
+                                    </div>
+                                </div>
+                            </details>
                         </div>
                     </div>
                     @if (grabadorActual.GrabadorId != 0)
@@ -683,6 +757,7 @@
     private string? errorGrabador;
     private CamaraDto? actual;
     private GrabadorDto? grabadorActual;
+    private bool grabadorAvanzado;
 
     /// <summary>Calibración en edición (null = la del servicio).</summary>
     private CalibracionCamaraDto? cal;
@@ -1122,17 +1197,21 @@
     private void NuevoGrabador()
     {
         errorGrabador = null;
+        grabadorAvanzado = false;
         grabadorActual = new GrabadorDto();
     }
 
     private void EditarGrabador(GrabadorDto g)
     {
         errorGrabador = null;
+        // La clave nunca viene de la API: el campo arranca vacío ("dejar vacío para no cambiar").
         grabadorActual = new GrabadorDto
         {
-            GrabadorId = g.GrabadorId, Codigo = g.Codigo, Nombre = g.Nombre, Host = g.Host, PuertoRtsp = g.PuertoRtsp,
-            Credencial = g.Credencial, Activo = g.Activo
+            GrabadorId = g.GrabadorId, Codigo = g.Codigo, Nombre = g.Nombre, Tipo = g.Tipo, Host = g.Host, PuertoRtsp = g.PuertoRtsp,
+            Credencial = g.Credencial, Usuario = g.Usuario, TieneClave = g.TieneClave, PlantillaRutaRtsp = g.PlantillaRutaRtsp,
+            PlantillaEfectiva = g.PlantillaEfectiva, Activo = g.Activo
         };
+        grabadorAvanzado = !string.IsNullOrWhiteSpace(g.PlantillaRutaRtsp) || (!g.TieneClave && !string.IsNullOrWhiteSpace(g.Credencial));
     }
 
     private async Task GuardarGrabador()

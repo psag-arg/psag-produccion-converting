@@ -113,11 +113,26 @@ public static class CalibracionUi
         return false;
     }
 
-    /// <summary>Ruta RTSP que va a usar el servicio (la propia, o la del canal y stream).</summary>
-    public static string? RutaEfectiva(CamaraDto c) =>
-        !string.IsNullOrWhiteSpace(c.RutaRtsp) ? c.RutaRtsp.Trim()
-        : c.NumeroCanalGrabador is { } canal ? $"/Streaming/Channels/{canal}{(c.StreamGrabador == "SECUNDARIO" ? "02" : "01")}"
-        : null;
+    /// <summary>Ruta RTSP que va a usar el servicio (la propia, o la del canal y stream con la ruta Hikvision).</summary>
+    public static string? RutaEfectiva(CamaraDto c) => RutaEfectiva(c, null);
+
+    /// <summary>
+    /// Ruta RTSP que va a usar el servicio: la propia, o la del canal y stream con la plantilla del grabador (DVR, script
+    /// 48) o la de Hikvision. Mismo armado que CamaraReglas.RutaCanal de la API.
+    /// </summary>
+    public static string? RutaEfectiva(CamaraDto c, GrabadorDto? g)
+    {
+        if (!string.IsNullOrWhiteSpace(c.RutaRtsp))
+            return c.RutaRtsp.Trim();
+        if (c.NumeroCanalGrabador is not { } canal)
+            return null;
+        var plantilla = g is { EsDvr: true, PlantillaRutaRtsp: { Length: > 0 } p } ? p.Trim() : GrabadorDto.PlantillaHikvision;
+        var secundario = c.StreamGrabador == "SECUNDARIO";
+        return plantilla
+            .Replace("{canal}", canal.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase)
+            .Replace("{stream}", secundario ? "02" : "01", StringComparison.OrdinalIgnoreCase)
+            .Replace("{subtipo}", secundario ? "1" : "0", StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>Texto corto de la conexión para la tabla.</summary>
     public static string TextoConexion(CamaraDto c)

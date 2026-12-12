@@ -93,6 +93,18 @@ public static class StreamGrabador
         $"/Streaming/Channels/{canal}{(stream == Secundario ? "02" : "01")}";
 }
 
+/// <summary>Tipo de grabador (CAM_Grabadores.Tipo, script 48, T-1150).</summary>
+public static class TipoGrabador
+{
+    /// <summary>NVR de cámaras IP (Hikvision): /Streaming/Channels/{canal}01.</summary>
+    public const string Nvr = "NVR";
+
+    /// <summary>DVR de cámaras analógicas: por defecto la ruta Hikvision; editable con la plantilla del grabador.</summary>
+    public const string Dvr = "DVR";
+
+    public static readonly IReadOnlyList<string> Todos = [Nvr, Dvr];
+}
+
 /// <summary>Estado del clip de calibración (CAM_ClipsCalibracion.Estado, script 47).</summary>
 public static class EstadoClipCalibracion
 {

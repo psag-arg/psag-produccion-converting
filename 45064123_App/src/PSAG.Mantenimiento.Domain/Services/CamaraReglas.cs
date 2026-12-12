@@ -103,37 +103,137 @@ public static partial class CamaraReglas
         return null;
     }
 
-    /// <summary>Ruta RTSP efectiva de una cámara (la propia, o la del canal y stream), o null si no tiene conexión cargada.</summary>
-    public static string? RutaEfectiva(Camara c) =>
-        c.RutaRtsp ?? (c.NumeroCanalGrabador is { } canal ? StreamGrabador.Ruta(canal, c.StreamGrabador) : null);
+    /// <summary>
+    /// Ruta RTSP efectiva de una cámara (la propia, o la del canal y stream con la plantilla de su grabador), o null si
+    /// no tiene conexión cargada. Usa <see cref="Camara.Grabador"/> si está cargado (sin él, la ruta Hikvision).
+    /// </summary>
+    public static string? RutaEfectiva(Camara c) => RutaEfectiva(c, c.StreamGrabador);
 
-    /// <summary>Motivo por el que el grabador no se puede guardar (o null). Espera Codigo y Credencial normalizados.</summary>
+    /// <summary>Igual que <see cref="RutaEfectiva(Camara)"/> pero con otro stream (la vista en vivo usa el SECUNDARIO).</summary>
+    public static string? RutaEfectiva(Camara c, string? stream) =>
+        c.RutaRtsp ?? (c.NumeroCanalGrabador is { } canal ? RutaCanal(c.Grabador, canal, stream) : null);
+
+    // ===================== Grabadores (script 46; credenciales, tipo y plantilla desde el 48, T-1150) =====================
+
+    /// <summary>Plantilla de la ruta de un grabador Hikvision (NVR, y DVR por defecto).</summary>
+    public const string PlantillaHikvision = "/Streaming/Channels/{canal}{stream}";
+
+    /// <summary>
+    /// Ruta del canal según el grabador: su plantilla (sólo DVR) o la de Hikvision. Marcadores: {canal}; {stream} =
+    /// 01 (PRINCIPAL) o 02 (SECUNDARIO); {subtipo} = 0 o 1 (Dahua).
+    /// </summary>
+    public static string RutaCanal(Grabador? g, int canal, string? stream)
+    {
+        var plantilla = PlantillaEfectiva(g);
+        var secundario = stream == StreamGrabador.Secundario;
+        return plantilla
+            .Replace("{canal}", canal.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase)
+            .Replace("{stream}", secundario ? "02" : "01", StringComparison.OrdinalIgnoreCase)
+            .Replace("{subtipo}", secundario ? "1" : "0", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>La plantilla que se usa: la del grabador si es DVR y la tiene; si no, la de Hikvision.</summary>
+    public static string PlantillaEfectiva(Grabador? g) =>
+        g is { Tipo: TipoGrabador.Dvr, PlantillaRutaRtsp: { Length: > 0 } p } ? p : PlantillaHikvision;
+
+    /// <summary>
+    /// La plantilla de la ruta: empieza con "/", tiene {canal} y, con los marcadores reemplazados, es una ruta válida
+    /// (sin usuario, clave ni host).
+    /// </summary>
+    public static string? MotivoPlantillaInvalida(string? plantilla)
+    {
+        if (plantilla == null) return null;
+        if (plantilla.Length > Grabador.LargoPlantillaRutaRtsp)
+            return $"La plantilla de la ruta RTSP admite hasta {Grabador.LargoPlantillaRutaRtsp} caracteres.";
+        if (!plantilla.Contains("{canal}", StringComparison.OrdinalIgnoreCase))
+            return "La plantilla de la ruta RTSP tiene que tener {canal} (ej.: /cam/realmonitor?channel={canal}&subtype=0).";
+        var ejemplo = RutaCanal(new Grabador { Tipo = TipoGrabador.Dvr, PlantillaRutaRtsp = plantilla }, 1, null);
+        if (ejemplo.Contains('{') || ejemplo.Contains('}'))
+            return "La plantilla sólo admite los marcadores {canal}, {stream} y {subtipo}.";
+        return MotivoRutaRtspInvalida(ejemplo) == null
+            ? null
+            : "La plantilla de la ruta RTSP es sólo la ruta, empieza con / (ej.: /Streaming/Channels/{canal}01). Sin usuario, clave ni host.";
+    }
+
+    /// <summary>
+    /// Motivo por el que el grabador no se puede guardar (o null). Espera Codigo, Host, Tipo, Credencial y Usuario
+    /// normalizados. Las credenciales: usuario y clave (en la base, cifrada) o el archivo .env del servidor (o los dos).
+    /// </summary>
     public static string? MotivoGrabadorInvalido(Grabador g)
     {
         var faltan = new List<string>();
         if (string.IsNullOrWhiteSpace(g.Nombre)) faltan.Add("nombre");   // sin código: se genera desde el nombre (T-1118)
         if (string.IsNullOrWhiteSpace(g.Host)) faltan.Add("IP o nombre");
-        if (string.IsNullOrWhiteSpace(g.Credencial)) faltan.Add("credencial");
         if (faltan.Count > 0)
             return "Falta completar: " + string.Join(", ", faltan) + ".";
         if (g.Codigo.Length > Grabador.LargoCodigo || g.Codigo.Any(char.IsWhiteSpace))
             return $"El código admite hasta {Grabador.LargoCodigo} caracteres, sin espacios.";
         if (g.Nombre.Length > Grabador.LargoNombre)
             return $"El nombre admite hasta {Grabador.LargoNombre} caracteres.";
+        if (!TipoGrabador.Todos.Contains(g.Tipo))
+            return "El tipo de grabador tiene que ser NVR (cámaras IP) o DVR (cámaras analógicas).";
         if (g.Host.Length > Grabador.LargoHost || !RegexHost().IsMatch(g.Host))
-            return "La IP o nombre del grabador es sólo el host (ej.: 172.16.9.67), sin http://, usuario ni puerto.";
+            return "La IP o nombre del grabador es sólo el host (ej.: 172.16.9.67 o 172.16.9.67:554), sin usuario ni clave.";
         if (g.PuertoRtsp is < 1 or > 65535)
             return "El puerto RTSP va de 1 a 65535 (el normal es 554).";
-        if (g.Credencial.Length > Grabador.LargoCredencial || !RegexCredencial().IsMatch(g.Credencial))
-            return "La credencial es el nombre del archivo .env del servidor, sin extensión: letras, números, - y _ (ej.: nvr).";
-        return null;
+        if (g.Credencial != null && (g.Credencial.Length > Grabador.LargoCredencial || !RegexCredencial().IsMatch(g.Credencial)))
+            return "El archivo de credenciales es el nombre del .env del servidor, sin extensión: letras, números, - y _ (ej.: nvr).";
+        if (g.Usuario != null && (g.Usuario.Length > Grabador.LargoUsuario || g.Usuario.Any(char.IsControl)))
+            return $"El usuario admite hasta {Grabador.LargoUsuario} caracteres.";
+        if ((g.Usuario == null) != (g.ClaveCifrada == null))
+            return g.Usuario == null
+                ? "Falta el usuario del grabador (va junto con la clave)."
+                : "Falta la clave del grabador (va junto con el usuario).";
+        if (g.Usuario == null && g.Credencial == null)
+            return "Cargá el usuario y la clave del grabador (o, como respaldo, el archivo de credenciales del servidor).";
+        if (g.Tipo != TipoGrabador.Dvr && g.PlantillaRutaRtsp != null)
+            return "La plantilla de la ruta RTSP es sólo para un DVR (el NVR usa la de Hikvision).";
+        return MotivoPlantillaInvalida(g.PlantillaRutaRtsp);
     }
 
-    /// <summary>Nombre de la credencial normalizado (minúsculas, sin espacios al borde).</summary>
-    public static string NormalizarCredencial(string? valor) => (valor ?? string.Empty).Trim().ToLowerInvariant();
+    /// <summary>La clave en claro (antes de cifrarla): no vacía y hasta <see cref="Grabador.LargoClave"/> caracteres.</summary>
+    public static string? MotivoClaveInvalida(string clave) =>
+        clave.Length > Grabador.LargoClave ? $"La clave admite hasta {Grabador.LargoClave} caracteres."
+        : clave.Any(char.IsControl) ? "La clave no puede tener saltos de línea ni caracteres de control."
+        : null;
 
-    /// <summary>Host normalizado (sin espacios al borde, minúsculas).</summary>
-    public static string NormalizarHost(string? valor) => (valor ?? string.Empty).Trim().ToLowerInvariant();
+    /// <summary>Nombre del archivo de credenciales normalizado (minúsculas, sin espacios al borde; vacío = null).</summary>
+    public static string? NormalizarCredencial(string? valor) =>
+        string.IsNullOrWhiteSpace(valor) ? null : valor.Trim().ToLowerInvariant();
+
+    /// <summary>Tipo normalizado (mayúsculas; vacío = NVR).</summary>
+    public static string NormalizarTipo(string? valor) => Normalizar(valor) ?? TipoGrabador.Nvr;
+
+    /// <summary>Host normalizado (sólo el host: sin protocolo, puerto ni ruta, minúsculas). Ver <see cref="SepararHost"/>.</summary>
+    public static string NormalizarHost(string? valor) => SepararHost(valor).Host;
+
+    /// <summary>
+    /// Acepta lo que se copia de un navegador o de IT: "172.16.9.68", "http://172.16.9.68/", "172.16.9.68:554" o
+    /// "rtsp://172.16.9.68:554". Devuelve el host (minúsculas) y el puerto si vino explícito sin protocolo o con rtsp://
+    /// (el de un http://host:80 es el de la web del grabador, no el RTSP: se ignora). Lo que no es un host (usuario@,
+    /// espacios) queda tal cual para que lo rechace la validación.
+    /// </summary>
+    public static (string Host, int? Puerto) SepararHost(string? valor)
+    {
+        var texto = (valor ?? string.Empty).Trim().ToLowerInvariant();
+        var esquema = RegexEsquema().Match(texto);
+        var tomaPuerto = !esquema.Success || esquema.Groups[1].Value == "rtsp";
+        if (esquema.Success)
+            texto = texto[esquema.Length..];
+        var barra = texto.IndexOfAny(['/', '?', '#']);
+        if (barra >= 0)
+            texto = texto[..barra];
+        int? puerto = null;
+        var dosPuntos = texto.LastIndexOf(':');
+        if (dosPuntos > 0 && texto.IndexOf(':') == dosPuntos
+            && int.TryParse(texto[(dosPuntos + 1)..], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var p))
+        {
+            texto = texto[..dosPuntos];
+            if (tomaPuerto)
+                puerto = p;
+        }
+        return (texto, puerto);
+    }
 
     /// <summary>Estado del último dato para Maestros → Cámaras: VERDE, AMARILLO, ROJO (o SIN_DATOS si nunca mandó).</summary>
     public static string EstadoUltimoDato(DateTimeOffset? ultimo, DateTimeOffset ahora)
@@ -153,4 +253,7 @@ public static partial class CamaraReglas
 
     [GeneratedRegex(@"^[a-z0-9_\-]{1,40}$")]
     private static partial Regex RegexCredencial();
+
+    [GeneratedRegex(@"^([a-z][a-z0-9+.\-]*)://")]
+    private static partial Regex RegexEsquema();
 }

@@ -36,6 +36,8 @@ builder.Services.AddApplication();
 builder.Services.AddAlmacenAdjuntos(configuration, builder.Environment.ContentRootPath);
 builder.Services.AddAlmacenImagenesCalidad(configuration, builder.Environment.ContentRootPath);
 builder.Services.AddAlmacenClipsCamara(configuration, builder.Environment.ContentRootPath);
+// T-1150: clave de los grabadores cifrada con Data Protection (llaves en DataProtection:CarpetaLlaves).
+builder.Services.AddProtectorClavesGrabador(configuration, builder.Environment.ContentRootPath);
 var zonaPlanta = ZonaHorariaPlanta.Resolver(configuration);
 builder.Services.AddSingleton(zonaPlanta);
 

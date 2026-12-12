@@ -114,7 +114,7 @@ async Task<int> ProcesarAsync()
 async Task<int> VivoAsync()
 {
     var segundos = int.Parse(argumentos.Valor("segundos") ?? "300", CultureInfo.InvariantCulture);
-    var credenciales = CredencialesNvr.Leer(opciones.Fuente.ArchivoCredenciales);
+    var credenciales = CredencialesNvr.De(opciones.Fuente);
     var fuente = new FuenteFfmpeg(opciones.Fuente, logger, credenciales.Ocultar);
     var resumen = new ResumenConsola(eco: true);
     var procesador = Analizadores.Crear(opciones, resumen);
@@ -168,7 +168,7 @@ async Task<int> FotoAsync()
     }
     else
     {
-        var credenciales = CredencialesNvr.Leer(opciones.Fuente.ArchivoCredenciales);
+        var credenciales = CredencialesNvr.De(opciones.Fuente);
         var fuente = new FuenteFfmpeg(opciones.Fuente, logger, credenciales.Ocultar);
         await fuente.FotoAsync(credenciales.UrlRtsp(opciones.Fuente.PuertoRtsp, opciones.Fuente.RutaEfectiva), esRtsp: true, salida, null, cancelar.Token);
     }
@@ -204,7 +204,7 @@ async Task<int> SugerirAsync()
     else
     {
         var segundos = int.Parse(argumentos.Valor("segundos") ?? "300", CultureInfo.InvariantCulture);
-        var credenciales = CredencialesNvr.Leer(opciones.Fuente.ArchivoCredenciales);
+        var credenciales = CredencialesNvr.De(opciones.Fuente);
         var fuente = new FuenteFfmpeg(opciones.Fuente, logger, credenciales.Ocultar);
         using var limite = CancellationTokenSource.CreateLinkedTokenSource(cancelar.Token);
         limite.CancelAfter(TimeSpan.FromSeconds(segundos));

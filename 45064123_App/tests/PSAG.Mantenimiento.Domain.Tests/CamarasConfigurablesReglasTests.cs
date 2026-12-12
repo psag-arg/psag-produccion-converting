@@ -137,6 +137,57 @@ public class CamarasConfigurablesReglasTests
     public void Grabador_SinCredencialesNiRutas(string host, string credencial, int puerto, bool valido) =>
         Assert.Equal(valido, CamaraReglas.MotivoGrabadorInvalido(Grabador(host, credencial, puerto)) == null);
 
+    // ===================== T-1150 (script 48): host, credenciales, tipo y plantilla =====================
+
+    [Theory]
+    [InlineData("172.16.9.68", "172.16.9.68", null)]
+    [InlineData("http://172.16.9.68", "172.16.9.68", null)]
+    [InlineData("https://172.16.9.68/doc/page/login.asp", "172.16.9.68", null)]
+    [InlineData("172.16.9.68:554", "172.16.9.68", 554)]
+    [InlineData("rtsp://172.16.19.212:8554/Streaming/Channels/101", "172.16.19.212", 8554)]
+    [InlineData("http://172.16.9.68:80", "172.16.9.68", null)]
+    [InlineData(" NVR-T3.PSAG.LOCAL ", "nvr-t3.psag.local", null)]
+    public void SepararHost_AceptaLoQueSeCopia(string escrito, string host, int? puerto) =>
+        Assert.Equal((host, puerto), CamaraReglas.SepararHost(escrito));
+
+    [Fact]
+    public void Grabador_UsuarioYClaveJuntos_YAlgunaCredencial()
+    {
+        var g = Grabador();
+        g.Usuario = "usuario";
+        Assert.Contains("clave", CamaraReglas.MotivoGrabadorInvalido(g));
+        g.ClaveCifrada = "cifrada";
+        Assert.Null(CamaraReglas.MotivoGrabadorInvalido(g));
+        g.Credencial = null;   // sin archivo: alcanza con usuario y clave
+        Assert.Null(CamaraReglas.MotivoGrabadorInvalido(g));
+        g.Usuario = null;
+        g.ClaveCifrada = null;
+        Assert.NotNull(CamaraReglas.MotivoGrabadorInvalido(g));
+        g.Credencial = "nvr";
+        g.Tipo = "IP";
+        Assert.Contains("NVR", CamaraReglas.MotivoGrabadorInvalido(g));
+    }
+
+    [Theory]
+    [InlineData(TipoGrabador.Nvr, null, 5, null, "/Streaming/Channels/501")]
+    [InlineData(TipoGrabador.Nvr, null, 12, StreamGrabador.Secundario, "/Streaming/Channels/1202")]
+    [InlineData(TipoGrabador.Dvr, null, 5, null, "/Streaming/Channels/501")]
+    [InlineData(TipoGrabador.Dvr, "/cam/realmonitor?channel={canal}&subtype={subtipo}", 5, null, "/cam/realmonitor?channel=5&subtype=0")]
+    [InlineData(TipoGrabador.Dvr, "/cam/realmonitor?channel={canal}&subtype={subtipo}", 5, StreamGrabador.Secundario, "/cam/realmonitor?channel=5&subtype=1")]
+    [InlineData(TipoGrabador.Nvr, "/cam/realmonitor?channel={canal}", 5, null, "/Streaming/Channels/501")]
+    public void RutaCanal_PorTipoYPlantilla(string tipo, string? plantilla, int canal, string? stream, string ruta) =>
+        Assert.Equal(ruta, CamaraReglas.RutaCanal(new Grabador { Tipo = tipo, PlantillaRutaRtsp = plantilla }, canal, stream));
+
+    [Theory]
+    [InlineData("/cam/realmonitor?channel={canal}&subtype=0", true)]
+    [InlineData("/Streaming/Channels/{canal}{stream}", true)]
+    [InlineData("/Streaming/Channels/101", false)]                    // sin {canal}
+    [InlineData("rtsp://u:c@otro/{canal}", false)]                     // usuario, clave u host
+    [InlineData("/x/{canal}/{otro}", false)]                          // marcador desconocido
+    [InlineData("/a/../{canal}", false)]
+    public void Plantilla_SoloLaRuta_ConCanal(string plantilla, bool valida) =>
+        Assert.Equal(valida, CamaraReglas.MotivoPlantillaInvalida(plantilla) == null);
+
     // ===================== Calibración =====================
 
     private static Camara Pasos(string? json)

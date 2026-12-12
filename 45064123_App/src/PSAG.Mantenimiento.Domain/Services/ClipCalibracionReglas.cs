@@ -42,6 +42,8 @@ public static class ClipCalibracionReglas
         {
             if (camara.NumeroCanalGrabador == null || camara.RutaRtsp != null)
                 return "El video grabado se pide por canal del grabador (la cámara tiene una ruta propia o no tiene canal).";
+            if (!GrabacionHikvision(camara))
+                return "El video grabado sólo se puede pedir a un grabador con la ruta de Hikvision (este tiene una plantilla de ruta propia): pedilo en vivo.";
             if (d.AddSeconds(segundos) > ahora)
                 return "Ese momento todavía no está grabado: elegí uno que haya terminado.";
             if (d < ahora.AddDays(-DiasGrabacionMaximo))
@@ -75,13 +77,17 @@ public static class ClipCalibracionReglas
     {
         if (desde is not { } d)
             return CamaraReglas.RutaEfectiva(camara);
-        if (camara.NumeroCanalGrabador is not { } canal)
+        if (camara.NumeroCanalGrabador is not { } canal || !GrabacionHikvision(camara))
             return null;
         var inicio = TimeZoneInfo.ConvertTime(d, zonaPlanta).DateTime;
         var fin = inicio.AddSeconds(segundos);
         static string H(DateTime t) => t.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
         return $"/Streaming/tracks/{canal}01/?starttime={H(inicio)}&endtime={H(fin)}";
     }
+
+    /// <summary>La grabación se pide con la ruta de Hikvision: sólo si el grabador no tiene plantilla propia (script 48).</summary>
+    public static bool GrabacionHikvision(Camara camara) =>
+        CamaraReglas.PlantillaEfectiva(camara.Grabador) == CamaraReglas.PlantillaHikvision;
 
     /// <summary>Es un MP4 (caja "ftyp" en los bytes 4 a 8).</summary>
     public static bool EsMp4(ReadOnlySpan<byte> inicio) =>

@@ -69,7 +69,15 @@ public class CamarasService : ICamarasService
 
     public async Task<(GrabadorDto? Grabador, string? Error)> GuardarGrabadorAsync(GrabadorDto g)
     {
-        var cuerpo = new { g.Codigo, g.Nombre, g.Host, g.PuertoRtsp, g.Credencial, g.Activo };
+        // La clave sólo viaja si se escribió una nueva (vacía = no se cambia); nunca se lee de la API.
+        var cuerpo = new
+        {
+            g.Codigo, g.Nombre, g.Tipo, g.Host, g.PuertoRtsp, g.Credencial, g.Usuario,
+            Clave = string.IsNullOrEmpty(g.Clave) ? null : g.Clave,
+            g.BorrarClave,
+            PlantillaRutaRtsp = g.EsDvr ? g.PlantillaRutaRtsp : null,
+            g.Activo
+        };
         var response = g.GrabadorId == 0
             ? await _httpClient.PostAsJsonAsync($"{Base}/grabadores", cuerpo)
             : await _httpClient.PutAsJsonAsync($"{Base}/grabadores/{g.GrabadorId}", cuerpo);

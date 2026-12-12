@@ -24,17 +24,23 @@ public class ClipCalibracionService : IClipCalibracionService
     private readonly IPermisosUsuarioActual? _permisos;
     private readonly VistasEnVivo _vistas;
 
+    /// <summary>Descifra la clave del grabador para el servicio (script 48). Null = sólo el archivo .env del servidor.</summary>
+    private readonly IProtectorClavesGrabador? _protector;
+
     public ClipCalibracionService(IUnitOfWork unitOfWork, IAlmacenClipsCamara almacen, TimeZoneInfo zonaPlanta,
-        ILogger<ClipCalibracionService> logger, VistasEnVivo vistas, IPermisosUsuarioActual? permisos = null)
-        : this(unitOfWork, almacen, zonaPlanta, logger, () => DateTimeOffset.UtcNow, vistas)
+        ILogger<ClipCalibracionService> logger, VistasEnVivo vistas, IPermisosUsuarioActual? permisos = null,
+        IProtectorClavesGrabador? protector = null)
+        : this(unitOfWork, almacen, zonaPlanta, logger, () => DateTimeOffset.UtcNow, vistas, protector)
     {
         _permisos = permisos;
     }
 
     /// <summary>Con reloj inyectable, para los tests.</summary>
     public ClipCalibracionService(IUnitOfWork unitOfWork, IAlmacenClipsCamara almacen, TimeZoneInfo zonaPlanta,
-        ILogger<ClipCalibracionService> logger, Func<DateTimeOffset> ahora, VistasEnVivo? vistas = null)
+        ILogger<ClipCalibracionService> logger, Func<DateTimeOffset> ahora, VistasEnVivo? vistas = null,
+        IProtectorClavesGrabador? protector = null)
     {
+        _protector = protector;
         _unitOfWork = unitOfWork;
         _almacen = almacen;
         _zonaPlanta = zonaPlanta;
@@ -52,6 +58,9 @@ public class ClipCalibracionService : IClipCalibracionService
         var camara = await _unitOfWork.Camaras.GetByIdAsync(camaraId, cancellationToken);
         if (camara == null)
             return Result<ClipCalibracionDto>.Failure("NOT_FOUND", "Cámara no encontrada.");
+        // La plantilla de la ruta es del grabador (script 48): al cargarlo, EF lo engancha a la cámara.
+        if (camara.GrabadorId is { } grabadorId && camara.Grabador == null)
+            await _unitOfWork.Grabadores.GetByIdAsync(grabadorId, cancellationToken);
 
         var ahora = _ahora();
         var segundos = request.Segundos ?? ClipCalibracionReglas.SegundosPorDefecto;
@@ -105,6 +114,7 @@ public class ClipCalibracionService : IClipCalibracionService
             return lista;   // lo normal: el servicio pregunta cada 10 s y casi nunca hay pedidos
         var camaras = (await _unitOfWork.Camaras.GetListadoAsync(null, incluirInactivas: false, cancellationToken))
             .ToDictionary(c => c.CamaraId);
+        var conexiones = new ConexionesGrabador(_protector, _logger);
         foreach (var pedido in pedidos)
         {
             var camara = camaras.GetValueOrDefault(pedido.CamaraId);
@@ -118,9 +128,7 @@ public class ClipCalibracionService : IClipCalibracionService
                 RutaRtsp = ruta,
                 Canal = camara.NumeroCanalGrabador,
                 EnVivo = pedido.Desde == null,
-                Grabador = camara.Grabador is { } g
-                    ? new GrabadorConexionDto { Codigo = g.Codigo, Host = g.Host, PuertoRtsp = g.PuertoRtsp, Credencial = g.Credencial }
-                    : null
+                Grabador = conexiones.Armar(camara.Grabador)
             });
         }
         return lista;
@@ -227,6 +235,7 @@ public class ClipCalibracionService : IClipCalibracionService
         if (miradas.Count == 0)
             return [];   // lo normal: el servicio pregunta cada 2 s y casi nunca hay nadie mirando
         var lista = new List<ClipPendienteDto>();
+        var conexiones = new ConexionesGrabador(_protector, _logger);
         foreach (var camara in (await _unitOfWork.Camaras.GetListadoAsync(null, incluirInactivas: false, cancellationToken))
                      .Where(c => miradas.Contains(c.CamaraId)))
         {
@@ -238,9 +247,7 @@ public class ClipCalibracionService : IClipCalibracionService
                 RutaRtsp = ruta,
                 Canal = camara.NumeroCanalGrabador,
                 EnVivo = true,
-                Grabador = camara.Grabador is { } g
-                    ? new GrabadorConexionDto { Codigo = g.Codigo, Host = g.Host, PuertoRtsp = g.PuertoRtsp, Credencial = g.Credencial }
-                    : null
+                Grabador = conexiones.Armar(camara.Grabador)
             });
         }
         return lista;
@@ -269,8 +276,7 @@ public class ClipCalibracionService : IClipCalibracionService
     /// En vivo se lee el stream SECUNDARIO (más liviano) si la cámara va por canal; si tiene ruta propia, ésa. La foto
     /// sale con otra resolución pero el mismo encuadre: las zonas se dibujan en proporción.
     /// </summary>
-    public static string? RutaEnVivo(Camara c) =>
-        c.RutaRtsp ?? (c.NumeroCanalGrabador is { } canal ? StreamGrabador.Ruta(canal, StreamGrabador.Secundario) : null);
+    public static string? RutaEnVivo(Camara c) => CamaraReglas.RutaEfectiva(c, StreamGrabador.Secundario);
 
     // ===================== Ayudas =====================
 
