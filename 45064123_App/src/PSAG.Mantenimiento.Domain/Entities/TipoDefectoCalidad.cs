@@ -7,7 +7,8 @@ namespace PSAG.Mantenimiento.Domain.Entities;
 /// vacío: se carga desde Maestros cuando llegue la ficha de criterios del cliente (ver docs/CALIDAD.md).
 /// El detector lo identifica por el Codigo.
 /// </summary>
-public class TipoDefectoCalidad : CatalogoBase
+[CodigoCatalogo("un tipo de defecto", SinEspacios = true)]
+public class TipoDefectoCalidad : CatalogoBase, ICatalogoConCodigo
 {
     public int TipoDefectoCalidadId { get; set; }
 

@@ -21,7 +21,8 @@ namespace PSAG.Mantenimiento.Domain.Entities;
 /// <c>GET api/camaras/configuracion</c> y corre las habilitadas que detectan paradas o cuentan.
 /// </para>
 /// </summary>
-public class Camara : CatalogoBase
+[CodigoCatalogo("una cámara", SinEspacios = true)]
+public class Camara : CatalogoBase, ICatalogoConCodigo
 {
     public const int LargoCodigo = 30;
     public const int LargoNombre = 100;
@@ -134,7 +135,8 @@ public class Camara : CatalogoBase
 /// <c>{CarpetaCredenciales}\{Credencial}.env</c> en el servidor, y sólo las usa si el host de ese archivo es el mismo que
 /// <see cref="Host"/> (así, cambiar el host desde la web no puede mandar la clave a otro equipo).
 /// </summary>
-public class Grabador : CatalogoBase
+[CodigoCatalogo("un grabador", SinEspacios = true)]
+public class Grabador : CatalogoBase, ICatalogoConCodigo
 {
     public const int LargoCodigo = 30;
     public const int LargoNombre = 100;

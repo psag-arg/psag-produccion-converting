@@ -65,6 +65,8 @@ public class CamaraService : ICamaraService
         var motivo = await MotivoInvalidaAsync(camara, null, cancellationToken);
         if (motivo != null)
             return Result<CamaraDto>.Failure("VALIDATION", motivo);
+        if (await MotivoCodigoDuplicadoAsync(camara, null, cancellationToken) is { } duplicado)
+            return Result<CamaraDto>.Failure("CONFLICT", duplicado);
 
         await _unitOfWork.Camaras.AddAsync(camara, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
@@ -91,6 +93,8 @@ public class CamaraService : ICamaraService
                      "Para otra línea, dá de alta otra cámara.";
         if (motivo != null)
             return Result<CamaraDto>.Failure("VALIDATION", motivo);
+        if (await MotivoCodigoDuplicadoAsync(camara, camaraId, cancellationToken) is { } duplicado)
+            return Result<CamaraDto>.Failure("CONFLICT", duplicado);
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         _logger.LogInformation("Cámara {Codigo} actualizada por usuario {UsuarioId} (habilitada: {Habilitada}, activa: {Activo}, calibración cambiada: {Calibracion})",
@@ -168,6 +172,8 @@ public class CamaraService : ICamaraService
         Aplicar(grabador, request, usuarioId);
         if (await MotivoGrabadorInvalidoAsync(grabador, null, cancellationToken) is { } motivo)
             return Result<GrabadorDto>.Failure("VALIDATION", motivo);
+        if (await MotivoCodigoDuplicadoAsync(grabador, null, cancellationToken) is { } duplicado)
+            return Result<GrabadorDto>.Failure("CONFLICT", duplicado);
 
         await _unitOfWork.Grabadores.AddAsync(grabador, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
@@ -193,6 +199,8 @@ public class CamaraService : ICamaraService
             motivo = $"Lo usan {enUso} cámara(s) activa(s). Cambiales el grabador o desactivalas primero.";
         if (motivo != null)
             return Result<GrabadorDto>.Failure("VALIDATION", motivo);
+        if (await MotivoCodigoDuplicadoAsync(grabador, grabadorId, cancellationToken) is { } duplicado)
+            return Result<GrabadorDto>.Failure("CONFLICT", duplicado);
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         _logger.LogInformation("Grabador {Codigo} actualizado por usuario {UsuarioId} (host {HostAnterior} → {Host}, activo: {Activo})",
@@ -313,10 +321,6 @@ public class CamaraService : ICamaraService
                 return "El modelo de calidad no existe o está desactivado.";
         }
 
-        var existente = await _unitOfWork.Camaras.GetByCodigoAsync(c.Codigo, ct);
-        if (existente != null && existente.CamaraId != idActual)
-            return $"Ya hay una cámara con el código {c.Codigo} ({existente.Nombre}).";
-
         if (c.CuentaProduccionOficial && c.Magnitud != null
             && await _unitOfWork.Camaras.GetOficialAsync(c.LineaId, c.Magnitud, idActual, ct) is { } oficial)
             return $"La producción oficial de {EficienciaCamaraCalculador.Unidad(c.Magnitud)} de {linea.Nombre} ya la cuenta la cámara " +
@@ -324,14 +328,28 @@ public class CamaraService : ICamaraService
         return null;
     }
 
-    private async Task<string?> MotivoGrabadorInvalidoAsync(Grabador g, int? idActual, CancellationToken ct)
+    private static Task<string?> MotivoGrabadorInvalidoAsync(Grabador g, int? idActual, CancellationToken ct) =>
+        Task.FromResult(CamaraReglas.MotivoGrabadorInvalido(g));
+
+    /// <summary>Código que ya usa otra cámara (409). Sin código no hay nada que comparar: se genera al guardar (T-1118).</summary>
+    private async Task<string?> MotivoCodigoDuplicadoAsync(Camara c, int? idActual, CancellationToken ct)
     {
-        if (CamaraReglas.MotivoGrabadorInvalido(g) is { } motivo)
-            return motivo;
+        if (string.IsNullOrEmpty(c.Codigo))
+            return null;
+        var existente = await _unitOfWork.Camaras.GetByCodigoAsync(c.Codigo, ct);
+        return existente != null && existente.CamaraId != idActual
+            ? $"Ya hay una cámara con el código {c.Codigo} ({existente.Nombre})."
+            : null;
+    }
+
+    private async Task<string?> MotivoCodigoDuplicadoAsync(Grabador g, int? idActual, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(g.Codigo))
+            return null;
         var existente = await _unitOfWork.Grabadores.GetByCodigoAsync(g.Codigo, ct);
-        if (existente != null && existente.GrabadorId != idActual)
-            return $"Ya hay un grabador con el código {g.Codigo} ({existente.Nombre}).";
-        return null;
+        return existente != null && existente.GrabadorId != idActual
+            ? $"Ya hay un grabador con el código {g.Codigo} ({existente.Nombre})."
+            : null;
     }
 
     private async Task<bool> TieneDatosAsync(int camaraId, CancellationToken ct) =>

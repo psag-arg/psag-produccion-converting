@@ -33,6 +33,12 @@ public class ExceptionHandlingMiddleware
 
         var (statusCode, message, errors) = exception switch
         {
+            // T-1118: código de catálogo que ya usa otro registro ("Ya existe una línea con el código X").
+            PSAG.Mantenimiento.Domain.Common.CodigoDuplicadoException duplicado => (
+                HttpStatusCode.Conflict,
+                duplicado.Message,
+                new List<string>()
+            ),
             DomainException domainEx => (
                 HttpStatusCode.BadRequest,
                 domainEx.Message,

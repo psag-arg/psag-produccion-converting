@@ -8,7 +8,7 @@ namespace PSAG.Mantenimiento.Api.IntegrationTests;
 /// <summary>
 /// Fixture de la colección <see cref="ColeccionBaseDeDatos"/>: en modo SQL Server arma el esquema de la base de TEST
 /// UNA vez por corrida con los mismos scripts y en el mismo orden que producción (ver database/README.md, Desarrollo):
-/// <c>dev/limpiar_base_dev.sql</c>, 02–08, <c>dev/seed_previo_t798_maestros.sql</c>, 17, 18, 11, 12, 19–30, T-798 31–38, T-802 39–40, T-770 41–42, T-803 43, turno automático 44 y menú 45.
+/// <c>dev/limpiar_base_dev.sql</c>, 02–08, <c>dev/seed_previo_t798_maestros.sql</c>, 17, 18, 11, 12, 19–30, T-798 31–38, T-802 39–40, T-770 41–42, T-803 43, turno automático 44, menú 45, cámaras configurables 46 y clips de calibración 47.
 /// Cada script corre en su propia conexión, por lotes separados por <c>GO</c> (como <c>sqlcmd -I -b -f 65001</c>:
 /// QUOTED_IDENTIFIER ON, se corta en el primer error, UTF-8), con <c>USE [PSAG_Mantenimiento]</c> cambiado por la base de TEST.
 /// Con <c>PSAG_TEST_ESQUEMA=REUSAR</c> no se rearma si la base ya tiene el esquema (para iterar rápido; para entregar, rearmar).
