@@ -28,6 +28,13 @@ public static class HoraPlanta
         DateOnly.FromDateTime(Ahora(zona, instante).DateTime);
 
     /// <summary>Hora de pared de la planta, sin segundos (HH:mm), para buscar el turno.</summary>
+    /// <summary>
+    /// T-1143 (N6a): el día anterior en la planta (fecha calendario de la zona de la planta, no la del navegador ni la del
+    /// servidor). Es el período por defecto de Presupuesto vs. real: con la fecha de producción, trae T1, T2 y el T3 que
+    /// empezó ese día a las 21:00.
+    /// </summary>
+    public static DateOnly Ayer(TimeZoneInfo zona, DateTimeOffset? instante = null) => Hoy(zona, instante).AddDays(-1);
+
     public static TimeOnly HoraMinuto(TimeZoneInfo zona, DateTimeOffset? instante = null)
     {
         var ahora = Ahora(zona, instante);

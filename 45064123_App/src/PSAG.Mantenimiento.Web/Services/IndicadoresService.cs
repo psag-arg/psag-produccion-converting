@@ -9,7 +9,8 @@ namespace PSAG.Mantenimiento.Web.Services;
 public interface IIndicadoresService
 {
     /// <summary>Presupuesto vs. real entre dos fechas de producción, agrupado por turno, dia, producto o linea.</summary>
-    Task<PresupuestoRealDto> GetProduccionAsync(DateOnly desde, DateOnly hasta, int? lineaId = null, int? productoMaestroId = null, string agrupar = "turno");
+    /// <remarks>T-1143 (N6a): sin fechas (null), la API usa AYER en hora de planta y devuelve el Desde/Hasta usado.</remarks>
+    Task<PresupuestoRealDto> GetProduccionAsync(DateOnly? desde, DateOnly? hasta, int? lineaId = null, int? productoMaestroId = null, string agrupar = "turno");
 
     /// <summary>Detalle de un turno de producción (tramos, objetivo, real, eficiencia, paradas que cuentan). Lanza si la API falla.</summary>
     Task<IndicadoresTurnoDto> GetTurnoAsync(long turnoProduccionId);
@@ -23,14 +24,16 @@ public class IndicadoresService : IIndicadoresService
 
     private static string Fecha(DateOnly f) => f.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
-    public async Task<PresupuestoRealDto> GetProduccionAsync(DateOnly desde, DateOnly hasta, int? lineaId = null, int? productoMaestroId = null, string agrupar = "turno")
+    public async Task<PresupuestoRealDto> GetProduccionAsync(DateOnly? desde, DateOnly? hasta, int? lineaId = null, int? productoMaestroId = null, string agrupar = "turno")
     {
-        var query = new List<string> { $"desde={Fecha(desde)}", $"hasta={Fecha(hasta)}", $"agrupar={Uri.EscapeDataString(agrupar)}" };
+        var query = new List<string> { $"agrupar={Uri.EscapeDataString(agrupar)}" };
+        if (desde is { } d) query.Add($"desde={Fecha(d)}");
+        if (hasta is { } h) query.Add($"hasta={Fecha(h)}");
         if (lineaId.HasValue) query.Add($"lineaId={lineaId}");
         if (productoMaestroId.HasValue) query.Add($"productoMaestroId={productoMaestroId}");
         var response = await _httpClient.GetAsync("api/indicadores/produccion?" + string.Join("&", query));
         await ApiErrores.AsegurarExitoAsync(response);
-        return await response.Content.ReadFromJsonAsync<PresupuestoRealDto>() ?? new PresupuestoRealDto { Desde = desde, Hasta = hasta };
+        return await response.Content.ReadFromJsonAsync<PresupuestoRealDto>() ?? new PresupuestoRealDto { Desde = desde ?? default, Hasta = hasta ?? default };
     }
 
     public async Task<IndicadoresTurnoDto> GetTurnoAsync(long turnoProduccionId)

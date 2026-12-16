@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PSAG.Mantenimiento.Application.DTOs.Produccion;
 using PSAG.Mantenimiento.Application.Services.Interfaces;
+using PSAG.Mantenimiento.Domain.Services;
 
 namespace PSAG.Mantenimiento.Api.Controllers;
 
@@ -19,7 +20,13 @@ public class IndicadoresController : ApiControllerBase
 {
     private readonly IIndicadoresService _servicio;
 
-    public IndicadoresController(IIndicadoresService servicio) => _servicio = servicio;
+    private readonly TimeZoneInfo _zonaPlanta;
+
+    public IndicadoresController(IIndicadoresService servicio, TimeZoneInfo zonaPlanta)
+    {
+        _servicio = servicio;
+        _zonaPlanta = zonaPlanta;
+    }
 
     /// <summary>Detalle de un turno de producción: tramos, objetivo, real, eficiencia, velocidad y minutos de parada que cuentan.</summary>
     [HttpGet("turno/{turnoProduccionId:long}")]
@@ -36,18 +43,21 @@ public class IndicadoresController : ApiControllerBase
     /// <summary>
     /// Presupuesto vs. real entre desde y hasta (fecha de producción), opcionalmente de una línea y de un producto,
     /// agrupado por turno (por defecto), dia, producto o linea. Sumas, nunca promedios de %. "Sin datos" nunca es 0.
+    /// T-1143 (N6a): sin fechas, desde = hasta = AYER en hora de planta (<see cref="HoraPlanta.Ayer"/>); con una sola, el
+    /// período es ese día. La respuesta trae el Desde/Hasta usado (la pantalla lo muestra en los filtros).
     /// </summary>
     [HttpGet("produccion")]
     [ProducesResponseType(typeof(PresupuestoRealDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [Permiso(Opciones.ProduccionPresupuestoReal, AccionPermiso.Ver)]
     public async Task<IActionResult> GetProduccion(
-        [FromQuery] DateOnly desde, [FromQuery] DateOnly hasta, [FromQuery] int? lineaId, [FromQuery] int? productoMaestroId,
+        [FromQuery] DateOnly? desde, [FromQuery] DateOnly? hasta, [FromQuery] int? lineaId, [FromQuery] int? productoMaestroId,
         [FromQuery] string? agrupar)
     {
+        var ayer = HoraPlanta.Ayer(_zonaPlanta);
         var resultado = await _servicio.ObtenerProduccionAsync(new IndicadoresProduccionFiltro
         {
-            Desde = desde, Hasta = hasta, LineaId = lineaId, ProductoMaestroId = productoMaestroId, Agrupar = agrupar
+            Desde = desde ?? hasta ?? ayer, Hasta = hasta ?? desde ?? ayer, LineaId = lineaId, ProductoMaestroId = productoMaestroId, Agrupar = agrupar
         });
         return resultado.IsFailure ? ProblemaDe(resultado, "No se pudo calcular el presupuesto vs. real") : Ok(resultado.Value);
     }

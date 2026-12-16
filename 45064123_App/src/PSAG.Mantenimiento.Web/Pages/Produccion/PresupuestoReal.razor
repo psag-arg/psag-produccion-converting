@@ -32,11 +32,11 @@
             </div>
             <div>
                 <label class="form-label small mb-1">Desde</label>
-                <input type="date" class="form-control form-control-sm" @bind="desde" />
+                <input type="date" id="pr-desde" class="form-control form-control-sm" @bind="desde" />
             </div>
             <div>
                 <label class="form-label small mb-1">Hasta</label>
-                <input type="date" class="form-control form-control-sm" @bind="hasta" />
+                <input type="date" id="pr-hasta" class="form-control form-control-sm" @bind="hasta" />
             </div>
             <div>
                 <label class="form-label small mb-1">Agrupar por</label>
@@ -46,7 +46,7 @@
                     <option value="producto">Producto</option>
                 </select>
             </div>
-            <button class="btn btn-primary btn-sm" @onclick="@(async () => await Cargar())"><i class="bi bi-arrow-clockwise me-1"></i>Ver</button>
+            <button class="btn btn-primary btn-sm" id="pr-ver" @onclick="@(async () => await Cargar())"><i class="bi bi-arrow-clockwise me-1"></i>Ver</button>
         </div>
     </div>
 
@@ -185,8 +185,12 @@
 
     private List<LineaDto> lineas = [];
     private int lineaId;
-    private DateOnly desde = DateOnly.FromDateTime(DateTime.Today.AddDays(-6));
-    private DateOnly hasta = DateOnly.FromDateTime(DateTime.Today);
+    // T-1143 (N6a): por defecto Desde = Hasta = AYER en hora de planta, que lo decide la API (no el reloj del navegador):
+    // la primera consulta va sin fechas y los filtros toman el Desde/Hasta que usó la API. Siguen siendo editables.
+    // Estos valores son sólo el respaldo si la API no responde.
+    private DateOnly desde = DateOnly.FromDateTime(DateTime.Today.AddDays(-1));
+    private DateOnly hasta = DateOnly.FromDateTime(DateTime.Today.AddDays(-1));
+    private bool fechasDeLaApi;
     private string agrupar = "turno";
     private PresupuestoRealDto? datos;
     private FilaPresupuestoRealDto? filaDetalle;   // T-803: turno abierto en el modal
@@ -229,7 +233,16 @@
         var linea = lineaId > 0 ? lineaId : (int?)null;
         try
         {
-            datos = await IndicadoresService.GetProduccionAsync(desde, hasta, linea, agrupar: agrupar);
+            if (!fechasDeLaApi)
+            {
+                datos = await IndicadoresService.GetProduccionAsync(null, null, linea, agrupar: agrupar);
+                (desde, hasta) = (datos.Desde, datos.Hasta);
+                fechasDeLaApi = true;
+            }
+            else
+            {
+                datos = await IndicadoresService.GetProduccionAsync(desde, hasta, linea, agrupar: agrupar);
+            }
         }
         catch (HttpRequestException ex)
         {
