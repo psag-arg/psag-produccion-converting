@@ -133,7 +133,7 @@
             return;
         cerrando = true;
         timer?.Dispose();
-        await AuthService.LogoutAsync();
+        await AuthService.LogoutAsync(turnoTerminado: true);
         Navigation.NavigateTo(RutasLogin.TurnoTerminado, forceLoad: true);
     }
 

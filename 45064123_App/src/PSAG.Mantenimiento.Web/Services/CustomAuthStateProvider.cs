@@ -17,6 +17,11 @@ public class CustomAuthStateProvider : AuthenticationStateProvider
     /// </summary>
     public bool SesionVencida { get; private set; }
 
+    /// <summary>T-1143 (2b): la sesión se cerró porque terminó el turno del operario (el login avisa "Terminó tu turno").</summary>
+    public bool TurnoTerminado { get; private set; }
+
+    public void MarcarTurnoTerminado() => TurnoTerminado = true;
+
     public CustomAuthStateProvider(ILocalStorageService localStorage, HttpClient httpClient)
     {
         _localStorage = localStorage;
@@ -65,6 +70,7 @@ public class CustomAuthStateProvider : AuthenticationStateProvider
     public void NotifyUserAuthentication(string token)
     {
         SesionVencida = false;
+        TurnoTerminado = false;
         _httpClient.DefaultRequestHeaders.Authorization =
             new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
 

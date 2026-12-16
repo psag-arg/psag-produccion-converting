@@ -59,8 +59,10 @@ public class AuthService : IAuthService
         }
     }
 
-    public async Task LogoutAsync()
+    public async Task LogoutAsync(bool turnoTerminado = false)
     {
+        if (turnoTerminado)
+            (_authStateProvider as CustomAuthStateProvider)?.MarcarTurnoTerminado();
         // T-1143 (2b): avisa a la API (revoca el refresh token). Si falla (sin conexión, token ya vencido) se sale igual.
         try
         {

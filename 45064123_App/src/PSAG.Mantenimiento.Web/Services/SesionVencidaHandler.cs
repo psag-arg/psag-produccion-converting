@@ -39,9 +39,12 @@ public class SesionVencidaHandler : DelegatingHandler
             var texto = await response.Content.ReadAsStringAsync(cancellationToken);
             var navegacion = _servicios.GetRequiredService<NavigationManager>();
             var actual = "/" + navegacion.ToBaseRelativePath(navegacion.Uri);
-            if (texto.Contains(CodigoTurnoTerminado, StringComparison.Ordinal))
+            var auth = _servicios.GetRequiredService<CustomAuthStateProvider>();
+            if (auth.TurnoTerminado || texto.Contains(CodigoTurnoTerminado, StringComparison.Ordinal))
             {
-                await _servicios.GetRequiredService<IAuthService>().LogoutAsync();
+                // También las llamadas que quedaron en vuelo cuando se cerró la sesión por fin de turno (ya sin token).
+                if (!auth.TurnoTerminado)
+                    await _servicios.GetRequiredService<IAuthService>().LogoutAsync(turnoTerminado: true);
                 if (!actual.StartsWith("/login", StringComparison.OrdinalIgnoreCase))
                     navegacion.NavigateTo(RutasLogin.TurnoTerminado, forceLoad: true);
                 return response;

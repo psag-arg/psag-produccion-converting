@@ -126,4 +126,16 @@ public class CierreSesionTurnoTests : TestContext
         var cut = RenderComponent<Login>();
         Assert.Contains("Terminó tu turno", cut.Find("[data-testid=aviso-turno-terminado]").TextContent);
     }
+
+    [Fact]
+    public void PaginaProtegidaDespuesDelCierrePorTurno_VaAlLoginConTerminoTuTurno_NoASesionVencida()
+    {
+        // Llamadas y páginas en vuelo cuando se cerró la sesión por fin de turno (DEV: ganaba "sesión vencida").
+        var proveedor = new CustomAuthStateProvider(Falso<Blazored.LocalStorage.ILocalStorageService>.Crear().Servicio, new HttpClient());
+        proveedor.MarcarTurnoTerminado();
+        Services.AddSingleton(proveedor);
+        Services.GetRequiredService<FakeNavigationManager>().NavigateTo("produccion/inicio-turno");
+        RenderComponent<RedirectToLogin>();
+        Assert.EndsWith(RutasLogin.TurnoTerminado, Uri);
+    }
 }

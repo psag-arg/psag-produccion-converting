@@ -3,7 +3,12 @@ namespace PSAG.Mantenimiento.Web.Services;
 public interface IAuthService
 {
     Task<LoginResult> LoginAsync(string username, string password);
-    Task LogoutAsync();
+    /// <summary>
+    /// Cierra la sesión (avisa a la API, que revoca el refresh token, y borra el token local). T-1143 (2b): con
+    /// <paramref name="turnoTerminado"/>, la sesión terminó con el turno: cualquier redirección al login que dispare el
+    /// cierre (401 de llamadas en vuelo, páginas protegidas) va a "Terminó tu turno" y no a "sesión vencida".
+    /// </summary>
+    Task LogoutAsync(bool turnoTerminado = false);
     Task<string?> GetTokenAsync();
     Task<bool> IsAuthenticatedAsync();
 }

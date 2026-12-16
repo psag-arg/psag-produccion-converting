@@ -6,7 +6,9 @@
     protected override void OnInitialized()
     {
         var actual = "/" + Navigation.ToBaseRelativePath(Navigation.Uri);
-        var destino = AuthStateProvider.SesionVencida ? RutasLogin.SesionVencida(actual) : RutasLogin.ConVolver(actual);
+        // T-1143 (2b): si la sesión se cerró por fin de turno, al login con "Terminó tu turno" (sin pantalla a la que volver).
+        var destino = AuthStateProvider.TurnoTerminado ? RutasLogin.TurnoTerminado
+            : AuthStateProvider.SesionVencida ? RutasLogin.SesionVencida(actual) : RutasLogin.ConVolver(actual);
         Navigation.NavigateTo(destino, true);
     }
 }
