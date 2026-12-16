@@ -164,4 +164,18 @@ public static class TableroIndicadoresReglas
     /// </summary>
     public static bool AlcanzaLinea(IEnumerable<string> roles, IReadOnlyCollection<int> lineasAsignadas, int lineaId) =>
         TurnoProduccionReglas.PuedeCorregir(true, roles, lineasAsignadas, lineaId);
+
+    /// <summary>
+    /// T-1143 (2d) · Alcance por línea del tablero ajeno (gerencial y por línea), UNA sola regla para la lista de turnos
+    /// (<c>ListarTurnosAsync</c>) y para abrir un turno (<c>AlcanzaAsync</c>): el obligado a turno y el que es sólo operario
+    /// ven SÓLO sus líneas asignadas (sin líneas asignadas, ninguna); el resto, <see cref="AlcanzaLinea"/>.
+    /// </summary>
+    public static bool AlcanzaLineaAjena(IEnumerable<string> roles, IReadOnlyCollection<int> lineasAsignadas, int lineaId, bool obligadoATurno)
+    {
+        var lista = roles.ToList();
+        var soloOperario = lista.Contains(Common.RolesSistema.Operario)
+                           && !lista.Any(r => r is Common.RolesSistema.Administrador or Common.RolesSistema.Mantenimiento
+                               or Common.RolesSistema.Supervisor or Common.RolesSistema.Gerencia);
+        return obligadoATurno || soloOperario ? lineasAsignadas.Contains(lineaId) : AlcanzaLinea(lista, lineasAsignadas, lineaId);
+    }
 }

@@ -48,7 +48,15 @@ public sealed class TableroHub : Hub
                 .FirstOrDefault()?.TurnoProduccionId;
         // T-770 iteración 2: el tablero gerencial también sigue en línea los turnos en curso que mira.
         var puedeVer = permisos.Tiene(Opciones.ProduccionTablero, AccionPermiso.Ver) || permisos.Tiene(Opciones.ProduccionTableroGerencial, AccionPermiso.Ver);
-        if (!TableroReglas.PuedeSeguir(puedeVer, permisos.ObligadoATurno, propio, turnoProduccionId))
+        // T-1143 (2d): el obligado con el gerencial mira (sólo lectura) turnos de sus líneas asignadas.
+        var lecturaDeSuLinea = false;
+        if (permisos.ObligadoATurno && propio != turnoProduccionId && permisos.Tiene(Opciones.ProduccionTableroGerencial, AccionPermiso.Ver))
+        {
+            var pedido = await _unitOfWork.TurnosProduccion.GetByIdAsync(turnoProduccionId, Context.ConnectionAborted);
+            var lineas = await _unitOfWork.OperadoresLinea.GetLineaIdsAsync(usuarioId, Context.ConnectionAborted);
+            lecturaDeSuLinea = pedido != null && lineas.Contains(pedido.LineaId);
+        }
+        if (!TableroReglas.PuedeSeguir(puedeVer, permisos.ObligadoATurno, propio, turnoProduccionId, lecturaDeSuLinea))
             throw new HubException("No podés seguir ese turno.");
         await Groups.AddToGroupAsync(Context.ConnectionId, TableroReglas.GrupoTurno(turnoProduccionId), Context.ConnectionAborted);
     }

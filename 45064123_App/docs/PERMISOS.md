@@ -106,6 +106,15 @@ en la matriz migrada, sólo OPERARIO) trabaja siempre dentro de un turno de prod
      con las detenciones **declaradas** (estado distinto de PENDIENTE_JUSTIFICACION) de sus líneas asignadas, de turnos
      que no son el actual. Lleva `[SinAjusteAlTurno]` (el filtro no le fija fechas, línea ni turno: la acción hace su propio
      alcance) y `[PermitidoEnTolerancia(SoloLectura = true)]`.
+   - **T-1143 (2d)** · *Tablero gerencial* para el operario: si su rol tiene VER de `PRODUCCION.TABLERO_GERENCIAL`
+     (**configuración**: Configuración → Roles y permisos; la matriz migrada y los scripts NO se lo dan), con su turno
+     abierto usa fecha, línea y turno: `GET api/tablero/turnos` lista SÓLO sus líneas asignadas y
+     `GET api/tablero/turno?turnoProduccionId=` le abre cualquier turno de esas líneas en **sólo lectura** con
+     `PuedeDeclarar = false` (otra línea: 403 "Línea no asignada"). Su propio turno, como siempre (editable). Las dos
+     acciones llevan `[SinAjusteAlTurno]`. Sin el permiso: como antes (su turno). El hub de SignalR también le deja seguir
+     esos turnos. Alcance por línea del tablero ajeno con UNA regla (`TableroIndicadoresReglas.AlcanzaLineaAjena`) para la
+     lista y para abrir: el obligado y el que es sólo operario, sus líneas (**sin líneas asignadas, ninguna**: antes la
+     lista mostraba todas y al abrir daba 403); supervisor y gerencia sin líneas, todas (sin cambios).
    - **T-1143** · `GET api/detenciones/{id}` (sólo esa lectura, `[DelTurno(..., LecturaEnSusLineas = true)]`): puede VER
      una detención de otro turno si es de una de sus líneas asignadas (el modal de sólo lectura de "otros turnos", de las
      declaraciones de la línea y del tablero gerencial). El análisis, las notas y toda escritura siguen atados a su turno.

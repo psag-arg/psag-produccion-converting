@@ -333,10 +333,11 @@ public class TableroService : ITableroService
     }
 
     public async Task<TurnosTableroDto> ListarTurnosAsync(DateOnly fecha, IReadOnlyCollection<string> roles, IReadOnlyCollection<int> lineasAsignadas,
-        CancellationToken cancellationToken = default)
+        bool obligadoATurno = false, CancellationToken cancellationToken = default)
     {
+        // T-1143 (2d): la misma regla que al abrir un turno (el operario, sólo sus líneas; sin líneas, ninguna).
         var lineas = (await _unitOfWork.Lineas.GetActivasAsync(cancellationToken))
-            .Where(l => TableroIndicadoresReglas.AlcanzaLinea(roles, lineasAsignadas, l.LineaId))
+            .Where(l => TableroIndicadoresReglas.AlcanzaLineaAjena(roles, lineasAsignadas, l.LineaId, obligadoATurno))
             .OrderBy(l => l.Orden).ThenBy(l => l.Nombre)
             .ToList();
         var ids = lineas.Select(l => l.LineaId).ToList();

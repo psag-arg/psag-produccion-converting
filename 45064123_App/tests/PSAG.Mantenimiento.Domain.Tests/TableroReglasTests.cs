@@ -17,6 +17,13 @@ public class TableroReglasTests
     public void PuedeSeguir(bool permiso, bool obligado, long? propio, long pedido, bool esperado) =>
         Assert.Equal(esperado, TableroReglas.PuedeSeguir(permiso, obligado, propio, pedido));
 
+    [Theory]
+    [InlineData(true, 7L, 9L, true, true)]     // T-1143 (2d): obligado con el gerencial, turno de su línea
+    [InlineData(true, 7L, 9L, false, false)]   // turno de otra línea (o sin el gerencial): no
+    [InlineData(false, null, 9L, true, true)]  // no obligado: como siempre
+    public void T1143_PuedeSeguir_ElObligadoConElGerencialSigueTurnosDeSusLineas(bool obligado, long? propio, long pedido, bool deSuLinea, bool esperado) =>
+        Assert.Equal(esperado, TableroReglas.PuedeSeguir(true, obligado, propio, pedido, deSuLinea));
+
     [Fact]
     public void GrupoTurno() => Assert.Equal("turno-42", TableroReglas.GrupoTurno(42));
 

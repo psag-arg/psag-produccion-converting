@@ -135,4 +135,25 @@ public class TableroIndicadoresReglasTests
     [InlineData(RolesSistema.Gerencia, new int[0], 1, true)]
     public void AlcanzaLinea_ReglaDeT802(string rol, int[] lineas, int linea, bool esperado) =>
         Assert.Equal(esperado, TableroIndicadoresReglas.AlcanzaLinea([rol], lineas, linea));
+
+    /// <summary>
+    /// T-1143 (2d): una sola regla para la lista de turnos del gerencial y para abrir uno. El obligado a turno y el que es
+    /// sólo operario: sus líneas (sin líneas, NINGUNA, antes la lista mostraba todas y abrir daba 403). El resto, T-802.
+    /// </summary>
+    [Theory]
+    [InlineData(RolesSistema.Operario, new int[0], 1, true, false)]   // obligado sin líneas: ninguna
+    [InlineData(RolesSistema.Operario, new int[0], 1, false, false)]  // sólo operario sin líneas: ninguna
+    [InlineData(RolesSistema.Operario, new[] { 1, 2 }, 2, true, true)]
+    [InlineData(RolesSistema.Operario, new[] { 1, 2 }, 3, true, false)]
+    [InlineData(RolesSistema.Supervisor, new int[0], 3, false, true)] // supervisor sin líneas: todas (como antes)
+    [InlineData(RolesSistema.Supervisor, new[] { 2 }, 3, false, false)]
+    [InlineData(RolesSistema.Gerencia, new int[0], 3, false, true)]
+    [InlineData(RolesSistema.Administrador, new[] { 2 }, 3, false, true)]
+    [InlineData(RolesSistema.Supervisor, new[] { 2 }, 3, true, false)] // rol configurado como obligado: sus líneas
+    public void T1143_AlcanzaLineaAjena_ListaYTurnoConLaMismaRegla(string rol, int[] lineas, int linea, bool obligado, bool esperado) =>
+        Assert.Equal(esperado, TableroIndicadoresReglas.AlcanzaLineaAjena([rol], lineas, linea, obligado));
+
+    [Fact]
+    public void T1143_AlcanzaLineaAjena_OperarioConOtroRolGlobal_UsaLaReglaDelOtro() =>
+        Assert.True(TableroIndicadoresReglas.AlcanzaLineaAjena([RolesSistema.Operario, RolesSistema.Supervisor], [], 5, false));
 }

@@ -17,5 +17,5 @@ public interface ITableroService
     /// todas si no tiene asignadas) y sus turnos de producción de la fecha (en curso o cerrados).
     /// </summary>
     Task<TurnosTableroDto> ListarTurnosAsync(DateOnly fecha, IReadOnlyCollection<string> roles, IReadOnlyCollection<int> lineasAsignadas,
-        CancellationToken cancellationToken = default);
+        bool obligadoATurno = false, CancellationToken cancellationToken = default);
 }

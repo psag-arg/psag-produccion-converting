@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using PSAG.Mantenimiento.Application.DTOs.Produccion;
 using PSAG.Mantenimiento.Domain.Common;
 using PSAG.Mantenimiento.Domain.Entities;
@@ -328,6 +329,101 @@ public sealed class TableroApiTests : IDisposable
 
         // Ni el listado del gerencial
         Assert.Equal(HttpStatusCode.Forbidden, (await Operario().GetAsync("api/tablero/turnos")).StatusCode);
+    }
+
+    /// <summary>T-1143 (2d): da VER del tablero gerencial al rol OPERARIO (en producción es configuración, no script).</summary>
+    private async Task DarGerencialAlOperarioAsync()
+    {
+        var admin = _api.Cliente("admin-2d", RolesSistema.Administrador);
+        var config = await admin.GetFromJsonAsync<PSAG.Mantenimiento.Application.DTOs.Permisos.ConfiguracionPermisosDto>("api/permisos/roles");
+        var dto = config!.Roles.Single(r => r.Nombre == RolesSistema.Operario);
+        var permisos = dto.Permisos.Where(p => p.Codigo != PSAG.Mantenimiento.Domain.Permisos.Opciones.ProduccionTableroGerencial).ToList();
+        permisos.Add(PSAG.Mantenimiento.Application.DTOs.Permisos.PermisoOpcionDto.De(
+            PSAG.Mantenimiento.Domain.Permisos.Opciones.ProduccionTableroGerencial, PSAG.Mantenimiento.Domain.Permisos.AccionPermiso.Ver));
+        var r = await admin.PutAsJsonAsync($"api/permisos/roles/{dto.RoleId}", new PSAG.Mantenimiento.Application.DTOs.Permisos.GuardarPermisosRolRequest
+        {
+            ObligadoATurno = dto.ObligadoATurno, Descripcion = dto.Descripcion, Permisos = permisos
+        });
+        Assert.True(r.IsSuccessStatusCode, await r.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task T1143_2d_ElOperarioConElGerencial_VeLosTurnosDeSusLineas_SoloLectura_SinDeclarar()
+    {
+        var turno = await AbrirAsync();   // su turno, en la línea 1 (tiene la 1 y la 2)
+        CargarDatos(turno.TurnoProduccionId);
+        long ayerL2, ayerL3;
+        DateOnly fecha;
+        using (var ctx = _api.NuevoContexto())
+        {
+            var tp = ctx.TurnosProduccion.Single(t => t.TurnoProduccionId == turno.TurnoProduccionId);
+            fecha = tp.FechaProduccion;
+            ayerL2 = ctx.TurnoProduccionId(_linea2, tp.TurnoId, fecha.AddDays(-1));
+            ayerL3 = ctx.TurnoProduccionId(_linea3, tp.TurnoId, fecha.AddDays(-1));
+        }
+        await DarGerencialAlOperarioAsync();
+        var op = Operario();
+
+        // Lista del gerencial: SÓLO sus líneas (la fecha que pide, no la de su turno)
+        var lista = await op.GetFromJsonAsync<TurnosTableroDto>($"api/tablero/turnos?fecha={fecha.AddDays(-1):yyyy-MM-dd}");
+        Assert.Equal(fecha.AddDays(-1), lista!.Fecha);
+        Assert.Equal([_linea1, _linea2], lista.Lineas.Select(l => l.LineaId).OrderBy(x => x).ToArray());
+        Assert.Contains(lista.Turnos, t => t.TurnoProduccionId == ayerL2);
+        Assert.DoesNotContain(lista.Turnos, t => t.TurnoProduccionId == ayerL3);
+
+        // Otro turno de su línea: sólo lectura, sin declarar
+        var r = await op.GetAsync($"api/tablero/turno?turnoProduccionId={ayerL2}");
+        Assert.True(r.StatusCode == HttpStatusCode.OK, await r.Content.ReadAsStringAsync());
+        var otro = (await r.Content.ReadFromJsonAsync<TableroTurnoDto>())!;
+        Assert.Equal(ayerL2, otro.TurnoProduccionId);
+        Assert.True(otro.SoloLectura);
+        Assert.False(otro.PuedeDeclarar);
+
+        // Turno de una línea que no es suya: 403; inexistente: 404
+        var ajeno = await op.GetAsync($"api/tablero/turno?turnoProduccionId={ayerL3}");
+        Assert.Equal(HttpStatusCode.Forbidden, ajeno.StatusCode);
+        Assert.Contains("Línea no asignada", await ajeno.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.NotFound, (await op.GetAsync("api/tablero/turno?turnoProduccionId=999999")).StatusCode);
+
+        // Su propio turno, como siempre (editable, declara)
+        var propio = (await (await op.GetAsync($"api/tablero/turno?turnoProduccionId={turno.TurnoProduccionId}")).Content.ReadFromJsonAsync<TableroTurnoDto>())!;
+        Assert.False(propio.SoloLectura);
+        Assert.True(propio.PuedeDeclarar);
+        var sinPedir = (await (await op.GetAsync("api/tablero/turno")).Content.ReadFromJsonAsync<TableroTurnoDto>())!;
+        Assert.Equal(turno.TurnoProduccionId, sinPedir.TurnoProduccionId);
+
+        // Las detenciones de ese turno se ven (modal de sólo lectura) pero no se declaran
+        long det;
+        using (var ctx = _api.NuevoContexto())
+        {
+            var d = new Detencion
+            {
+                Codigo = "DET-2D-L2", LineaId = _linea2, TurnoProduccionId = ayerL2, OrigenTiempo = OrigenTiempo.CALCULADO,
+                Descripcion = string.Empty, EstadoActual = EstadoDetencion.PENDIENTE_JUSTIFICACION, OrigenRegistro = OrigenRegistroDetencion.CAMARA,
+                FechaHoraParada = DateTimeOffset.UtcNow.AddDays(-1), CreadoPorUsuarioId = "SISTEMA-CAMARA", ModificadoPorUsuarioId = "SISTEMA-CAMARA"
+            };
+            ctx.Detenciones.Add(d);
+            await ctx.SaveChangesAsync();
+            det = d.DetencionId;
+        }
+        Assert.Equal(HttpStatusCode.OK, (await op.GetAsync($"api/detenciones/{det}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await op.GetAsync($"api/detenciones/{det}/declaracion")).StatusCode);
+    }
+
+    [Fact]
+    public async Task T1143_2d_SinLineasAsignadas_NoVeNinguna_ComoAlAbrirUnTurno()
+    {
+        await using var scope = _api.Services.CreateAsyncScope();
+        var tablero = scope.ServiceProvider.GetRequiredService<PSAG.Mantenimiento.Application.Services.Interfaces.ITableroService>();
+        var hoy = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(-3));
+
+        var operario = await tablero.ListarTurnosAsync(hoy, [RolesSistema.Operario], [], obligadoATurno: true);
+        Assert.Empty(operario.Lineas);
+        var operarioNoObligado = await tablero.ListarTurnosAsync(hoy, [RolesSistema.Operario], []);
+        Assert.Empty(operarioNoObligado.Lineas);
+        // Supervisor y gerencia sin líneas: todas (regla de T-802, sin cambios)
+        Assert.NotEmpty((await tablero.ListarTurnosAsync(hoy, [RolesSistema.Supervisor], [])).Lineas);
+        Assert.NotEmpty((await tablero.ListarTurnosAsync(hoy, [RolesSistema.Gerencia], [])).Lineas);
     }
 
     [Fact]

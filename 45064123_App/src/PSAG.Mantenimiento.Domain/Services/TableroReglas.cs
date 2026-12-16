@@ -22,7 +22,14 @@ public static class TableroReglas
     /// además, sólo el suyo (el turno abierto en el que es el operador vigente).
     /// </summary>
     public static bool PuedeSeguir(bool tienePermiso, bool obligadoATurno, long? turnoPropio, long turnoPedido) =>
-        tienePermiso && (!obligadoATurno || turnoPropio == turnoPedido);
+        PuedeSeguir(tienePermiso, obligadoATurno, turnoPropio, turnoPedido, lecturaGerencialDeSuLinea: false);
+
+    /// <summary>
+    /// T-1143 (2d): el obligado a turno con el tablero gerencial también sigue (sólo para refrescar lo que mira) un turno
+    /// de una de sus líneas asignadas.
+    /// </summary>
+    public static bool PuedeSeguir(bool tienePermiso, bool obligadoATurno, long? turnoPropio, long turnoPedido, bool lecturaGerencialDeSuLinea) =>
+        tienePermiso && (!obligadoATurno || turnoPropio == turnoPedido || lecturaGerencialDeSuLinea);
 
     /// <summary>
     /// "Sin datos" de la cámara con el turno abierto: el último dato recibido es de hace más de
