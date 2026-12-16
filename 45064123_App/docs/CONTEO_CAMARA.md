@@ -523,17 +523,24 @@ habilitada.
 
 ### 12.2 Conexión: grabador, canal y stream
 
-- **Grabadores** (`CAM_Grabadores`, Maestros → Cámaras → Grabadores): código, IP o nombre, puerto RTSP y
-  **credencial**: el nombre del archivo `.env` del servidor (ej. `nvr` → `C:\PSAG\secretos\nvr.env`, con `NVR=`,
-  `NVR_USER=`, `NVR_PASS=`). **Las claves nunca están en la base ni en la web.**
-- Seguridad: el servicio sólo usa la clave si el `NVR=` del archivo es el mismo host que el grabador de Maestros. Si
-  alguien cambia la IP en la web, la cámara no arranca (alerta SIN_CONFIGURACION) en vez de mandar la clave a otro equipo.
-  La credencial sólo admite letras, números, `-` y `_` (no rutas); la ruta RTSP sólo la ruta (sin `rtsp://`, usuario,
-  `@`, `..` ni `//`).
-- Cámara **con grabador**: el servicio usa host, puerto y la ruta de Maestros (`/Streaming/Channels/{canal}01`, o `02`
-  con stream secundario, o la ruta propia).
-- Cámara **sin grabador**: como antes del 46 (el archivo de credenciales del `appsettings` y el canal de Maestros si la
-  entrada local no trae ruta).
+- **Grabadores** (`CAM_Grabadores`, Maestros → Cámaras → Grabadores): código, **tipo** (NVR IP o DVR analógico),
+  **host/IP**, puerto RTSP y **credenciales**. Desde el script 48 (T-1150) cada grabador tiene su **usuario y clave**
+  (la clave cifrada en la base, ver 12.9); el archivo `.env` del servidor queda como **respaldo**. Detalle en 12.9.
+- **Host y clave van juntos.** Con usuario y clave de la base se usa el host de Maestros (cambiar la IP obliga a volver a
+  cargar la clave). Con el `.env` de respaldo, la clave sólo se usa si el `NVR=` del archivo es el host del grabador; si
+  no, la cámara no arranca y avisa con SIN_CONFIGURACION ("no es el del archivo de credenciales"). Así, cambiar la IP de
+  un grabador en Maestros nunca manda la clave de un archivo a otro equipo. Por eso Tango 1 y Tango 3 no andaban con un
+  único `nvr.env` (el del .67): necesitan usuario y clave en Maestros o un archivo propio con su `NVR=`.
+- Host: se acepta `172.16.9.68`, `http://172.16.9.68` o `172.16.9.68:554` (se guarda el host; un puerto explícito sin
+  protocolo o con `rtsp://` pasa a *Puerto RTSP*; el `:80` de un `http://` es la web del grabador y se ignora). No se
+  acepta usuario ni clave en el host (`usuario@...`).
+- La credencial (archivo) sólo admite letras, números, `-` y `_` (no rutas); la ruta RTSP sólo la ruta (sin `rtsp://`,
+  usuario, `@`, `..` ni `//`).
+- Cámara **con grabador**: el servicio usa host, puerto, credenciales y la ruta de Maestros. La ruta la arma la API:
+  la **ruta propia** de la cámara si la tiene; si no, la del canal con la plantilla del grabador (tabla de 12.9) y el
+  stream (`01` principal, `02` secundario).
+- Cámara **sin grabador**: como antes del 46 (el archivo de credenciales del `appsettings`, con su host, y el canal de
+  Maestros si la entrada local no trae ruta).
 - Carpeta de los archivos de credenciales: la de `Fuente:ArchivoCredenciales`, o `Fuente:CarpetaCredenciales` si se carga.
 
 ### 12.3 Calibración desde Maestros
@@ -554,8 +561,9 @@ habilitada.
 ### 12.4 Pasar una cámara del appsettings a Maestros
 
 1. Correr el 46 con la API detenida y publicar API, Web y servicio de este paquete.
-2. Maestros → Cámaras → Grabadores → *Nuevo grabador*: `NVR-PLANTA`, `172.16.9.67`, puerto 554, credencial = el nombre
-   del archivo de claves que **ya usa el servicio** en `C:\PSAG\secretos` (verificar en el servidor cuál es antes).
+2. Maestros → Cámaras → Grabadores → *Nuevo grabador*: `NVR-PLANTA`, tipo NVR IP, `172.16.9.67`, puerto 554 y el
+   **usuario y clave** del grabador (desde T-1150; o, de respaldo, en *Avanzado* el nombre del archivo de claves que **ya
+   usa el servicio** en `C:\PSAG\secretos`).
 3. Editar la cámara: elegir el grabador y el canal. Sin tocar la calibración, sigue con la del `appsettings`.
 4. Para calibrar desde Maestros: tildar *Calibrar desde acá*, copiar los valores del `appsettings` y ajustar mirando una
    foto de la cámara (`PSAG.Mantenimiento.ConteoCamara.exe foto --camara CODIGO`).
@@ -573,7 +581,7 @@ En *Editar cámara → Análisis del video → Calibrar desde acá* aparece el p
 
 1. Elegir **En vivo** o **De la grabación** (fecha y hora de planta; sirve cuando la línea está parada ahora) y los
    segundos (5 a 60, por defecto 30). **Traer video**. Usa la conexión **guardada** de la cámara.
-2. El servicio PSAG_ConteoCamara (el único con las credenciales del grabador) pregunta cada 10 s si hay pedidos, baja
+2. El servicio PSAG_ConteoCamara (el único que recibe las credenciales del grabador, ver 12.9) pregunta cada 10 s si hay pedidos, baja
    el clip con ffmpeg (H.264, 960 px, 10 cuadros/s, sin audio, `-threads 2`, prioridad baja, tiempo máximo = segundos +
    60) y lo sube. Tarda unos segundos más que la duración pedida.
 3. El video se repite en la pantalla con las zonas encima: **se arrastran** para moverlas y **se estiran desde la
@@ -610,3 +618,73 @@ pueden arrastrar). Sirve para ver si la máquina anda, si se movió la cámara o
 - La foto del stream secundario tiene otra resolución pero el mismo encuadre: se estira al tamaño de la imagen original
   y las zonas se ven en su lugar. Para ajustar fino, el clip (stream principal).
 - Usa la misma conexión que el conteo (RTSP, puerto 554), así que no depende de permisos de fotos por HTTP del grabador.
+
+### 12.9 Credenciales y tipo de cada grabador (T-1150, script 48)
+
+Diagnóstico (T-789): el servicio usaba un único `nvr.env` (host del NVR de planta) y rechazaba todo grabador cuyo host
+no fuera ése. La red respondía (RTSP 554 abierto en los tres), pero no andaban Tango 3 ni Tango 1. Verificado el
+16/12/2026: los dos son DVR Hikvision DS-7332HQHI-K4 y el usuario de sistema ya ve su cámara (canal 28 en el .68, canal
+29 en el .212). Modelo nuevo:
+
+**Dónde están las credenciales**
+
+| Grabador en Maestros | Credenciales que usa el servicio | Host que usa |
+|---|---|---|
+| Con usuario y clave | Las de la base (la API se las pasa descifradas) | El del grabador |
+| Sin usuario y clave, con archivo | `<carpeta>\<credencial>.env` (`NVR=`, `NVR_USER=`, `NVR_PASS=`; el `NVR=` **tiene que ser el host del grabador**: si no, no arranca y avisa SIN_CONFIGURACION) | El del grabador (= el del archivo) |
+| Sin grabador (cámara del appsettings) | `Fuente:ArchivoCredenciales` (como antes) | El `NVR=` del archivo |
+
+- Columnas nuevas de `CAM_Grabadores`: `Tipo` (`NVR`/`DVR`, default `NVR`), `Usuario`, `ClaveCifrada`,
+  `PlantillaRutaRtsp`; `Credencial` (el archivo) pasa a opcional. Usuario y clave van juntos, y tiene que haber usuario
+  o archivo (CHECK en la base y validación en la API).
+
+**Cómo se protege la clave**
+
+- La API la cifra con **ASP.NET Core Data Protection** (propósito fijo `PSAG.Grabadores.Clave.v1`, anillo de llaves
+  propio, aplicación `PSAG.Mantenimiento`). En la base sólo queda el texto cifrado.
+- **Llaves**: carpeta `DataProtection:CarpetaLlaves` de la API (por defecto `C:\PSAG\secretos\dataprotection` en
+  Windows). En Windows además se protegen con **DPAPI de máquina** (`DataProtection:ProtegerConDpapi`, true por defecto):
+  copiadas a otro servidor no sirven. Permisos de la carpeta: sólo la cuenta con la que corre la API (y administradores).
+  **Va en el backup del servidor**: sin esas llaves, las claves guardadas no se pueden descifrar y hay que volver a
+  cargarlas en Maestros.
+- Sin carpeta configurada (o sin permiso), la API **no guarda** la clave y lo dice ("falta configurar la carpeta de
+  llaves..."). Nunca la guarda en claro.
+- **Quién la ve**: nadie desde la Web. La API devuelve `tieneClave` (la pantalla muestra *Clave cargada*); en el
+  formulario la clave es de sólo escritura (vacía = no se cambia; *Borrar usuario y clave* para volver al archivo). Si
+  se cambia la IP de un grabador con clave, hay que volver a cargarla (una clave guardada no se manda a otro equipo).
+- El **servicio de conteo** la recibe descifrada **sólo** por los endpoints internos `GET api/camaras/configuracion`
+  (y `.../clips`, `.../vivo`), que no aceptan sesión de usuario: exigen la clave de ingesta (`X-Clave-Ingesta` contra
+  `Calidad:ClaveIngesta`; sin ella 401, sin configurar 503). El servicio la tiene sólo en memoria: el cache
+  `camaras-configuracion.json` se guarda **sin** la clave (si el servicio arranca con la API caída, las cámaras con
+  clave de Maestros esperan a que la API responda; las de archivo `.env` arrancan igual).
+- Si la API no puede descifrar (llaves cambiadas), manda el motivo en vez de la clave: la cámara no se conecta, **no**
+  cae al `.env` y se alerta (SIN_CONFIGURACION).
+- Nunca en logs: la API loguea el grabador, el host y si cambió la clave (sí/no); el servicio tapa la clave en el
+  stderr de ffmpeg y no la pone en mensajes, huella ni cache (tests en `GrabadoresCredencialesTests` y
+  `CredencialesGrabadorTests`).
+- **Riesgo**: la clave viaja de la API al servicio por la red interna. Recomendación: API y servicio en el **mismo
+  servidor** (`http://localhost`), o la API por **HTTPS**. La clave de ingesta es la misma que usa el detector externo
+  de calidad: quien la tenga puede pedir la configuración (y las claves de los grabadores). Conviene que sólo la tengan
+  el servicio de conteo y la API (propuesta: una clave de servicio propia para el conteo, distinta de la del detector).
+
+**Tipo de grabador y ruta RTSP**
+
+| Equipo | Ruta (principal) | Plantilla |
+|---|---|---|
+| NVR IP Hikvision (tipo NVR) | `/Streaming/Channels/{canal}01` (`02` = secundario) | fija: `/Streaming/Channels/{canal}{stream}` |
+| DVR analógico Hikvision (tipo DVR, sin plantilla) | `/Streaming/Channels/{canal}01` | la de Hikvision |
+| DVR Dahua (tipo DVR) | `/cam/realmonitor?channel={canal}&subtype=0` | `/cam/realmonitor?channel={canal}&subtype={subtipo}` |
+
+- Marcadores: `{canal}` (obligatorio), `{stream}` = `01`/`02` y `{subtipo}` = `0`/`1` (principal/secundario; la
+  vista en vivo usa el secundario). La plantilla es sólo la ruta (sin `rtsp://`, usuario ni host) y sólo para un DVR.
+- La **ruta propia** de la cámara sigue mandando sobre la plantilla. El puerto RTSP (554) es el del grabador.
+- **La ruta del DVR real de Tango 1 se confirma con IT** (marca y modelo). El video **grabado** (clip "de la
+  grabación") se pide con la ruta de Hikvision (`/Streaming/tracks/...`): con una plantilla propia sólo hay clip en vivo.
+- *Probar conexión* (que el servicio saque una foto al guardar) no se hizo: queda como propuesta. Hoy se prueba con
+  **En vivo** (12.8) en una cámara del grabador.
+
+**Configuración (DEV/tests)**
+
+- API en DEV (Linux): `DataProtection__CarpetaLlaves=/workspace/dev-psag/app_data/dataprotection` (variable de
+  entorno; sin DPAPI). Sin esa variable, en Linux no se pueden cargar claves (error claro).
+- Tests: carpeta temporal por test (`ProtectorClavesGrabador` con `Path.GetTempPath()`).

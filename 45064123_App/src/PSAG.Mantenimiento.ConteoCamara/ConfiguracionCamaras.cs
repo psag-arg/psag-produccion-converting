@@ -50,13 +50,30 @@ public sealed class CamaraRemota
     public bool EsConteo => string.Equals(Funcion, "CONTEO", StringComparison.OrdinalIgnoreCase);
 }
 
-/// <summary>Grabador de Maestros → Cámaras: host, puerto y nombre del archivo de credenciales del servidor (sin la clave).</summary>
+/// <summary>
+/// Grabador de Maestros → Cámaras (espejo de GrabadorConexionDto): host, puerto, tipo y credenciales. Desde el script 48
+/// (T-1150) trae usuario y clave si están cargados en Maestros; si no, el nombre del archivo .env del servidor (respaldo).
+/// La clave sólo vive en memoria: <see cref="ClienteConfiguracionCamaras"/> no la guarda en el cache.
+/// </summary>
 public sealed class GrabadorRemoto
 {
     public string Codigo { get; set; } = string.Empty;
+    public string Tipo { get; set; } = "NVR";
     public string Host { get; set; } = string.Empty;
     public int PuertoRtsp { get; set; } = 554;
-    public string Credencial { get; set; } = string.Empty;
+
+    /// <summary>Archivo de credenciales del servidor (sin extensión), o null.</summary>
+    public string? Credencial { get; set; }
+
+    public string? Usuario { get; set; }
+
+    /// <summary>Clave del grabador (sólo en memoria; nunca se loguea ni se guarda en el cache).</summary>
+    public string? Clave { get; set; }
+
+    /// <summary>La API no pudo descifrar la clave: la cámara no se conecta (y no cae al .env) y se alerta con esto.</summary>
+    public string? ErrorCredenciales { get; set; }
+
+    public override string ToString() => $"{Codigo} ({Host}:{PuertoRtsp})";
 }
 
 /// <summary>
@@ -117,11 +134,23 @@ public sealed class ClienteConfiguracionCamaras
         return (LeerCache(), true);
     }
 
+    /// <summary>
+    /// La lista como se guarda en disco: SIN las claves de los grabadores (script 48). Si el servicio arranca con la API
+    /// caída, las cámaras con usuario y clave de Maestros esperan a que la API responda (no se guarda la clave en claro).
+    /// </summary>
+    public static string SerializarParaCache(List<CamaraRemota> lista)
+    {
+        var copia = JsonSerializer.Deserialize<List<CamaraRemota>>(JsonSerializer.Serialize(lista, LoteConteo.Json), LoteConteo.Json)!;
+        foreach (var g in copia.Select(c => c.Grabador).OfType<GrabadorRemoto>())
+            g.Clave = null;
+        return JsonSerializer.Serialize(copia, LoteConteo.Json);
+    }
+
     private void GuardarCache(List<CamaraRemota> lista)
     {
         try
         {
-            File.WriteAllText(_rutaCache + ".tmp", JsonSerializer.Serialize(lista, LoteConteo.Json));
+            File.WriteAllText(_rutaCache + ".tmp", SerializarParaCache(lista));
             File.Move(_rutaCache + ".tmp", _rutaCache, overwrite: true);
         }
         catch (IOException ex)
@@ -153,8 +182,9 @@ public sealed class ClienteConfiguracionCamaras
 /// <item>Base: su calibración local (ConteoCamara:Camaras) o, si no tiene, la sección común del appsettings.</item>
 /// <item>Método y paradas: los de la API (CARRILES → carriles; PASOS → pasos por una zona, con o sin paradas).</item>
 /// <item>Calibración de Maestros (script 46), si hay: pisa sólo lo que trae, con las claves permitidas.</item>
-/// <item>Conexión: si tiene grabador en Maestros, host, puerto, credencial y ruta salen de ahí; si no, como antes (el
-/// archivo de credenciales del appsettings y el canal de la API si la entrada local no trae ruta ni canal).</item>
+/// <item>Conexión: si tiene grabador en Maestros, host, puerto, credenciales (usuario y clave de Maestros o, de respaldo,
+/// su archivo .env) y ruta salen de ahí; si no, como antes (el archivo de credenciales del appsettings y el canal de la
+/// API si la entrada local no trae ruta ni canal).</item>
 /// </list>
 /// Sin calibración local ni de Maestros, o con algo inválido, no corre: vuelve en SinCalibracion con el motivo.
 /// </summary>
@@ -236,26 +266,48 @@ public static partial class PlanCamaras
     }
 
     /// <summary>
-    /// Grabador de Maestros sobre la fuente: archivo de credenciales de la carpeta del servidor (sólo el nombre, validado),
-    /// host esperado y puerto. Lo usan las cámaras y los clips de calibración.
+    /// Grabador de Maestros sobre la fuente (lo usan las cámaras, los clips y la vista en vivo). Script 48 (T-1150):
+    /// <list type="bullet">
+    /// <item>Manda el host del grabador (normalizado, validado) y su puerto RTSP.</item>
+    /// <item>Con usuario y clave de Maestros: ésas (en memoria). Sin ellas: el archivo &lt;carpeta&gt;\&lt;credencial&gt;.env
+    /// (sólo el nombre, validado), que sólo se usa si su NVR= es el host del grabador (CredencialesNvr.De).</item>
+    /// <item>Si la API no pudo descifrar la clave, o tiene usuario pero no llegó la clave (cache sin API), la cámara no
+    /// se conecta (no cae al .env): error con el motivo, sin la clave.</item>
+    /// </list>
     /// </summary>
     public static void AplicarGrabador(OpcionesFuente fuente, GrabadorRemoto g)
     {
-        var credencial = (g.Credencial ?? string.Empty).Trim().ToLowerInvariant();
-        if (!RegexCredencial().IsMatch(credencial))
-            throw new InvalidOperationException($"Grabador {g.Codigo}: la credencial \"{g.Credencial}\" no es un nombre de archivo válido (letras, números, - y _).");
-        var host = (g.Host ?? string.Empty).Trim().ToLowerInvariant();
+        var host = Video.CredencialesNvr.NormalizarHost(g.Host);
         if (!RegexHost().IsMatch(host))
             throw new InvalidOperationException($"Grabador {g.Codigo}: el host \"{g.Host}\" no es válido.");
         if (g.PuertoRtsp is < 1 or > 65535)
             throw new InvalidOperationException($"Grabador {g.Codigo}: puerto RTSP inválido.");
+        if (!string.IsNullOrWhiteSpace(g.ErrorCredenciales))
+            throw new InvalidOperationException(g.ErrorCredenciales);
 
+        fuente.HostGrabador = host;
+        fuente.PuertoRtsp = g.PuertoRtsp;
+        if (!string.IsNullOrWhiteSpace(g.Usuario))
+        {
+            if (string.IsNullOrEmpty(g.Clave))
+                throw new InvalidOperationException($"Grabador {g.Codigo}: falta la clave (no se guarda en disco; llega cuando la API responde).");
+            var credenciales = Video.CredencialesNvr.Crear(host, g.Usuario, g.Clave);
+            fuente.CredencialesMaestros = credenciales;
+            fuente.VersionCredenciales = credenciales.Version();
+            return;
+        }
+
+        var credencial = (g.Credencial ?? string.Empty).Trim().ToLowerInvariant();
+        if (credencial.Length == 0)
+            throw new InvalidOperationException($"Grabador {g.Codigo}: sin usuario y clave en Maestros ni archivo de credenciales.");
+        if (!RegexCredencial().IsMatch(credencial))
+            throw new InvalidOperationException($"Grabador {g.Codigo}: la credencial \"{g.Credencial}\" no es un nombre de archivo válido (letras, números, - y _).");
         var carpeta = !string.IsNullOrWhiteSpace(fuente.CarpetaCredenciales)
             ? fuente.CarpetaCredenciales!
             : Path.GetDirectoryName(fuente.ArchivoCredenciales) ?? string.Empty;
         fuente.ArchivoCredenciales = Path.Combine(carpeta, credencial + ".env");
-        fuente.HostEsperado = host;
-        fuente.PuertoRtsp = g.PuertoRtsp;
+        fuente.CredencialesMaestros = null;
+        fuente.VersionCredenciales = null;
     }
 
     /// <summary>Sólo una ruta RTSP (empieza con "/"; sin "rtsp://", usuario, "@", ".." ni "//").</summary>

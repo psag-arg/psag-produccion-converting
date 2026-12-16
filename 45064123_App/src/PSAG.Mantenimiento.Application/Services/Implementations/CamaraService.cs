@@ -25,19 +25,25 @@ public class CamaraService : ICamaraService
     /// <summary>Permisos configurables del usuario de la request (T-802); null fuera de una request (tests, jobs): regla por rol.</summary>
     private readonly IPermisosUsuarioActual? _permisos;
 
-    public CamaraService(IUnitOfWork unitOfWork, TimeZoneInfo zonaPlanta, ILogger<CamaraService> logger, IPermisosUsuarioActual? permisos = null)
-        : this(unitOfWork, zonaPlanta, logger, () => DateTimeOffset.UtcNow)
+    /// <summary>Cifra las claves de los grabadores (script 48). Null = no se pueden cargar claves (error claro al guardar).</summary>
+    private readonly IProtectorClavesGrabador? _protector;
+
+    public CamaraService(IUnitOfWork unitOfWork, TimeZoneInfo zonaPlanta, ILogger<CamaraService> logger, IPermisosUsuarioActual? permisos = null,
+        IProtectorClavesGrabador? protector = null)
+        : this(unitOfWork, zonaPlanta, logger, () => DateTimeOffset.UtcNow, protector)
     {
         _permisos = permisos;
     }
 
     /// <summary>Con reloj inyectable, para los tests.</summary>
-    public CamaraService(IUnitOfWork unitOfWork, TimeZoneInfo zonaPlanta, ILogger<CamaraService> logger, Func<DateTimeOffset> ahora)
+    public CamaraService(IUnitOfWork unitOfWork, TimeZoneInfo zonaPlanta, ILogger<CamaraService> logger, Func<DateTimeOffset> ahora,
+        IProtectorClavesGrabador? protector = null)
     {
         _unitOfWork = unitOfWork;
         _zonaPlanta = zonaPlanta;
         _logger = logger;
         _ahora = ahora;
+        _protector = protector;
     }
 
     public async Task<IReadOnlyList<CamaraDto>> ObtenerAsync(int? lineaId, bool incluirInactivas, CancellationToken cancellationToken = default)
@@ -65,6 +71,8 @@ public class CamaraService : ICamaraService
         var motivo = await MotivoInvalidaAsync(camara, null, cancellationToken);
         if (motivo != null)
             return Result<CamaraDto>.Failure("VALIDATION", motivo);
+        if (await MotivoCodigoDuplicadoAsync(camara, null, cancellationToken) is { } duplicado)
+            return Result<CamaraDto>.Failure("CONFLICT", duplicado);
 
         await _unitOfWork.Camaras.AddAsync(camara, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
@@ -91,6 +99,8 @@ public class CamaraService : ICamaraService
                      "Para otra línea, dá de alta otra cámara.";
         if (motivo != null)
             return Result<CamaraDto>.Failure("VALIDATION", motivo);
+        if (await MotivoCodigoDuplicadoAsync(camara, camaraId, cancellationToken) is { } duplicado)
+            return Result<CamaraDto>.Failure("CONFLICT", duplicado);
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         _logger.LogInformation("Cámara {Codigo} actualizada por usuario {UsuarioId} (habilitada: {Habilitada}, activa: {Activo}, calibración cambiada: {Calibracion})",
@@ -119,8 +129,10 @@ public class CamaraService : ICamaraService
         return Result<CamaraDto>.Success((await ObtenerPorIdAsync(camaraId, cancellationToken))!);
     }
 
-    public async Task<IReadOnlyList<CamaraConfiguracionDto>> ObtenerConfiguracionAsync(CancellationToken cancellationToken = default) =>
-        (await _unitOfWork.Camaras.GetHabilitadasAsync(cancellationToken))
+    public async Task<IReadOnlyList<CamaraConfiguracionDto>> ObtenerConfiguracionAsync(CancellationToken cancellationToken = default)
+    {
+        var conexiones = new ConexionesGrabador(_protector, _logger);
+        return (await _unitOfWork.Camaras.GetHabilitadasAsync(cancellationToken))
             .Select(c => new CamaraConfiguracionDto
             {
                 Codigo = c.Codigo,
@@ -138,13 +150,13 @@ public class CamaraService : ICamaraService
                 UmbralDetencionSegundos = DetencionCamaraReglas.UmbralSegundos(c),
                 // Aunque el grabador esté inactivo (sólo editando la base: la API no lo deja con cámaras activas) se manda
                 // el de la cámara: nunca se cae en silencio al grabador del appsettings con otra ruta.
-                Grabador = c.Grabador is { } g
-                    ? new GrabadorConexionDto { Codigo = g.Codigo, Host = g.Host, PuertoRtsp = g.PuertoRtsp, Credencial = g.Credencial }
-                    : null,
+                // Script 48: con usuario y clave en la base, la clave va descifrada (sólo por este endpoint interno).
+                Grabador = conexiones.Armar(c.Grabador),
                 RutaRtsp = CamaraReglas.RutaEfectiva(c),
                 CalibracionJson = c.CalibracionJson
             })
             .ToList();
+    }
 
     // ===================== Grabadores =====================
 
@@ -165,13 +177,17 @@ public class CamaraService : ICamaraService
             return Result<GrabadorDto>.Failure("FORBIDDEN", CalidadReglas.MensajeSinPermisoMaestros);
 
         var grabador = new Grabador { CreadoPorUsuarioId = usuarioId };
-        Aplicar(grabador, request, usuarioId);
-        if (await MotivoGrabadorInvalidoAsync(grabador, null, cancellationToken) is { } motivo)
+        if (Aplicar(grabador, request, usuarioId, hostAnterior: null) is { } motivoClave)
+            return Result<GrabadorDto>.Failure("VALIDATION", motivoClave);
+        if (CamaraReglas.MotivoGrabadorInvalido(grabador) is { } motivo)
             return Result<GrabadorDto>.Failure("VALIDATION", motivo);
+        if (await MotivoCodigoDuplicadoAsync(grabador, null, cancellationToken) is { } duplicado)
+            return Result<GrabadorDto>.Failure("CONFLICT", duplicado);
 
         await _unitOfWork.Grabadores.AddAsync(grabador, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
-        _logger.LogInformation("Grabador {Codigo} ({Host}) creado por usuario {UsuarioId}", grabador.Codigo, grabador.Host, usuarioId);
+        _logger.LogInformation("Grabador {Codigo} ({Tipo}, {Host}:{Puerto}) creado por usuario {UsuarioId}; credenciales: {Credenciales}",
+            grabador.Codigo, grabador.Tipo, grabador.Host, grabador.PuertoRtsp, usuarioId, OrigenCredenciales(grabador));
         return Result<GrabadorDto>.Success(ADto(grabador, 0));
     }
 
@@ -186,17 +202,22 @@ public class CamaraService : ICamaraService
             return Result<GrabadorDto>.Failure("NOT_FOUND", "Grabador no encontrado.");
 
         var hostAnterior = grabador.Host;
-        Aplicar(grabador, request, usuarioId);
+        var claveAnterior = grabador.ClaveCifrada;
+        var motivo = Aplicar(grabador, request, usuarioId, hostAnterior);
         var enUso = await _unitOfWork.Camaras.CountAsync(c => c.GrabadorId == grabadorId && c.Activo, cancellationToken);
-        var motivo = await MotivoGrabadorInvalidoAsync(grabador, grabadorId, cancellationToken);
+        motivo ??= CamaraReglas.MotivoGrabadorInvalido(grabador);
         if (motivo == null && !grabador.Activo && enUso > 0)
             motivo = $"Lo usan {enUso} cámara(s) activa(s). Cambiales el grabador o desactivalas primero.";
         if (motivo != null)
             return Result<GrabadorDto>.Failure("VALIDATION", motivo);
+        if (await MotivoCodigoDuplicadoAsync(grabador, grabadorId, cancellationToken) is { } duplicado)
+            return Result<GrabadorDto>.Failure("CONFLICT", duplicado);
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
-        _logger.LogInformation("Grabador {Codigo} actualizado por usuario {UsuarioId} (host {HostAnterior} → {Host}, activo: {Activo})",
-            grabador.Codigo, usuarioId, hostAnterior, grabador.Host, grabador.Activo);
+        // Nunca la clave: sólo si cambió y de dónde salen las credenciales.
+        _logger.LogInformation("Grabador {Codigo} actualizado por usuario {UsuarioId} (host {HostAnterior} → {Host}:{Puerto}, tipo {Tipo}, activo: {Activo}, credenciales: {Credenciales}, clave cambiada: {ClaveCambiada})",
+            grabador.Codigo, usuarioId, hostAnterior, grabador.Host, grabador.PuertoRtsp, grabador.Tipo, grabador.Activo,
+            OrigenCredenciales(grabador), claveAnterior != grabador.ClaveCifrada);
         return Result<GrabadorDto>.Success(ADto(grabador, enUso));
     }
 
@@ -265,16 +286,58 @@ public class CamaraService : ICamaraService
         c.ModificadoPorUsuarioId = usuarioId;
     }
 
-    private static void Aplicar(Grabador g, GuardarGrabadorRequest r, string usuarioId)
+    /// <summary>
+    /// Pasa el pedido al grabador. La clave es de sólo escritura: vacía = se conserva; <see cref="GuardarGrabadorRequest.BorrarClave"/>
+    /// = se borran usuario y clave; una nueva se cifra acá (nunca se guarda en claro). Devuelve el motivo si la clave no
+    /// se puede guardar (o null). Ningún motivo lleva la clave.
+    /// </summary>
+    private string? Aplicar(Grabador g, GuardarGrabadorRequest r, string usuarioId, string? hostAnterior)
     {
         g.Codigo = CalidadReglas.NormalizarCodigo(r.Codigo);
         g.Nombre = (r.Nombre ?? string.Empty).Trim();
-        g.Host = CamaraReglas.NormalizarHost(r.Host);
-        g.PuertoRtsp = r.PuertoRtsp;
+        g.Tipo = CamaraReglas.NormalizarTipo(r.Tipo);
+        var (host, puerto) = CamaraReglas.SepararHost(r.Host);
+        g.Host = host;
+        g.PuertoRtsp = puerto ?? r.PuertoRtsp;
         g.Credencial = CamaraReglas.NormalizarCredencial(r.Credencial);
+        // La plantilla es sólo del DVR: en un NVR se limpia (la pantalla la oculta).
+        g.PlantillaRutaRtsp = g.Tipo == TipoGrabador.Dvr && !string.IsNullOrWhiteSpace(r.PlantillaRutaRtsp) ? r.PlantillaRutaRtsp.Trim() : null;
         g.Activo = r.Activo;
         g.ModificadoPorUsuarioId = usuarioId;
+
+        if (r.BorrarClave)
+        {
+            g.Usuario = null;
+            g.ClaveCifrada = null;
+            return null;
+        }
+        g.Usuario = string.IsNullOrWhiteSpace(r.Usuario) ? null : r.Usuario.Trim();
+        if (string.IsNullOrEmpty(r.Clave))
+        {
+            // Una clave guardada no se manda a otro equipo: si cambia la IP, hay que volver a cargarla.
+            if (g.ClaveCifrada != null && hostAnterior != null && !string.Equals(hostAnterior, g.Host, StringComparison.OrdinalIgnoreCase))
+                return "Cambiaste la IP del grabador: volvé a cargar la clave (una clave guardada no se manda a otro equipo).";
+            return null;
+        }
+        if (CamaraReglas.MotivoClaveInvalida(r.Clave) is { } motivo)
+            return motivo;
+        if (_protector == null)
+            return "La API no tiene configurada la protección de claves (DataProtection:CarpetaLlaves): no se puede guardar la clave.";
+        try
+        {
+            g.ClaveCifrada = _protector.Proteger(r.Clave);
+            return null;
+        }
+        catch (ProteccionClavesException ex)
+        {
+            _logger.LogWarning("No se pudo cifrar la clave del grabador {Codigo}: {Motivo}", g.Codigo, ex.Message);
+            return "No se pudo guardar la clave: " + ex.Message;
+        }
     }
+
+    /// <summary>De dónde saca el servicio las credenciales (para el log; nunca la clave).</summary>
+    private static string OrigenCredenciales(Grabador g) =>
+        g.TieneCredencialesEnBase ? "base (usuario y clave cifrada)" : $"archivo {g.Credencial}.env del servidor";
 
     /// <summary>Una cámara dada de baja no corre ni cuenta la producción oficial (libera el lugar de la línea y magnitud).</summary>
     private static void DarDeBaja(Camara c)
@@ -313,10 +376,6 @@ public class CamaraService : ICamaraService
                 return "El modelo de calidad no existe o está desactivado.";
         }
 
-        var existente = await _unitOfWork.Camaras.GetByCodigoAsync(c.Codigo, ct);
-        if (existente != null && existente.CamaraId != idActual)
-            return $"Ya hay una cámara con el código {c.Codigo} ({existente.Nombre}).";
-
         if (c.CuentaProduccionOficial && c.Magnitud != null
             && await _unitOfWork.Camaras.GetOficialAsync(c.LineaId, c.Magnitud, idActual, ct) is { } oficial)
             return $"La producción oficial de {EficienciaCamaraCalculador.Unidad(c.Magnitud)} de {linea.Nombre} ya la cuenta la cámara " +
@@ -324,28 +383,45 @@ public class CamaraService : ICamaraService
         return null;
     }
 
-    private async Task<string?> MotivoGrabadorInvalidoAsync(Grabador g, int? idActual, CancellationToken ct)
+    /// <summary>Código que ya usa otra cámara (409). Sin código no hay nada que comparar: se genera al guardar (T-1118).</summary>
+    private async Task<string?> MotivoCodigoDuplicadoAsync(Camara c, int? idActual, CancellationToken ct)
     {
-        if (CamaraReglas.MotivoGrabadorInvalido(g) is { } motivo)
-            return motivo;
+        if (string.IsNullOrEmpty(c.Codigo))
+            return null;
+        var existente = await _unitOfWork.Camaras.GetByCodigoAsync(c.Codigo, ct);
+        return existente != null && existente.CamaraId != idActual
+            ? $"Ya hay una cámara con el código {c.Codigo} ({existente.Nombre})."
+            : null;
+    }
+
+    private async Task<string?> MotivoCodigoDuplicadoAsync(Grabador g, int? idActual, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(g.Codigo))
+            return null;
         var existente = await _unitOfWork.Grabadores.GetByCodigoAsync(g.Codigo, ct);
-        if (existente != null && existente.GrabadorId != idActual)
-            return $"Ya hay un grabador con el código {g.Codigo} ({existente.Nombre}).";
-        return null;
+        return existente != null && existente.GrabadorId != idActual
+            ? $"Ya hay un grabador con el código {g.Codigo} ({existente.Nombre})."
+            : null;
     }
 
     private async Task<bool> TieneDatosAsync(int camaraId, CancellationToken ct) =>
         await _unitOfWork.ConteosCamaraMinuto.ExistsAsync(m => m.CamaraId == camaraId, ct)
         || await _unitOfWork.ParadasCamara.ExistsAsync(p => p.CamaraId == camaraId, ct);
 
+    /// <summary>Lo que ve la Web: nunca la clave, sólo si está cargada.</summary>
     private static GrabadorDto ADto(Grabador g, int camaras) => new()
     {
         GrabadorId = g.GrabadorId,
         Codigo = g.Codigo,
         Nombre = g.Nombre,
+        Tipo = g.Tipo,
         Host = g.Host,
         PuertoRtsp = g.PuertoRtsp,
         Credencial = g.Credencial,
+        Usuario = g.Usuario,
+        TieneClave = g.ClaveCifrada != null,
+        PlantillaRutaRtsp = g.PlantillaRutaRtsp,
+        PlantillaEfectiva = CamaraReglas.PlantillaEfectiva(g),
         Activo = g.Activo,
         Camaras = camaras
     };

@@ -8,7 +8,8 @@ namespace PSAG.Mantenimiento.Domain.Entities;
 /// T-798 etapa 4: los datos de la cámara (canal, umbral, método...) pasaron a <see cref="Entities.Camara"/>; el punto
 /// sólo <b>usa</b> una cámara (opcional), no la duplica.
 /// </summary>
-public class PuntoControlCalidad : CatalogoBase
+[CodigoCatalogo("un punto de control", SinEspacios = true)]
+public class PuntoControlCalidad : CatalogoBase, ICatalogoConCodigo
 {
     public int PuntoControlCalidadId { get; set; }
     public int LineaId { get; set; }

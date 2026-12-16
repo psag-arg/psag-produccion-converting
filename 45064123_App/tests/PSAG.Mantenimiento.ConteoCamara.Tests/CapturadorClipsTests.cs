@@ -7,6 +7,9 @@ namespace PSAG.Mantenimiento.ConteoCamara.Tests;
 /// <summary>Script 47: el servicio baja los clips para calibrar con la conexión correcta y ffmpeg real.</summary>
 public sealed class CapturadorClipsTests : IDisposable
 {
+    /// <summary>Carpeta de secretos con el separador del SO (así el test pasa en Windows y en Linux).</summary>
+    private static readonly string Secretos = Path.Combine(Path.GetTempPath(), "PSAG", "secretos");
+
     private readonly string _carpeta = Path.Combine(Path.GetTempPath(), "psag-clips-" + Guid.NewGuid().ToString("N"));
 
     public void Dispose()
@@ -16,7 +19,7 @@ public sealed class CapturadorClipsTests : IDisposable
 
     private static CapturadorClips Capturador(params OpcionesConteo[] locales) => new(
         locales,
-        new OpcionesConteo { Camara = "", Fuente = new OpcionesFuente { ArchivoCredenciales = @"C:\PSAG\secretos\nvr.env" } },
+        new OpcionesConteo { Camara = "", Fuente = new OpcionesFuente { ArchivoCredenciales = Path.Combine(Secretos, "nvr.env") } },
         new OpcionesApi { ClaveIngesta = "x" }, new HttpClient(), NullLogger.Instance);
 
     [Fact]
@@ -30,8 +33,8 @@ public sealed class CapturadorClipsTests : IDisposable
 
         var f = Capturador().Fuente(clip);
 
-        Assert.Equal(Path.Combine(@"C:\PSAG\secretos", "nvr_servicio.env"), f.ArchivoCredenciales);
-        Assert.Equal("172.16.9.67", f.HostEsperado);
+        Assert.Equal(Path.Combine(Secretos, "nvr_servicio.env"), f.ArchivoCredenciales);
+        Assert.Equal("172.16.9.67", f.HostGrabador);
         Assert.Equal(clip.RutaRtsp, f.RutaEfectiva);
     }
 
@@ -44,7 +47,7 @@ public sealed class CapturadorClipsTests : IDisposable
         var f = Capturador(local).Fuente(new ClipPendiente { Codigo = "t2-cam10", Segundos = 10, RutaRtsp = "/Streaming/Channels/1001" });
 
         Assert.Equal(@"C:\PSAG\secretos\otra.env", f.ArchivoCredenciales);
-        Assert.Null(f.HostEsperado);
+        Assert.Null(f.HostGrabador);
         Assert.Equal("/Streaming/Channels/1001", f.RutaEfectiva);
         Assert.Equal(@"C:\PSAG\secretos\otra.env", local.Fuente.ArchivoCredenciales);   // la local no se toca
         Assert.Null(local.Fuente.Canal);

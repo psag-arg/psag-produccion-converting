@@ -132,17 +132,56 @@ public class CalibracionVigilanciaDto
     public int? SegundosSinVideoParaAlerta { get; set; }
 }
 
-/// <summary>Grabador (NVR) de cámaras. Sin credenciales: sólo el nombre del archivo .env del servidor.</summary>
+/// <summary>
+/// Grabador de cámaras (NVR IP o DVR analógico; credenciales desde el script 48, T-1150). La API nunca manda la clave:
+/// sólo <see cref="TieneClave"/>. <see cref="Clave"/> y <see cref="BorrarClave"/> son del formulario (sólo escritura).
+/// </summary>
 public class GrabadorDto
 {
+    public const string PlantillaHikvision = "/Streaming/Channels/{canal}{stream}";
+
     public int GrabadorId { get; set; }
     public string Codigo { get; set; } = string.Empty;
     public string Nombre { get; set; } = string.Empty;
+
+    /// <summary>NVR (cámaras IP) o DVR (analógicas).</summary>
+    public string Tipo { get; set; } = "NVR";
+
     public string Host { get; set; } = string.Empty;
     public int PuertoRtsp { get; set; } = 554;
-    public string Credencial { get; set; } = "nvr";
+
+    /// <summary>Archivo de credenciales del servidor (respaldo), sin .env; vacío = ninguno.</summary>
+    public string? Credencial { get; set; }
+
+    public string? Usuario { get; set; }
+    public bool TieneClave { get; set; }
+
+    /// <summary>Sólo DVR: plantilla de la ruta RTSP ({canal}, {stream}, {subtipo}); vacía = la de Hikvision.</summary>
+    public string? PlantillaRutaRtsp { get; set; }
+
+    public string PlantillaEfectiva { get; set; } = PlantillaHikvision;
     public bool Activo { get; set; } = true;
     public int Camaras { get; set; }
+
+    // ===== Sólo del formulario (nunca vienen de la API) =====
+
+    /// <summary>Clave nueva; vacía = no se cambia.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? Clave { get; set; }
+
+    /// <summary>Borrar usuario y clave (vuelve al archivo de credenciales).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool BorrarClave { get; set; }
+
+    public bool EsDvr => string.Equals(Tipo, "DVR", StringComparison.OrdinalIgnoreCase);
+
+    public string TipoTexto => EsDvr ? "DVR analógico" : "NVR IP";
+
+    /// <summary>De dónde salen las credenciales, para la tabla.</summary>
+    public string TextoCredenciales =>
+        TieneClave ? $"{Usuario} · clave cargada"
+        : !string.IsNullOrWhiteSpace(Credencial) ? $"archivo {Credencial}.env (servidor)"
+        : "sin credenciales";
 }
 
 /// <summary>Modelo de calidad (qué defecto detecta).</summary>

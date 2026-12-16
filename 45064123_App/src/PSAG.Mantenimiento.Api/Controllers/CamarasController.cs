@@ -77,7 +77,10 @@ public class CamarasController : ApiControllerBase
 
     // ===================== Grabadores y modelos de calidad (script 46) =====================
 
-    /// <summary>Grabadores (NVR). Sin credenciales: sólo host, puerto y el nombre del archivo de credenciales del servidor.</summary>
+    /// <summary>
+    /// Grabadores (NVR o DVR). Nunca devuelve la clave: sólo si está cargada (<c>tieneClave</c>), el usuario, tipo, host,
+    /// puerto, plantilla de ruta y el archivo de credenciales de respaldo (script 48, T-1150).
+    /// </summary>
     [HttpGet("grabadores")]
     [ProducesResponseType(typeof(IEnumerable<GrabadorDto>), StatusCodes.Status200OK)]
     [Permiso(AccionPermiso.Ver, Opciones.MaestrosCamaras)]
@@ -181,7 +184,10 @@ public class CamarasController : ApiControllerBase
 
 /// <summary>
 /// Configuración para el servicio PSAG_ConteoCamara (T-798 etapa 4): cámaras activas y habilitadas. Sin sesión:
-/// misma clave de servicio que la ingesta (header X-Clave-Ingesta contra Calidad:ClaveIngesta; sin clave 503).
+/// misma clave de servicio que la ingesta (header X-Clave-Ingesta contra Calidad:ClaveIngesta; sin clave 503, con
+/// clave incorrecta 401). Desde el script 48 (T-1150) la conexión del grabador (acá, en clips y en vivo) trae usuario y
+/// clave DESCIFRADA del grabador: es el único lugar por donde sale la clave. Viaja por la red interna: API y servicio en
+/// el mismo servidor (o la API por HTTPS). Ningún usuario de la Web llega acá (no acepta sesión, sólo la clave de ingesta).
 /// </summary>
 [Route("api/camaras/configuracion")]
 [ApiController]

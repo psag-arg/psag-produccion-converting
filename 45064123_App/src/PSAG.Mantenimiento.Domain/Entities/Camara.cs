@@ -21,7 +21,8 @@ namespace PSAG.Mantenimiento.Domain.Entities;
 /// <c>GET api/camaras/configuracion</c> y corre las habilitadas que detectan paradas o cuentan.
 /// </para>
 /// </summary>
-public class Camara : CatalogoBase
+[CodigoCatalogo("una cámara", SinEspacios = true)]
+public class Camara : CatalogoBase, ICatalogoConCodigo
 {
     public const int LargoCodigo = 30;
     public const int LargoNombre = 100;
@@ -43,10 +44,10 @@ public class Camara : CatalogoBase
 
     // ===================== Conexión =====================
 
-    /// <summary>Grabador (NVR) por el que se lee la cámara. Null = el del archivo de credenciales del servicio (como hasta el script 46).</summary>
+    /// <summary>Grabador (NVR o DVR) por el que se lee la cámara. Null = el del archivo de credenciales del servicio (como hasta el script 46).</summary>
     public int? GrabadorId { get; set; }
 
-    /// <summary>Canal del grabador (8, 9, 10): /Streaming/Channels/{canal}01.</summary>
+    /// <summary>Canal del grabador (8, 9, 10): /Streaming/Channels/{canal}01 (o la plantilla del grabador, script 48).</summary>
     public int? NumeroCanalGrabador { get; set; }
 
     /// <summary>PRINCIPAL (alta resolución, {canal}01) o SECUNDARIO ({canal}02). Null = PRINCIPAL.</summary>
@@ -130,16 +131,25 @@ public class Camara : CatalogoBase
 }
 
 /// <summary>
-/// Grabador (NVR) de cámaras: CAM_Grabadores (script 46). Las credenciales NO están en la base: el servicio las lee de
-/// <c>{CarpetaCredenciales}\{Credencial}.env</c> en el servidor, y sólo las usa si el host de ese archivo es el mismo que
-/// <see cref="Host"/> (así, cambiar el host desde la web no puede mandar la clave a otro equipo).
+/// Grabador de cámaras: CAM_Grabadores (script 46; credenciales y tipo desde el script 48, T-1150).
+/// <para>
+/// Credenciales: <see cref="Usuario"/> y <see cref="ClaveCifrada"/> (cifrada con ASP.NET Core Data Protection en la API;
+/// la clave en claro nunca se guarda ni vuelve a la Web). La API se la pasa descifrada sólo al servicio de conteo por el
+/// endpoint interno de configuración (clave de ingesta). Sin usuario y clave en la base, el servicio usa el archivo
+/// <c>{CarpetaCredenciales}\{Credencial}.env</c> del servidor (como hasta el 48). En los dos casos manda <see cref="Host"/>.
+/// </para>
 /// </summary>
-public class Grabador : CatalogoBase
+[CodigoCatalogo("un grabador", SinEspacios = true)]
+public class Grabador : CatalogoBase, ICatalogoConCodigo
 {
     public const int LargoCodigo = 30;
     public const int LargoNombre = 100;
     public const int LargoHost = 100;
     public const int LargoCredencial = 40;
+    public const int LargoTipo = 10;
+    public const int LargoUsuario = 100;
+    public const int LargoClave = 128;
+    public const int LargoPlantillaRutaRtsp = 200;
 
     public int GrabadorId { get; set; }
 
@@ -148,13 +158,34 @@ public class Grabador : CatalogoBase
 
     public string Nombre { get; set; } = string.Empty;
 
-    /// <summary>IP o nombre (ej.: 172.16.9.67). Sin protocolo, usuario ni puerto.</summary>
+    /// <summary>NVR (IP, Hikvision) o DVR (analógico). Ver <see cref="Enums.TipoGrabador"/>.</summary>
+    public string Tipo { get; set; } = Enums.TipoGrabador.Nvr;
+
+    /// <summary>IP o nombre (ej.: 172.16.9.67). Sin protocolo, usuario ni puerto (el puerto va en <see cref="PuertoRtsp"/>).</summary>
     public string Host { get; set; } = string.Empty;
 
     public int PuertoRtsp { get; set; } = 554;
 
-    /// <summary>Nombre del archivo de credenciales en el servidor, sin extensión (ej.: nvr → nvr.env). Letras, números, - y _.</summary>
-    public string Credencial { get; set; } = string.Empty;
+    /// <summary>
+    /// Respaldo: nombre del archivo de credenciales en el servidor, sin extensión (ej.: nvr → nvr.env). Letras, números,
+    /// - y _. Null = sin archivo (usa <see cref="Usuario"/> y <see cref="ClaveCifrada"/>).
+    /// </summary>
+    public string? Credencial { get; set; }
+
+    /// <summary>Usuario del grabador (null = usa el archivo <see cref="Credencial"/>).</summary>
+    public string? Usuario { get; set; }
+
+    /// <summary>Clave cifrada con Data Protection (nunca en claro). Va junto con <see cref="Usuario"/>.</summary>
+    public string? ClaveCifrada { get; set; }
+
+    /// <summary>
+    /// Sólo DVR: ruta RTSP con marcadores {canal}, {stream} (01/02) y {subtipo} (0/1). Null = la de Hikvision
+    /// (/Streaming/Channels/{canal}01). La ruta propia de la cámara manda sobre ésta.
+    /// </summary>
+    public string? PlantillaRutaRtsp { get; set; }
+
+    /// <summary>Tiene usuario y clave cargados en la base.</summary>
+    public bool TieneCredencialesEnBase => Usuario != null && ClaveCifrada != null;
 }
 
 /// <summary>

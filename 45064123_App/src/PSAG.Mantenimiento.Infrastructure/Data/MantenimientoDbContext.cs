@@ -88,16 +88,19 @@ public class MantenimientoDbContext : IdentityDbContext<ApplicationUser>
         }
     }
 
+    // T-1118: los catálogos con código (alta sin código → se genera desde el nombre; duplicado → 409) los resuelve
+    // CodigosCatalogoAlGuardar en todos los guardados, con reintento si dos altas simultáneas eligen el mismo código.
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         AplicarValoresAutomaticos();
-        return base.SaveChanges(acceptAllChangesOnSuccess);
+        return CodigosCatalogoAlGuardar.GuardarAsync(this, () => Task.FromResult(base.SaveChanges(acceptAllChangesOnSuccess)), CancellationToken.None)
+            .GetAwaiter().GetResult();
     }
 
     public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
         AplicarValoresAutomaticos();
-        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        return CodigosCatalogoAlGuardar.GuardarAsync(this, () => base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken), cancellationToken);
     }
 
     /// <summary>

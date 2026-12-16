@@ -35,6 +35,10 @@ public class LineaConfiguration : IEntityTypeConfiguration<Linea>
         builder.HasIndex(x => x.Nombre)
             .IsUnique();
 
+        // Como UQ_Lineas_Codigo de producción (script 05): sin esto, en SQLite no se probaba el duplicado (T-1118).
+        builder.HasIndex(x => x.Codigo)
+            .IsUnique();
+
         builder.HasIndex(x => x.Activo);
     }
 }

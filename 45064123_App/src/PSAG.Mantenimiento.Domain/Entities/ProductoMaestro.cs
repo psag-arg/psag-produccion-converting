@@ -7,7 +7,8 @@ namespace PSAG.Mantenimiento.Domain.Entities;
 /// independiente de cómo se empaque. Determina los estándares de parámetros a verificar.
 /// Los SKU (bolsón, pallet) cuelgan de acá: ver <see cref="ProductoSku"/>.
 /// </summary>
-public class ProductoMaestro : EntityBase
+[CodigoCatalogo("un producto")]
+public class ProductoMaestro : EntityBase, ICatalogoConCodigo
 {
     public int ProductoMaestroId { get; set; }
     public string Codigo { get; set; } = string.Empty;

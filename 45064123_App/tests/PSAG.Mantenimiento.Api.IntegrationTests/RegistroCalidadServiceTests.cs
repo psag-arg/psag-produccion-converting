@@ -493,7 +493,7 @@ public class RegistroCalidadServiceTests : CalidadTestBase
         Assert.Equal("TEST-NUEVO", creado.Value!.Codigo);
 
         var repetido = await Maestros.CrearTipoDefectoAsync(pedido, Admin, ["ADMINISTRADOR"]);
-        Assert.Equal("VALIDATION", repetido.ErrorCode);
+        Assert.Equal("CONFLICT", repetido.ErrorCode);   // T-1118: código repetido = 409
     }
 
     [Fact]

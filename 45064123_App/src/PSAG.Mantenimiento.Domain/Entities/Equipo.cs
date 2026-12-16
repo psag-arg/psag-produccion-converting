@@ -6,7 +6,8 @@ namespace PSAG.Mantenimiento.Domain.Entities;
 /// Representa un equipo (componente) dentro de una línea de producción.
 /// En planta lo llaman "equipo"; "la máquina" se refiere a la línea completa.
 /// </summary>
-public class Equipo : CatalogoBase
+[CodigoCatalogo("un equipo")]
+public class Equipo : CatalogoBase, ICatalogoConCodigo
 {
     public int EquipoId { get; set; }
     public int LineaId { get; set; }

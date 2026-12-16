@@ -111,8 +111,7 @@ public class CalidadMaestrosService : ICalidadMaestrosService
     {
         var faltan = new List<string>();
         if (request.LineaId <= 0) faltan.Add("línea");
-        if (string.IsNullOrWhiteSpace(request.Codigo)) faltan.Add("código");
-        if (string.IsNullOrWhiteSpace(request.Nombre)) faltan.Add("nombre");
+        if (string.IsNullOrWhiteSpace(request.Nombre)) faltan.Add("nombre");   // sin código: se genera (T-1118)
         if (faltan.Count > 0)
             return Result<Linea>.Failure("VALIDATION", "Falta completar: " + string.Join(", ", faltan) + ".");
 
@@ -136,9 +135,9 @@ public class CalidadMaestrosService : ICalidadMaestrosService
         }
 
         var codigo = CalidadReglas.NormalizarCodigo(request.Codigo);
-        var existente = await _unitOfWork.PuntosControlCalidad.GetByCodigoAsync(codigo, cancellationToken);
+        var existente = codigo.Length == 0 ? null : await _unitOfWork.PuntosControlCalidad.GetByCodigoAsync(codigo, cancellationToken);
         if (existente != null && existente.PuntoControlCalidadId != idActual)
-            return Result<Linea>.Failure("VALIDATION", $"Ya hay un punto de control con el código {codigo} ({existente.Nombre}).");
+            return Result<Linea>.Failure("CONFLICT", $"Ya hay un punto de control con el código {codigo} ({existente.Nombre}).");
 
         return Result<Linea>.Success(linea);
     }
@@ -159,9 +158,11 @@ public class CalidadMaestrosService : ICalidadMaestrosService
         if (!await _permisos.PermiteAsync(Opciones.MaestrosCalidad, AccionPermiso.Alta, () => CalidadReglas.PuedeAdministrarMaestros(roles), cancellationToken))
             return Result<TipoDefectoCalidadDto>.Failure("FORBIDDEN", CalidadReglas.MensajeSinPermisoMaestros);
 
-        var motivo = await MotivoTipoInvalidoAsync(request, null, cancellationToken);
+        var motivo = MotivoTipoInvalido(request);
         if (motivo != null)
             return Result<TipoDefectoCalidadDto>.Failure("VALIDATION", motivo);
+        if (await MotivoCodigoTipoDuplicadoAsync(request, null, cancellationToken) is { } duplicado)
+            return Result<TipoDefectoCalidadDto>.Failure("CONFLICT", duplicado);
 
         var tipo = new TipoDefectoCalidad
         {
@@ -191,9 +192,11 @@ public class CalidadMaestrosService : ICalidadMaestrosService
         if (tipo == null)
             return Result<TipoDefectoCalidadDto>.Failure("NOT_FOUND", "Tipo de defecto no encontrado.");
 
-        var motivo = await MotivoTipoInvalidoAsync(request, tipoDefectoCalidadId, cancellationToken);
+        var motivo = MotivoTipoInvalido(request);
         if (motivo != null)
             return Result<TipoDefectoCalidadDto>.Failure("VALIDATION", motivo);
+        if (await MotivoCodigoTipoDuplicadoAsync(request, tipoDefectoCalidadId, cancellationToken) is { } duplicado)
+            return Result<TipoDefectoCalidadDto>.Failure("CONFLICT", duplicado);
 
         // La unidad de los registros ya guardados es un snapshot: cambiarla acá no los toca.
         tipo.Codigo = CalidadReglas.NormalizarCodigo(request.Codigo);
@@ -208,14 +211,11 @@ public class CalidadMaestrosService : ICalidadMaestrosService
         return Result<TipoDefectoCalidadDto>.Success(ADto(tipo));
     }
 
-    private async Task<string?> MotivoTipoInvalidoAsync(
-        GuardarTipoDefectoCalidadRequest request, int? idActual, CancellationToken cancellationToken)
+    private static string? MotivoTipoInvalido(GuardarTipoDefectoCalidadRequest request)
     {
-        var faltan = new List<string>();
-        if (string.IsNullOrWhiteSpace(request.Codigo)) faltan.Add("código");
-        if (string.IsNullOrWhiteSpace(request.Nombre)) faltan.Add("nombre");
-        if (faltan.Count > 0)
-            return "Falta completar: " + string.Join(", ", faltan) + ".";
+        // Sin código: se genera desde el nombre al guardar (T-1118).
+        if (string.IsNullOrWhiteSpace(request.Nombre))
+            return "Falta completar: nombre.";
 
         var motivo = MotivoLargos(request.Codigo, request.Nombre, request.Descripcion);
         if (motivo != null)
@@ -224,18 +224,26 @@ public class CalidadMaestrosService : ICalidadMaestrosService
         if (request.UnidadMedida?.Trim().Length > CalidadReglas.LargoMaximoUnidad)
             return $"La unidad admite hasta {CalidadReglas.LargoMaximoUnidad} caracteres.";
 
-        var codigo = CalidadReglas.NormalizarCodigo(request.Codigo);
-        var existente = await _unitOfWork.TiposDefectoCalidad.GetByCodigoAsync(codigo, cancellationToken);
-        if (existente != null && existente.TipoDefectoCalidadId != idActual)
-            return $"Ya hay un tipo de defecto con el código {codigo} ({existente.Nombre}).";
-
         return null;
+    }
+
+    private async Task<string?> MotivoCodigoTipoDuplicadoAsync(
+        GuardarTipoDefectoCalidadRequest request, int? idActual, CancellationToken cancellationToken)
+    {
+        var codigo = CalidadReglas.NormalizarCodigo(request.Codigo);
+        if (codigo.Length == 0)
+            return null;
+        var existente = await _unitOfWork.TiposDefectoCalidad.GetByCodigoAsync(codigo, cancellationToken);
+        return existente != null && existente.TipoDefectoCalidadId != idActual
+            ? $"Ya hay un tipo de defecto con el código {codigo} ({existente.Nombre})."
+            : null;
     }
 
     // ===================== Ayudas =====================
 
-    private static string? MotivoLargos(string codigo, string nombre, string? descripcion)
+    private static string? MotivoLargos(string? codigo, string nombre, string? descripcion)
     {
+        codigo ??= string.Empty;
         if (codigo.Trim().Length > LargoCodigo)
             return $"El código admite hasta {LargoCodigo} caracteres.";
         if (codigo.Trim().Any(char.IsWhiteSpace))

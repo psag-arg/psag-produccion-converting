@@ -156,7 +156,10 @@ public class AlertaCamaraConfiguration : IEntityTypeConfiguration<AlertaCamara>
     }
 }
 
-/// <summary>Grabadores (NVR) de cámaras: CAM_Grabadores (script 46). Sin credenciales: van en el servidor.</summary>
+/// <summary>
+/// Grabadores de cámaras: CAM_Grabadores (script 46; tipo, usuario, clave cifrada y plantilla de ruta desde el 48, T-1150).
+/// La clave va cifrada con Data Protection (nunca en claro); el archivo .env del servidor queda de respaldo.
+/// </summary>
 public class GrabadorConfiguration : IEntityTypeConfiguration<Grabador>
 {
     public void Configure(EntityTypeBuilder<Grabador> builder)
@@ -164,12 +167,20 @@ public class GrabadorConfiguration : IEntityTypeConfiguration<Grabador>
         builder.ToTable("CAM_Grabadores", "mnt", t =>
         {
             t.HasCheckConstraint("CK_CAM_Grabadores_Puerto", "[PuertoRtsp] BETWEEN 1 AND 65535");
+            t.HasCheckConstraint("CK_CAM_Grabadores_Tipo", "[Tipo] IN ('NVR', 'DVR')");
+            t.HasCheckConstraint("CK_CAM_Grabadores_Credenciales",
+                "(([Usuario] IS NULL AND [ClaveCifrada] IS NULL) OR ([Usuario] IS NOT NULL AND [ClaveCifrada] IS NOT NULL)) AND ([Usuario] IS NOT NULL OR [Credencial] IS NOT NULL)");
+            t.HasCheckConstraint("CK_CAM_Grabadores_Plantilla", "[PlantillaRutaRtsp] IS NULL OR [Tipo] = 'DVR'");
         });
         builder.HasKey(x => x.GrabadorId);
         builder.Property(x => x.Codigo).IsRequired().HasMaxLength(Grabador.LargoCodigo);
         builder.Property(x => x.Nombre).IsRequired().HasMaxLength(Grabador.LargoNombre);
+        builder.Property(x => x.Tipo).IsRequired().HasMaxLength(Grabador.LargoTipo).HasDefaultValue(TipoGrabador.Nvr);
         builder.Property(x => x.Host).IsRequired().HasMaxLength(Grabador.LargoHost);
-        builder.Property(x => x.Credencial).IsRequired().HasMaxLength(Grabador.LargoCredencial);
+        builder.Property(x => x.Credencial).HasMaxLength(Grabador.LargoCredencial);
+        builder.Property(x => x.Usuario).HasMaxLength(Grabador.LargoUsuario);
+        builder.Property(x => x.ClaveCifrada);   // nvarchar(max): texto de Data Protection (base64url)
+        builder.Property(x => x.PlantillaRutaRtsp).HasMaxLength(Grabador.LargoPlantillaRutaRtsp);
         builder.Property(x => x.PuertoRtsp).IsRequired().HasDefaultValue(554);
         builder.Property(x => x.Activo).IsRequired().HasDefaultValue(true);
         builder.Property(x => x.CreadoPorUsuarioId).IsRequired().HasMaxLength(450);

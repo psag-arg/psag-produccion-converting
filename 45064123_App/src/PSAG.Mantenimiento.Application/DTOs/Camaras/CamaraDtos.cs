@@ -1,3 +1,4 @@
+using PSAG.Mantenimiento.Domain.Enums;
 using PSAG.Mantenimiento.Domain.Services;
 
 namespace PSAG.Mantenimiento.Application.DTOs.Camaras;
@@ -160,38 +161,104 @@ public class CamaraConfiguracionDto
     public string? CalibracionJson { get; set; }
 }
 
-/// <summary>Conexión del grabador para el servicio: host, puerto y nombre del archivo de credenciales (sin la clave).</summary>
+/// <summary>
+/// Conexión del grabador para el servicio de conteo (sólo por los endpoints internos de api/camaras/configuracion, con la
+/// clave de ingesta): host, puerto, tipo y credenciales. Con usuario y clave en la base van <see cref="Usuario"/> y
+/// <see cref="Clave"/> (descifrada); si no, el servicio usa el archivo <see cref="Credencial"/>.env (respaldo, script 46).
+/// </summary>
 public class GrabadorConexionDto
 {
     public string Codigo { get; set; } = string.Empty;
+    public string Tipo { get; set; } = TipoGrabador.Nvr;
     public string Host { get; set; } = string.Empty;
     public int PuertoRtsp { get; set; }
-    public string Credencial { get; set; } = string.Empty;
+
+    /// <summary>Archivo de credenciales del servidor (sin extensión), o null.</summary>
+    public string? Credencial { get; set; }
+
+    /// <summary>Usuario de la base (null = usar el archivo <see cref="Credencial"/>).</summary>
+    public string? Usuario { get; set; }
+
+    /// <summary>Clave descifrada (sólo para el servicio). Nunca se loguea.</summary>
+    public string? Clave { get; set; }
+
+    /// <summary>
+    /// La API no pudo descifrar la clave (llaves de Data Protection cambiadas o sin acceso): el servicio no conecta esta
+    /// cámara ni usa el .env en su lugar, y alerta con este motivo.
+    /// </summary>
+    public string? ErrorCredenciales { get; set; }
+
+    public override string ToString() => $"{Codigo} ({Host}:{PuertoRtsp})";
 }
 
-/// <summary>Grabador (Maestros → Cámaras → Grabadores, script 46).</summary>
+/// <summary>Grabador (Maestros → Cámaras → Grabadores, script 46; tipo y credenciales desde el 48). Nunca trae la clave.</summary>
 public class GrabadorDto
 {
     public int GrabadorId { get; set; }
     public string Codigo { get; set; } = string.Empty;
     public string Nombre { get; set; } = string.Empty;
+
+    /// <summary>NVR (cámaras IP) o DVR (analógicas).</summary>
+    public string Tipo { get; set; } = TipoGrabador.Nvr;
+
     public string Host { get; set; } = string.Empty;
     public int PuertoRtsp { get; set; }
-    public string Credencial { get; set; } = string.Empty;
+
+    /// <summary>Archivo de credenciales del servidor (respaldo), o null.</summary>
+    public string? Credencial { get; set; }
+
+    public string? Usuario { get; set; }
+
+    /// <summary>Tiene clave cargada (la clave nunca sale de la API salvo al servicio de conteo).</summary>
+    public bool TieneClave { get; set; }
+
+    /// <summary>Sólo DVR: plantilla de la ruta RTSP (null = la de Hikvision).</summary>
+    public string? PlantillaRutaRtsp { get; set; }
+
+    /// <summary>La plantilla que se usa (la propia o la de Hikvision), para mostrar.</summary>
+    public string PlantillaEfectiva { get; set; } = string.Empty;
+
     public bool Activo { get; set; }
 
     /// <summary>Cámaras activas que lo usan.</summary>
     public int Camaras { get; set; }
 }
 
+/// <summary>
+/// Alta y edición de un grabador. La clave es de sólo escritura: vacía = no se cambia; <see cref="BorrarClave"/> = se
+/// borran usuario y clave (el servicio vuelve al archivo de credenciales).
+/// </summary>
 public class GuardarGrabadorRequest
 {
     public string Codigo { get; set; } = string.Empty;
     public string Nombre { get; set; } = string.Empty;
+
+    /// <summary>NVR o DVR (vacío = NVR).</summary>
+    public string? Tipo { get; set; }
+
+    /// <summary>IP o nombre; acepta "http://172.16.9.68", "172.16.9.68" o "172.16.9.68:554" (el puerto pasa a <see cref="PuertoRtsp"/>).</summary>
     public string Host { get; set; } = string.Empty;
+
     public int PuertoRtsp { get; set; } = 554;
-    public string Credencial { get; set; } = string.Empty;
+
+    /// <summary>Archivo de credenciales del servidor (respaldo); vacío = ninguno.</summary>
+    public string? Credencial { get; set; }
+
+    public string? Usuario { get; set; }
+
+    /// <summary>Clave nueva. Vacía o null = se conserva la guardada.</summary>
+    public string? Clave { get; set; }
+
+    /// <summary>True: se borran usuario y clave.</summary>
+    public bool BorrarClave { get; set; }
+
+    /// <summary>Sólo DVR: plantilla de la ruta con {canal} (y {stream} o {subtipo}). Vacía = la de Hikvision.</summary>
+    public string? PlantillaRutaRtsp { get; set; }
+
     public bool Activo { get; set; } = true;
+
+    /// <summary>Nunca muestra la clave (por si alguien loguea el pedido entero).</summary>
+    public override string ToString() => $"{Codigo} {Nombre} ({Host}:{PuertoRtsp}, {Tipo})";
 }
 
 /// <summary>Modelo de calidad (lista desplegable de Maestros → Cámaras).</summary>

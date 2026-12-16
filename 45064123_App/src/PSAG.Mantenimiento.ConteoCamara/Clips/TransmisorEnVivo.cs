@@ -103,9 +103,7 @@ public sealed class TransmisorEnVivo
         try
         {
             var fuente = CapturadorClips.Conexion(_locales, _base, vista);
-            var credenciales = CredencialesNvr.Leer(fuente.ArchivoCredenciales);
-            if (!CredencialesNvr.MismoHost(credenciales.Host, fuente.HostEsperado))
-                throw new InvalidOperationException($"El grabador de Maestros ({fuente.HostEsperado}) no es el del archivo de credenciales {Path.GetFileName(fuente.ArchivoCredenciales)}.");
+            var credenciales = CredencialesNvr.De(fuente);   // las de Maestros o el .env de ese grabador (T-1150)
             var url = credenciales.UrlRtsp(fuente.PuertoRtsp, vista.RutaRtsp);
             await LeerFotosAsync(FuenteFfmpeg.ResolverFfmpeg(fuente.RutaFfmpeg), url, credenciales.Ocultar,
                 foto => SubirAsync(vista.Codigo, foto, ct), ct);

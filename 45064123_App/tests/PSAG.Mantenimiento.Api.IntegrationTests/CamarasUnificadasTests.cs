@@ -448,17 +448,19 @@ public class CamarasScriptTests
         var modelo = context.GetService<Microsoft.EntityFrameworkCore.Metadata.IDesignTimeModel>().Model;
         static string Normalizar(string s) => new string(s.Where(ch => !char.IsWhiteSpace(ch)).ToArray());
         var scriptNormalizado = Normalizar(script);
+        // T-1150: las columnas y CHECK de credenciales y tipo de CAM_Grabadores las agrega el 48.
+        var script46y48 = script + ScriptSql.Texto("48_t1150_grabadores_credenciales.sql");
 
         foreach (var tipo in new[] { typeof(Grabador), typeof(ModeloCalidad) })
         {
             var entidad = modelo.FindEntityType(tipo)!;
             Assert.Contains($"CREATE TABLE [mnt].[{entidad.GetTableName()}]", script);
             foreach (var p in entidad.GetProperties())
-                Assert.Contains($"[{p.GetColumnName()}]", script);
+                Assert.Contains($"[{p.GetColumnName()}]", script46y48);
             foreach (var indice in entidad.GetIndexes())
                 Assert.Contains(indice.GetDatabaseName()!, script);
             foreach (var check in entidad.GetCheckConstraints())
-                Assert.Contains(Normalizar(check.Sql), scriptNormalizado);
+                Assert.Contains(Normalizar(check.Sql), Normalizar(script46y48));
             Assert.Contains($"DROP TABLE [mnt].[{entidad.GetTableName()}]", rollback);
         }
 

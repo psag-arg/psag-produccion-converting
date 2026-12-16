@@ -43,9 +43,8 @@ public class CrearEquipoValidator : AbstractValidator<CrearEquipoRequest>
             .GreaterThan(0)
             .WithMessage("Debe seleccionar una línea válida.");
 
+        // T-1118: el código es opcional (vacío → se genera desde el nombre al guardar).
         RuleFor(x => x.Codigo)
-            .NotEmpty()
-            .WithMessage("El código es obligatorio.")
             .MaximumLength(50)
             .WithMessage("El código no puede exceder 50 caracteres.");
 
@@ -69,9 +68,8 @@ public class ActualizarEquipoValidator : AbstractValidator<ActualizarEquipoReque
             .GreaterThan(0)
             .WithMessage("Debe seleccionar una línea válida.");
 
+        // T-1118: el código es opcional (vacío → se genera desde el nombre al guardar).
         RuleFor(x => x.Codigo)
-            .NotEmpty()
-            .WithMessage("El código es obligatorio.")
             .MaximumLength(50)
             .WithMessage("El código no puede exceder 50 caracteres.");
 
@@ -91,9 +89,8 @@ public class CrearTipoFallaValidator : AbstractValidator<CrearTipoFallaRequest>
 {
     public CrearTipoFallaValidator()
     {
+        // T-1118: el código es opcional (vacío → se genera desde el nombre al guardar).
         RuleFor(x => x.Codigo)
-            .NotEmpty()
-            .WithMessage("El código es obligatorio.")
             .MaximumLength(50)
             .WithMessage("El código no puede exceder 50 caracteres.");
 
@@ -113,9 +110,8 @@ public class ActualizarTipoFallaValidator : AbstractValidator<ActualizarTipoFall
 {
     public ActualizarTipoFallaValidator()
     {
+        // T-1118: el código es opcional (vacío → se genera desde el nombre al guardar).
         RuleFor(x => x.Codigo)
-            .NotEmpty()
-            .WithMessage("El código es obligatorio.")
             .MaximumLength(50)
             .WithMessage("El código no puede exceder 50 caracteres.");
 
@@ -135,9 +131,8 @@ public class CrearDetalleFallaValidator : AbstractValidator<CrearDetalleFallaReq
 {
     public CrearDetalleFallaValidator()
     {
+        // T-1118: el código es opcional (vacío → se genera desde el nombre al guardar).
         RuleFor(x => x.Codigo)
-            .NotEmpty()
-            .WithMessage("El código es obligatorio.")
             .MaximumLength(50)
             .WithMessage("El código no puede exceder 50 caracteres.");
 
@@ -157,9 +152,8 @@ public class ActualizarDetalleFallaValidator : AbstractValidator<ActualizarDetal
 {
     public ActualizarDetalleFallaValidator()
     {
+        // T-1118: el código es opcional (vacío → se genera desde el nombre al guardar).
         RuleFor(x => x.Codigo)
-            .NotEmpty()
-            .WithMessage("El código es obligatorio.")
             .MaximumLength(50)
             .WithMessage("El código no puede exceder 50 caracteres.");
 
@@ -179,9 +173,8 @@ public class CrearTurnoValidator : AbstractValidator<CrearTurnoRequest>
 {
     public CrearTurnoValidator()
     {
+        // T-1118: el código es opcional (vacío → se genera desde el nombre al guardar).
         RuleFor(x => x.Codigo)
-            .NotEmpty()
-            .WithMessage("El código es obligatorio.")
             .MaximumLength(20)
             .WithMessage("El código no puede exceder 20 caracteres.");
 
@@ -197,9 +190,8 @@ public class ActualizarTurnoValidator : AbstractValidator<ActualizarTurnoRequest
 {
     public ActualizarTurnoValidator()
     {
+        // T-1118: el código es opcional (vacío → se genera desde el nombre al guardar).
         RuleFor(x => x.Codigo)
-            .NotEmpty()
-            .WithMessage("El código es obligatorio.")
             .MaximumLength(20)
             .WithMessage("El código no puede exceder 20 caracteres.");
 
