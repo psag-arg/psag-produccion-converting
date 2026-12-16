@@ -220,7 +220,10 @@ public class TableroService : ITableroService
             Declaradas = Cifra(cifras.Declaradas),
             Totales = Cifra(cifras.Totales),
             Microcortes = Cifra(cifras.Microcortes),
-            Programadas = Cifra(cifras.Programadas)
+            Programadas = Cifra(cifras.Programadas),
+            // T-1143 (N3): misma base que la indisponibilidad (minutos programados del turno); sin cámara, null.
+            PorcentajeMicrocortes = ind.MinutosMicrocortes == null ? null
+                : IndicadoresProduccionCalculador.PorcentajeMicrocortes(cifras.Microcortes.Minutos, ind.MinutosProgramados)
         };
         dto.DetencionesPorTipo = new DetencionesTipoTableroDto
         {

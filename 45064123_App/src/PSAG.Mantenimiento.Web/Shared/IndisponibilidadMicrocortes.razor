@@ -1,0 +1,45 @@
+@* T-1143 (N3) · Dentro del cuadrante DETENCIONES, dos tarjetas iguales: INDISPONIBILIDAD (minutos de parada que cuentan
+   y % de los minutos programados, con su semáforo: TableroUi.NivelIndisponibilidad) y MICROCORTES (minutos de las
+   paradas cortas y % de los minutos programados, SIN semáforo). Los % los calcula la API (Indicadores.Indisponibilidad
+   y CifrasDetenciones.PorcentajeMicrocortes); acá sólo se muestran. Tocar una tarjeta abre su detalle. *@
+
+@{
+    var nivelIndisp = TableroUi.NivelIndisponibilidad(Indicadores.Indisponibilidad);
+}
+<div class="row row-cols-2 g-2 mb-2" data-testid="indisp-microcortes">
+    <div class="col">
+        <button type="button" class="btn w-100 h-100 text-start border-2 p-2 tarjeta-indisp @TableroUi.ClaseTarjeta(nivelIndisp)"
+                data-testid="tarjeta-indisponibilidad" data-nivel="@nivelIndisp" disabled="@(!AlVerIndisponibilidad.HasDelegate)"
+                @onclick="@(async () => await AlVerIndisponibilidad.InvokeAsync())">
+            <div class="small fw-semibold text-uppercase"><i class="bi bi-hourglass-split me-1"></i>Indisponibilidad</div>
+            <div class="d-flex align-items-baseline gap-2 flex-wrap">
+                <span class="cifra-grande fw-bold lh-1 @TableroUi.ClaseNumero(nivelIndisp)" data-testid="indisp-porcentaje">@TableroUi.TextoPorcentaje(Indicadores.Indisponibilidad)</span>
+                <span class="cifra-minutos fw-bold lh-1" data-testid="indisp-minutos">@EficienciaUi.Minutos(Indicadores.MinutosParadaQueCuentan)</span>
+            </div>
+            <div class="small text-body-secondary">de @EficienciaUi.Minutos(Indicadores.MinutosProgramados) programados</div>
+        </button>
+    </div>
+    <div class="col">
+        <button type="button" class="btn w-100 h-100 text-start border-2 p-2 btn-outline-secondary tarjeta-indisp"
+                data-testid="tarjeta-microcortes" disabled="@(!AlVerMicrocortes.HasDelegate)"
+                @onclick="@(async () => await AlVerMicrocortes.InvokeAsync())">
+            <div class="small fw-semibold text-uppercase"><i class="bi bi-lightning-charge me-1"></i>Microcortes</div>
+            <div class="d-flex align-items-baseline gap-2 flex-wrap">
+                <span class="cifra-grande fw-bold lh-1" data-testid="micro-porcentaje">@TableroUi.TextoPorcentaje(Cifras.PorcentajeMicrocortes)</span>
+                <span class="cifra-minutos fw-bold lh-1" data-testid="micro-minutos">@EficienciaUi.Minutos(Cifras.Microcortes.Minutos)</span>
+            </div>
+            <div class="small text-body-secondary">de @EficienciaUi.Minutos(Indicadores.MinutosProgramados) programados · no suman</div>
+        </button>
+    </div>
+</div>
+
+@code {
+    /// <summary>Indicadores del turno (indisponibilidad y minutos programados, de la API).</summary>
+    [Parameter, EditorRequired] public IndicadoresTurnoDto Indicadores { get; set; } = new();
+
+    /// <summary>Cifras del bloque (minutos y % de microcortes, de la API).</summary>
+    [Parameter, EditorRequired] public CifrasDetencionesTableroDto Cifras { get; set; } = new();
+
+    [Parameter] public EventCallback AlVerIndisponibilidad { get; set; }
+    [Parameter] public EventCallback AlVerMicrocortes { get; set; }
+}

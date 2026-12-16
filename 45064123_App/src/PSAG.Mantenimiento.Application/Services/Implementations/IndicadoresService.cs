@@ -302,6 +302,8 @@ public class IndicadoresService : IIndicadoresService
             fila.Microcortes = lista.Count(m => m.Cuenta);
             fila.SegundosMicrocortes = lista.Sum(m => m.Segundos);
             fila.MinutosMicrocortes = (int)Math.Round(fila.SegundosMicrocortes.Value / 60m, MidpointRounding.AwayFromZero);
+            if (fila.MinutosProgramados is { } programados)
+                fila.PorcentajeMicrocortes = IndicadoresProduccionCalculador.PorcentajeMicrocortes(fila.MinutosMicrocortes, programados);
         }
         return fila;
     }
@@ -342,7 +344,12 @@ public class IndicadoresService : IIndicadoresService
             Mangas = fila.Mangas,
             Bolsones = fila.Bolsones,
             Eficiencia = fila.Eficiencia,
-            VelocidadMetrosMinuto = fila.VelocidadMetrosMinuto
+            VelocidadMetrosMinuto = fila.VelocidadMetrosMinuto,
+            // T-1143 (N3): antes se calculaban en la fila y no se copiaban.
+            Microcortes = fila.Microcortes,
+            SegundosMicrocortes = fila.SegundosMicrocortes,
+            MinutosMicrocortes = fila.MinutosMicrocortes,
+            PorcentajeMicrocortes = fila.PorcentajeMicrocortes
         };
         foreach (var t in calculado.Tramos)
         {

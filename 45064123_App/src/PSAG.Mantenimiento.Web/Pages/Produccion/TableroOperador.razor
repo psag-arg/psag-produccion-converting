@@ -168,18 +168,13 @@
                 </TarjetaGrafico>
                 <TarjetaGrafico Titulo="Detenciones" Tema="TableroUi.Tema.Detenciones" Icono="bi-stop-circle" TestId="ind-detenciones" Subtitulo="del turno · tocá una cifra"
                                 AlVerDetalle="@(() => Abrir(Detalle.Totales))">
+                    @* N3 (T-1143): INDISPONIBILIDAD (antes en "Más datos del turno") y MICROCORTES, dos tarjetas iguales con
+                       minutos y % grandes dentro del cuadrante; debajo, las 4 cifras. *@
+                    <IndisponibilidadMicrocortes Indicadores="ind" Cifras="t.CifrasDetenciones"
+                                                 AlVerIndisponibilidad="@(() => Abrir(Detalle.Totales))"
+                                                 AlVerMicrocortes="@(() => Abrir(Detalle.Microcortes))" />
                     <CifrasDetenciones Cifras="t.CifrasDetenciones" AlElegir="@(c => AbrirCifra(c))" />
                 </TarjetaGrafico>
-            </div>
-
-            @* Lo que no es de los 4 temas: la indisponibilidad del turno (la cámara/último dato va arriba, en el encabezado). *@
-            <h5 class="text-body-secondary mt-2">Más datos del turno</h5>
-            <div class="row row-cols-1 row-cols-sm-2 row-cols-xl-4 g-3 mb-3" data-testid="mas-datos">
-                <TarjetaKpi Titulo="Indisponibilidad" Icono="bi-hourglass-split" TestId="kpi-indisponibilidad"
-                            Valor="@EficienciaUi.Minutos(ind.MinutosParadaQueCuentan)"
-                            Detalle="@($"{TableroUi.TextoPorcentaje(ind.Indisponibilidad)} de {EficienciaUi.Minutos(ind.MinutosProgramados)} programados")"
-                            Nivel="@TableroUi.NivelIndisponibilidad(ind.Indisponibilidad)"
-                            AlVerDetalle="@(() => Abrir(Detalle.Totales))" />
             </div>
         }
     }

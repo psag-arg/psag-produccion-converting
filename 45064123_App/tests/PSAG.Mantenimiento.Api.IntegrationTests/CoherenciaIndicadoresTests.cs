@@ -183,7 +183,15 @@ public class CoherenciaIndicadoresTests : IDisposable
             Assert.Equal(turno.Indisponibilidad, t.Indicadores.Indisponibilidad);
             Assert.Equal(fila.Microcortes, t.CifrasDetenciones.Microcortes.Cantidad);
             Assert.Equal(fila.MinutosMicrocortes, t.CifrasDetenciones.Microcortes.Minutos);
+            // T-1143 (N3): el % de microcortes y los microcortes copiados al detalle del turno, iguales en todos lados.
+            Assert.Equal(turno.PorcentajeMicrocortes, t.CifrasDetenciones.PorcentajeMicrocortes);
+            Assert.Equal(turno.PorcentajeMicrocortes, t.Indicadores.PorcentajeMicrocortes);
+            Assert.Equal(turno.MinutosMicrocortes, t.Indicadores.MinutosMicrocortes);
         }
+        Assert.Equal(fila.Microcortes, turno.Microcortes);
+        Assert.Equal(fila.SegundosMicrocortes, turno.SegundosMicrocortes);
+        Assert.Equal(fila.MinutosMicrocortes, turno.MinutosMicrocortes);
+        Assert.Equal(fila.PorcentajeMicrocortes, turno.PorcentajeMicrocortes);
     }
 
     [Fact]
@@ -256,5 +264,35 @@ public class CoherenciaIndicadoresTests : IDisposable
         // A las 17: SH 30 entero (170) + SH 50 de 15:50 a 17:00 (70) = 3.966,7 + 980
         Assert.Equal([170m, 70m], detalle.Tramos.Select(t => t.MinutosObjetivo));
         Assert.Equal(4946.7m, detalle.Mangas.Objetivo);
+    }
+
+    /// <summary>
+    /// T-1143 · N3: 4 microcortes de 3 min (12 min) en el turno de 480 min programados = 2,5 %; el % lo calcula la API y
+    /// es el mismo en Presupuesto vs. real, el detalle del turno y los dos tableros.
+    /// </summary>
+    [Fact]
+    public async Task T1143_N3_PorcentajeDeMicrocortes_MismoNumeroEnTodasLasPantallas()
+    {
+        var turno = await TurnoDeclaradoTardeAsync();
+        for (var i = 0; i < 4; i++)
+            _context.ParadasCamara.Add(new ParadaCamara
+            {
+                CamaraId = _camaraMangas.CamaraId, TurnoProduccionId = turno, FechaHoraInicio = H(13, 40 + i * 5), FechaHoraFin = H(13, 43 + i * 5),
+                DuracionSegundos = 180, Tipo = TipoParadaCamara.PARADA, Carriles = "1", IdentificadorExterno = "T1143-MC" + i,
+                UmbralSegundos = 300, SuperaUmbral = false, FechaHoraCreacion = H(13, 40)
+            });
+        _context.SaveChanges();
+        _context.ChangeTracker.Clear();
+        _reloj = H(14, 9, 32);
+
+        var (fila, detalle, operador, gerencial) = await PantallasAsync(turno);
+        TodoIgual(fila, detalle, operador, gerencial);
+        Assert.Equal(5, detalle.Microcortes);                            // los 4 + el de 40 s
+        Assert.Equal(760, detalle.SegundosMicrocortes);
+        Assert.Equal(13, detalle.MinutosMicrocortes);                    // 12 min 40 s
+        Assert.Equal(480, detalle.MinutosProgramados);
+        Assert.Equal(2.7m, detalle.PorcentajeMicrocortes);               // 13 ÷ 480
+        Assert.Equal(2.7m, operador.CifrasDetenciones.PorcentajeMicrocortes);
+        Assert.Equal(2.5m, detalle.Indisponibilidad);                    // la indisponibilidad no cambia: los microcortes no suman
     }
 }

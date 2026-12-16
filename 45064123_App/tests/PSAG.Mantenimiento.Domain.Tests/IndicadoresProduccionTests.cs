@@ -271,4 +271,13 @@ public class IndicadoresProduccionTests
         Assert.Equal(480, IndicadoresProduccionCalculador.MinutosProgramados(0, () => 480));
         Assert.Equal(360, IndicadoresProduccionCalculador.MinutosProgramados(360, () => throw new InvalidOperationException("no se recalcula")));
     }
+
+    // T-1143 N3: % de microcortes sobre los minutos programados (misma base que la indisponibilidad).
+    [Theory]
+    [InlineData(12, 480, 2.5)]
+    [InlineData(0, 480, 0.0)]
+    [InlineData(5, 0, null)]
+    [InlineData(null, 480, null)]
+    public void PorcentajeMicrocortes_SobreMinutosProgramados(int? minutos, int programados, double? esperado) =>
+        Assert.Equal(esperado is { } e ? (decimal)e : null, IndicadoresProduccionCalculador.PorcentajeMicrocortes(minutos, programados));
 }

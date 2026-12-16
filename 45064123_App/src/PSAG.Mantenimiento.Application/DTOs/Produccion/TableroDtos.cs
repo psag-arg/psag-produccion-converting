@@ -103,6 +103,12 @@ public class CifrasDetencionesTableroDto
     public CifraDetencionesDto Totales { get; set; } = new();
     public CifraDetencionesDto Microcortes { get; set; } = new();
     public CifraDetencionesDto Programadas { get; set; } = new();
+
+    /// <summary>
+    /// T-1143 (N3): % de microcortes = minutos de microcortes ÷ minutos programados del turno (la base de la
+    /// indisponibilidad). Null si la línea no tiene cámara de conteo o el turno no tiene minutos programados.
+    /// </summary>
+    public decimal? PorcentajeMicrocortes { get; set; }
 }
 
 /// <summary>

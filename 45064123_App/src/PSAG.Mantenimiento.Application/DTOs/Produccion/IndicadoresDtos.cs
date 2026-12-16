@@ -205,6 +205,15 @@ public class IndicadoresTurnoDto
     public ComparacionProduccionDto Eficiencia { get; set; } = new();
 
     public decimal? VelocidadMetrosMinuto { get; set; }
+
+    /// <summary>T-1143 (N3): microcortes del turno (como en la fila de Presupuesto vs. real). Null sin cámara de conteo.</summary>
+    public int? Microcortes { get; set; }
+    public int? SegundosMicrocortes { get; set; }
+    public int? MinutosMicrocortes { get; set; }
+
+    /// <summary>T-1143 (N3): minutos de microcortes ÷ minutos programados, con un decimal.</summary>
+    public decimal? PorcentajeMicrocortes { get; set; }
+
     public List<TramoIndicadorDto> Tramos { get; set; } = [];
 }
 
@@ -266,6 +275,9 @@ public class FilaPresupuestoRealDto
     public int? Microcortes { get; set; }
     public int? SegundosMicrocortes { get; set; }
     public int? MinutosMicrocortes { get; set; }
+
+    /// <summary>T-1143 (N3): minutos de microcortes ÷ minutos programados (null por producto o sin cámara).</summary>
+    public decimal? PorcentajeMicrocortes { get; set; }
 }
 
 /// <summary>GET api/indicadores/produccion: presupuesto vs. real por línea, turno, producto o día en un período.</summary>

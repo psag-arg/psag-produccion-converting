@@ -51,9 +51,13 @@ public class TableroSinDuplicadosTests
         Assert.Equal(["Eficiencia", "Produccion", "Velocidad", "Detenciones"], temas);
         Assert.Equal(4, Regex.Matches(m, "<TarjetaGrafico").Count);
 
-        // En "Más datos del turno" sólo queda lo que no es de los 4 temas: la indisponibilidad.
-        var kpis = Regex.Matches(m, @"<TarjetaKpi[^>]*TestId=""([\w-]+)""").Select(x => x.Groups[1].Value).ToList();
-        Assert.Equal(["kpi-indisponibilidad"], kpis);
+        // T-1143 (N3): la indisponibilidad pasó adentro del cuadrante Detenciones (con los microcortes): ya no hay
+        // "Más datos del turno" ni tarjetas KPI sueltas.
+        Assert.Empty(Regex.Matches(m, "<TarjetaKpi"));
+        Assert.DoesNotContain("Más datos del turno", m);
+        Assert.Single(Regex.Matches(m, "<IndisponibilidadMicrocortes"));
+        Assert.True(m.IndexOf("<IndisponibilidadMicrocortes", StringComparison.Ordinal) < m.IndexOf("<CifrasDetenciones", StringComparison.Ordinal));
+        Assert.True(m.IndexOf("TableroUi.Tema.Detenciones", StringComparison.Ordinal) < m.IndexOf("<IndisponibilidadMicrocortes", StringComparison.Ordinal));
 
         // Detenciones: las 4 cifras adentro del bloque (y las barras por tipo, sólo en los modales)
         Assert.Contains("<CifrasDetenciones", m);

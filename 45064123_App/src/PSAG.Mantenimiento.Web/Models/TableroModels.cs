@@ -58,6 +58,7 @@ public class CifrasDetencionesTableroDto
     public CifraDetencionesDto Totales { get; set; } = new();
     public CifraDetencionesDto Microcortes { get; set; } = new();
     public CifraDetencionesDto Programadas { get; set; } = new();
+    public decimal? PorcentajeMicrocortes { get; set; }
 }
 
 public class MangasHoraDto

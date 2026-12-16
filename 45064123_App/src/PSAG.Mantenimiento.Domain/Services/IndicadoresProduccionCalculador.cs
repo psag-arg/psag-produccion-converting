@@ -104,6 +104,13 @@ public static class IndicadoresProduccionCalculador
     public static decimal? Indisponibilidad(int minutosParadaQueCuentan, int minutosProgramados) =>
         minutosProgramados <= 0 ? null : Porcentaje(minutosParadaQueCuentan, minutosProgramados);
 
+    /// <summary>
+    /// T-1143 (N3): % de microcortes = minutos de microcortes ÷ minutos programados (la misma base que la
+    /// indisponibilidad). Null si no hay minutos programados o la línea no tiene cámara (sin minutos).
+    /// </summary>
+    public static decimal? PorcentajeMicrocortes(int? minutosMicrocortes, int minutosProgramados) =>
+        minutosMicrocortes is not { } m || minutosProgramados <= 0 ? null : Porcentaje(Math.Max(0, m), minutosProgramados);
+
     /// <summary>numerador ÷ denominador × 100 con un decimal.</summary>
     public static decimal Porcentaje(decimal numerador, decimal denominador) =>
         Math.Round(numerador * 100m / denominador, 1, MidpointRounding.AwayFromZero);

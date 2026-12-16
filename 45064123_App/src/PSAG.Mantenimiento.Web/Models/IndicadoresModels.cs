@@ -47,6 +47,7 @@ public class FilaPresupuestoRealDto
     public int? Microcortes { get; set; }
     public int? SegundosMicrocortes { get; set; }
     public int? MinutosMicrocortes { get; set; }
+    public decimal? PorcentajeMicrocortes { get; set; }
 }
 
 public class PresupuestoRealDto
@@ -147,6 +148,10 @@ public class IndicadoresTurnoDto
     public ComparacionProduccionDto Bolsones { get; set; } = new();
     public ComparacionProduccionDto Eficiencia { get; set; } = new();
     public decimal? VelocidadMetrosMinuto { get; set; }
+    public int? Microcortes { get; set; }
+    public int? SegundosMicrocortes { get; set; }
+    public int? MinutosMicrocortes { get; set; }
+    public decimal? PorcentajeMicrocortes { get; set; }
     public List<TramoIndicadorDto> Tramos { get; set; } = [];
 }
 

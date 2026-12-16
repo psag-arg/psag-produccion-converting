@@ -1,0 +1,15 @@
+/* T-1143 (N3): minutos y % grandes, iguales en las dos tarjetas (colores: clases de Bootstrap del tema, T-806). */
+.cifra-grande {
+    font-size: clamp(1.9rem, 4.5vw, 2.75rem);
+    font-family: var(--psag-fuente-titulos);
+    font-variant-numeric: tabular-nums;
+}
+
+.cifra-minutos {
+    font-size: clamp(1.35rem, 3vw, 1.9rem);
+    font-variant-numeric: tabular-nums;
+}
+
+.tarjeta-indisp:disabled {
+    opacity: 1;
+}
