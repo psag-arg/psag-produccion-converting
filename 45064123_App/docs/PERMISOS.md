@@ -124,6 +124,23 @@ en la matriz migrada, sólo OPERARIO) trabaja siempre dentro de un turno de prod
      *Mis pendientes*, declarar y el detalle de la detención, con un aviso arriba ("hasta las HH:mm podés declarar…").
      Vencida la tolerancia, el job le cierra el tramo: queda bloqueado como cualquier obligado sin turno. Si entra a otro
      turno, su sesión en tolerancia termina en ese momento (decisión: un solo turno por operario).
+   - **T-1143 (2b, opción B) · Cierre de sesión con el turno.** La ventana para declarar y el login terminan juntos, con el
+     mismo valor (`ToleranciaCierreOperadorMinutos`; en producción se baja a 15 por Configuración → Turnos, ver el
+     instructivo del paquete). Qué se compara: el **inicio de la sesión** (hora del login con clave: claim `inicio_sesion`
+     del token, que el refresh conserva; sin él, `iat`; sin ninguno, token viejo = anterior) contra el **límite** = fin del
+     último tramo de operador del usuario (su `Hasta`: el FinReal del turno al vencer la tolerancia, o la hora en que
+     terminó su turno o lo relevaron; si no tiene, el FinReal del turno cerrado) + la tolerancia de ese turno
+     (`CierreSesionTurnoReglas`). Si el obligado **no es operador vigente de un turno abierto**, ya pasó el límite y la
+     sesión empezó antes → **401** `codigo` = `TURNO_TERMINADO` en toda la API (también en lo exento: inicio de turno,
+     abrir, relevar; así el que llega no entra con el login del anterior), salvo `POST api/auth/logout` y
+     `GET api/turnos-produccion/mio/cierre-sesion` (`[PermitidoConTurnoTerminado]`). `POST api/auth/refresh` tampoco la
+     revive: revoca el refresh token y responde el mismo 401. Con turno abierto nunca corta; en la tolerancia, tampoco.
+     El que vuelve a entrar con su clave después del límite sigue como siempre (409 → Inicio de turno). Supervisores,
+     administradores y demás roles no obligados: sin cambios. **Web**: `Shared/CierreSesionTurno.razor` (en la barra
+     superior del layout, porque en la tolerancia no hay barra de turno) consulta `mio/cierre-sesion` al entrar y cada
+     60 s, avisa 60 s antes, al llegar a 0 vuelve a preguntar y, vencida, hace `POST api/auth/logout` (revoca el refresh),
+     logout local y lleva a `/login?turno=terminado` ("Terminó tu turno"). Cualquier 401 `TURNO_TERMINADO` (pestaña vieja,
+     tablet) hace lo mismo (`SesionVencidaHandler`). "Cerrar sesión" ahora también llama a `api/auth/logout`.
    - El operario **no cierra el turno de máquina**: `POST api/turnos-produccion/{id}/cerrar` responde 400 antes de la hora de
      fin (sólo sirve si pasó la hora y el job no corrió). El cierre anticipado por supervisor no está (duda abierta).
 

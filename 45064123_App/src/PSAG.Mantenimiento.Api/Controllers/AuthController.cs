@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using PSAG.Mantenimiento.Application.DTOs.Auth;
 using PSAG.Mantenimiento.Application.Services.Interfaces;
+using PSAG.Mantenimiento.Domain.Services;
 using PSAG.Mantenimiento.Infrastructure.Identity;
 
 namespace PSAG.Mantenimiento.Api.Controllers;
@@ -17,17 +18,23 @@ public class AuthController : ApiControllerBase
     private readonly ILogger<AuthController> _logger;
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly IWebHostEnvironment _env;
+    private readonly IPermisosService _permisos;
+    private readonly ITurnoProduccionService _turnos;
 
     public AuthController(
         IAuthService authService,
         ILogger<AuthController> logger,
         UserManager<ApplicationUser> userManager,
-        IWebHostEnvironment env)
+        IWebHostEnvironment env,
+        IPermisosService permisos,
+        ITurnoProduccionService turnos)
     {
         _authService = authService;
         _logger = logger;
         _userManager = userManager;
         _env = env;
+        _permisos = permisos;
+        _turnos = turnos;
     }
 
     /// <summary>
@@ -79,6 +86,21 @@ public class AuthController : ApiControllerBase
             });
         }
 
+        // T-1143 (2b): un refresh no revive la sesión del obligado a turno que terminó con su turno. El token nuevo conserva
+        // el inicio de la sesión (el login), pero además acá se corta: se revoca el refresh token y 401 TURNO_TERMINADO.
+        var usuario = result.Value!.Usuario;
+        var permisos = await _permisos.ObtenerDeRolesAsync(usuario.Roles, cancellationToken);
+        if (permisos.ObligadoATurno)
+        {
+            var inicio = (await _userManager.FindByIdAsync(usuario.Id))?.UltimoAcceso;
+            if (await _turnos.SesionTerminadaConElTurnoAsync(usuario.Id, inicio, cancellationToken))
+            {
+                await _authService.LogoutAsync(usuario.Id, cancellationToken);
+                return TurnoObligatorio.Problema(StatusCodes.Status401Unauthorized, CierreSesionTurnoReglas.TituloTurnoTerminado,
+                    CierreSesionTurnoReglas.MensajeTurnoTerminado, CierreSesionTurnoReglas.CodigoTurnoTerminado, HttpContext.Request.Path);
+            }
+        }
+
         return Ok(result.Value);
     }
 
@@ -87,6 +109,7 @@ public class AuthController : ApiControllerBase
     /// </summary>
     [HttpPost("logout")]
     [Authorize]
+    [PermitidoConTurnoTerminado]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> Logout(CancellationToken cancellationToken)

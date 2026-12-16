@@ -27,6 +27,13 @@ public sealed class PermitidoEnToleranciaAttribute : Attribute
     public bool SoloLectura { get; init; }
 }
 
+/// <summary>
+/// T-1143 (2b) · Acción que responde aunque la sesión del obligado haya terminado con su turno (no le corta el 401
+/// TURNO_TERMINADO): el logout (para revocar el refresh token) y la consulta del cierre de sesión de la Web.
+/// </summary>
+[AttributeUsage(AttributeTargets.Method | AttributeTargets.Class, AllowMultiple = false, Inherited = true)]
+public sealed class PermitidoConTurnoTerminadoAttribute : Attribute;
+
 /// <summary>Qué identifica el parámetro de ruta que <see cref="DelTurnoAttribute"/> controla.</summary>
 public enum RecursoDelTurno
 {
@@ -85,6 +92,14 @@ public static class TurnoObligatorio
         http != null && http.Items.TryGetValue(Clave, out var t) ? t as TurnoDelUsuario : null;
 
     internal static void Guardar(HttpContext http, TurnoDelUsuario turno) => http.Items[Clave] = turno;
+
+    /// <summary>
+    /// T-1143 (2b) · Inicio de la sesión del token: el claim <c>inicio_sesion</c> (login con clave; el refresh lo conserva) o,
+    /// si no está, <c>iat</c>. Null en un token sin ninguno de los dos (emitido antes de T-1143): cuenta como viejo.
+    /// </summary>
+    public static DateTimeOffset? InicioSesion(ClaimsPrincipal usuario) =>
+        Domain.Services.CierreSesionTurnoReglas.InicioDesdeClaim(usuario.FindFirstValue(Domain.Services.CierreSesionTurnoReglas.ClaimInicioSesion))
+        ?? Domain.Services.CierreSesionTurnoReglas.InicioDesdeClaim(usuario.FindFirstValue("iat"));
 
     internal static ObjectResult Problema(int status, string titulo, string detalle, string codigo, string instancia)
     {
@@ -149,6 +164,17 @@ public sealed class TurnoObligatorioFilter : IAsyncActionFilter
         var tp = (await _unitOfWork.TurnosProduccion.GetAbiertosDeOperadorAsync(usuarioId, http.RequestAborted)).FirstOrDefault();
         if (tp == null)
         {
+            // T-1143 (2b): terminó su turno y su tolerancia, y la sesión es de antes (pestaña vieja, tablet prendida, el que
+            // viene después con el login del anterior): 401, también en lo exento (inicio de turno). Salvo el logout.
+            if (!context.ActionDescriptor.EndpointMetadata.Any(m => m is PermitidoConTurnoTerminadoAttribute)
+                && await _turnos.SesionTerminadaConElTurnoAsync(usuarioId, TurnoObligatorio.InicioSesion(http.User), http.RequestAborted))
+            {
+                context.Result = TurnoObligatorio.Problema(StatusCodes.Status401Unauthorized, Domain.Services.CierreSesionTurnoReglas.TituloTurnoTerminado,
+                    Domain.Services.CierreSesionTurnoReglas.MensajeTurnoTerminado, Domain.Services.CierreSesionTurnoReglas.CodigoTurnoTerminado,
+                    http.Request.Path);
+                return;
+            }
+
             // Turno automático: en la tolerancia de su turno anterior, sólo lo marcado (declarar / corregir sus detenciones,
             // sus pendientes, terminar su turno), ajustado a ese turno.
             var permitida = context.ActionDescriptor.EndpointMetadata.OfType<PermitidoEnToleranciaAttribute>().LastOrDefault();

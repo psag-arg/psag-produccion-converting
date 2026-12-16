@@ -196,6 +196,27 @@ public class PropuestaTurnoProduccionDto
     public DateTimeOffset? Ahora { get; set; }
 }
 
+/// <summary>
+/// T-1143 (2b) · Cuándo se cierra la sesión del obligado a turno (GET api/turnos-produccion/mio/cierre-sesion). La Web
+/// avisa <see cref="SegundosAviso"/> antes y, vencida, hace POST api/auth/logout y lleva al login con "Terminó tu turno".
+/// </summary>
+public class CierreSesionDto
+{
+    /// <summary>Hay un cierre previsto (obligado a turno, con turno o con una sesión empezada antes del límite).</summary>
+    public bool Aplica { get; set; }
+
+    /// <summary>Ya pasó el límite: la API responde 401 TURNO_TERMINADO a todo (salvo esta consulta y el logout).</summary>
+    public bool Vencida { get; set; }
+
+    /// <summary>Límite (hora de planta): fin del turno / tramo + tolerancia del turno.</summary>
+    public DateTimeOffset? Limite { get; set; }
+
+    /// <summary>Segundos que faltan según el reloj del servidor (la Web no depende del reloj del navegador). 0 si venció.</summary>
+    public int? SegundosRestantes { get; set; }
+
+    public int SegundosAviso { get; set; } = Domain.Services.CierreSesionTurnoReglas.SegundosAviso;
+}
+
 /// <summary>Turno automático: la sesión del operario en un turno de máquina que ya cerró (tolerancia).</summary>
 public class SesionToleranciaDto
 {

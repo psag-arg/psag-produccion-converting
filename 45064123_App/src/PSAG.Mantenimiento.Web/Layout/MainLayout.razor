@@ -54,6 +54,8 @@
                         Cerrar sesión
                     </button>
                 </div>
+                @* T-1143 (2b): cierre de la sesión del obligado a turno al vencer la tolerancia (también bloqueado o en la tolerancia). *@
+                <PSAG.Mantenimiento.Web.Shared.CierreSesionTurno />
 
                 <article class="content px-4">
                     @if (bloqueado && !permitida)

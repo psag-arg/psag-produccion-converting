@@ -15,6 +15,9 @@ public class SesionVencidaHandler : DelegatingHandler
     private readonly IServiceProvider _servicios;
 
     private static readonly TimeSpan EsperaEntreRefrescos = TimeSpan.FromSeconds(15);
+
+    /// <summary>T-1143 (2b): extensión "codigo" del 401 de la API cuando la sesión terminó con el turno.</summary>
+    public const string CodigoTurnoTerminado = "TURNO_TERMINADO";
     private DateTime _ultimoRefrescoPermisos = DateTime.MinValue;
 
     // Se resuelven al usarse: el proveedor de autenticación depende del mismo HttpClient.
@@ -30,9 +33,20 @@ public class SesionVencidaHandler : DelegatingHandler
         var esLogin = request.RequestUri?.AbsolutePath.Contains("/api/auth/", StringComparison.OrdinalIgnoreCase) == true;
         if (response.StatusCode == HttpStatusCode.Unauthorized && !esLogin)
         {
-            await _servicios.GetRequiredService<CustomAuthStateProvider>().CerrarSesionVencidaAsync();
+            // T-1143 (2b): la sesión terminó con el turno (TURNO_TERMINADO): logout en la API (revoca el refresh) y al login
+            // con "Terminó tu turno", sin volver a la pantalla (el que entra puede ser otro operario).
+            await response.Content.LoadIntoBufferAsync();
+            var texto = await response.Content.ReadAsStringAsync(cancellationToken);
             var navegacion = _servicios.GetRequiredService<NavigationManager>();
             var actual = "/" + navegacion.ToBaseRelativePath(navegacion.Uri);
+            if (texto.Contains(CodigoTurnoTerminado, StringComparison.Ordinal))
+            {
+                await _servicios.GetRequiredService<IAuthService>().LogoutAsync();
+                if (!actual.StartsWith("/login", StringComparison.OrdinalIgnoreCase))
+                    navegacion.NavigateTo(RutasLogin.TurnoTerminado, forceLoad: true);
+                return response;
+            }
+            await _servicios.GetRequiredService<CustomAuthStateProvider>().CerrarSesionVencidaAsync();
             if (!actual.StartsWith("/login", StringComparison.OrdinalIgnoreCase))
             {
                 navegacion.NavigateTo(RutasLogin.SesionVencida(actual));
@@ -72,6 +86,9 @@ public static class RutasLogin
     public static string SesionVencida(string volver) => $"/login?vencida=1&volver={Uri.EscapeDataString(volver)}";
 
     public static string ConVolver(string volver) => $"/login?volver={Uri.EscapeDataString(volver)}";
+
+    /// <summary>T-1143 (2b): login con el aviso "Terminó tu turno" (sin pantalla a la que volver).</summary>
+    public const string TurnoTerminado = "/login?turno=terminado";
 
     /// <summary>Sólo rutas internas: el parámetro viene en la URL y no se confía en él.</summary>
     public static string DestinoSeguro(string? volver) =>

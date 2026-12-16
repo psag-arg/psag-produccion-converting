@@ -144,6 +144,25 @@ public class TurnosProduccionController : ApiControllerBase
     }
 
     /// <summary>
+    /// T-1143 (2b) · Cuándo se cierra la sesión del obligado a turno (fin del turno / de su tramo + la tolerancia del turno).
+    /// La Web avisa 60 s antes y, vencida, hace logout y lleva al login con "Terminó tu turno". Responde también con la
+    /// sesión ya vencida (Vencida = true) para que la Web pueda cerrar ordenadamente. A los demás: Aplica = false.
+    /// </summary>
+    [HttpGet("mio/cierre-sesion")]
+    [ProducesResponseType(typeof(CierreSesionDto), StatusCodes.Status200OK)]
+    [Permiso(Opciones.ProduccionOperacionTurno, AccionPermiso.Ver)]
+    [SinTurnoObligatorio]
+    [PermitidoConTurnoTerminado]
+    public async Task<IActionResult> GetMiCierreSesion()
+    {
+        if (string.IsNullOrEmpty(CurrentUserId))
+            return Unauthorized();
+        if (!(await PermisosDeRequest.ObtenerAsync(HttpContext, User)).ObligadoATurno)
+            return Ok(new CierreSesionDto());
+        return Ok(await _servicio.ObtenerCierreSesionAsync(CurrentUserId, TurnoObligatorio.InicioSesion(User)));
+    }
+
+    /// <summary>
     /// Turno automático (B.6): el turno ya cerrado en el que el usuario sigue en su tolerancia (puede declarar y corregir sus
     /// detenciones y terminarlo). 204 si no tiene.
     /// </summary>

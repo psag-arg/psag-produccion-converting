@@ -1,3 +1,4 @@
+using PSAG.Mantenimiento.Domain.Services;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -66,16 +67,18 @@ public class AuthService : IAuthService
             return Result<LoginResponse>.Failure("Usuario o contraseña incorrectos");
         }
 
-        // Generar tokens
+        // Generar tokens. T-1143 (2b): el inicio de la sesión (este login) va en el token y queda en UltimoAcceso, que es
+        // lo que conserva el refresh (no revive una sesión que terminó con el turno).
+        var inicioSesion = DateTimeOffset.UtcNow;
         var roles = await _userManager.GetRolesAsync(user);
-        var accessToken = GenerateAccessToken(user, roles);
+        var accessToken = GenerateAccessToken(user, roles, inicioSesion);
         var refreshToken = GenerateRefreshToken();
 
         // Guardar refresh token
         user.RefreshToken = refreshToken;
         user.RefreshTokenExpiration = DateTimeOffset.UtcNow.AddDays(
             int.Parse(_configuration["JwtSettings:RefreshTokenExpirationDays"] ?? "7"));
-        user.UltimoAcceso = DateTimeOffset.UtcNow;
+        user.UltimoAcceso = inicioSesion;
 
         await _userManager.UpdateAsync(user);
 
@@ -119,7 +122,8 @@ public class AuthService : IAuthService
         }
 
         var roles = await _userManager.GetRolesAsync(user);
-        var newAccessToken = GenerateAccessToken(user, roles);
+        // T-1143 (2b): el token renovado conserva el inicio de la sesión (el login que dio este refresh token).
+        var newAccessToken = GenerateAccessToken(user, roles, user.UltimoAcceso ?? DateTimeOffset.UnixEpoch);
         var newRefreshToken = GenerateRefreshToken();
 
         user.RefreshToken = newRefreshToken;
@@ -209,7 +213,7 @@ public class AuthService : IAuthService
         return Result<UsuarioInfoDto>.Success(MapToUsuarioInfoDto(user, roles));
     }
 
-    private string GenerateAccessToken(ApplicationUser user, IList<string> roles)
+    private string GenerateAccessToken(ApplicationUser user, IList<string> roles, DateTimeOffset inicioSesion)
     {
         var jwtSettings = _configuration.GetSection("JwtSettings");
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSettings["SecretKey"]!));
@@ -222,6 +226,9 @@ public class AuthService : IAuthService
             new(ClaimTypes.Email, user.Email ?? ""),
             new("NombreCompleto", user.NombreCompleto),
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
+            // T-1143 (2b): cuándo se emitió y cuándo empezó la sesión (login con clave), para cerrarla con el turno.
+            new(JwtRegisteredClaimNames.Iat, DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(), ClaimValueTypes.Integer64),
+            new(CierreSesionTurnoReglas.ClaimInicioSesion, inicioSesion.ToUnixTimeSeconds().ToString(), ClaimValueTypes.Integer64),
         };
 
         foreach (var role in roles)

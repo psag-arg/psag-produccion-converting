@@ -23,6 +23,9 @@ public interface ITurnosProduccionService
 
     /// <summary>Producción oficial de un tramo: VALIDAR, CORREGIR o MANUAL (supervisor).</summary>
     Task<(ProduccionTurnoDto? Resultado, string? Error)> RegistrarProduccionAsync(long id, RegistrarProduccionTurnoRequest request);
+
+    /// <summary>T-1143 (2b): cuándo se cierra la sesión del obligado a turno. Lanza si la API falla.</summary>
+    Task<CierreSesionDto> GetCierreSesionAsync();
 }
 
 public class TurnosProduccionService : ITurnosProduccionService
@@ -77,6 +80,13 @@ public class TurnosProduccionService : ITurnosProduccionService
 
     public Task<(TurnoProduccionDto? Resultado, string? Error)> CorregirProductoAsync(long id, CorregirProductoTurnoRequest request) =>
         PostTurnoAsync($"{Base}/{id}/corregir-producto", request, "No se pudo corregir el producto.");
+
+    public async Task<CierreSesionDto> GetCierreSesionAsync()
+    {
+        var response = await _httpClient.GetAsync($"{Base}/mio/cierre-sesion");
+        await ApiErrores.AsegurarExitoAsync(response);
+        return await response.Content.ReadFromJsonAsync<CierreSesionDto>() ?? new CierreSesionDto();
+    }
 
     public async Task<TurnoProduccionDto?> GetActualAsync(int lineaId)
     {

@@ -279,11 +279,16 @@ public sealed class ApiDePrueba : WebApplicationFactory<Program>
 
     public ApiDePrueba(BaseDePrueba baseDePrueba) => _base = baseDePrueba;
 
-    public HttpClient Cliente(string usuarioId, params string[] roles)
+    /// <summary>Cliente con sesión iniciada ahora (T-1143: el inicio de sesión cuenta para el cierre con el turno).</summary>
+    public HttpClient Cliente(string usuarioId, params string[] roles) => ClienteConSesion(usuarioId, DateTimeOffset.UtcNow, roles);
+
+    /// <summary>T-1143 (2b): cliente cuya sesión (login) empezó en <paramref name="inicioSesion"/>.</summary>
+    public HttpClient ClienteConSesion(string usuarioId, DateTimeOffset inicioSesion, params string[] roles)
     {
         var cliente = CreateClient();
         cliente.DefaultRequestHeaders.Add(AutenticacionDePrueba.EncabezadoUsuario, usuarioId);
         cliente.DefaultRequestHeaders.Add(AutenticacionDePrueba.EncabezadoRoles, string.Join(',', roles));
+        cliente.DefaultRequestHeaders.Add(AutenticacionDePrueba.EncabezadoInicioSesion, inicioSesion.ToUnixTimeSeconds().ToString());
         return cliente;
     }
 
@@ -320,6 +325,7 @@ public sealed class AutenticacionDePrueba(IOptionsMonitor<AuthenticationSchemeOp
 {
     public const string EncabezadoUsuario = "X-Prueba-Usuario";
     public const string EncabezadoRoles = "X-Prueba-Roles";
+    public const string EncabezadoInicioSesion = "X-Prueba-InicioSesion";
 
     protected override Task<AuthenticateResult> HandleAuthenticateAsync()
     {
@@ -328,6 +334,8 @@ public sealed class AutenticacionDePrueba(IOptionsMonitor<AuthenticationSchemeOp
         var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, usuario!), new(ClaimTypes.Name, usuario!) };
         claims.AddRange(Request.Headers[EncabezadoRoles].ToString().Split(',', StringSplitOptions.RemoveEmptyEntries)
             .Select(r => new Claim(ClaimTypes.Role, r)));
+        if (Request.Headers.TryGetValue(EncabezadoInicioSesion, out var inicio) && !string.IsNullOrEmpty(inicio))
+            claims.Add(new Claim(Domain.Services.CierreSesionTurnoReglas.ClaimInicioSesion, inicio!));
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, ApiDePrueba.Esquema));
         return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(principal, ApiDePrueba.Esquema)));
     }

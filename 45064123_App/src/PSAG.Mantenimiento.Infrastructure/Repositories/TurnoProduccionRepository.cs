@@ -65,6 +65,15 @@ public class TurnoProduccionRepository : RepositoryBase<TurnoProduccion>, ITurno
                         && t.Operadores.Any(o => o.OperadorUsuarioId == usuarioId && o.Hasta == null && o.AnuladoPorId == null))
             .ToListAsync(cancellationToken);
 
+    public Task<TurnoProduccionOperador?> GetUltimoTramoDeOperadorAsync(string usuarioId, CancellationToken cancellationToken = default) =>
+        _context.TurnosProduccionOperadores
+            .AsNoTracking()
+            .Include(o => o.TurnoProduccion).ThenInclude(t => t.Turno)
+            .Where(o => o.OperadorUsuarioId == usuarioId && o.AnuladoPorId == null)
+            .OrderByDescending(o => o.Desde)
+            .ThenByDescending(o => o.TurnoProduccionOperadorId)
+            .FirstOrDefaultAsync(cancellationToken);
+
     public async Task<IReadOnlyList<TurnoProduccion>> GetCerradosConOperadorVigenteAsync(CancellationToken cancellationToken = default) =>
         await _dbSet
             .Include(t => t.Turno)

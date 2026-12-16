@@ -9,7 +9,14 @@
         <h3>PSAG Produccion</h3>
         <h4>Iniciar sesión</h4>
 
-        @if (Vencida == "1" && string.IsNullOrEmpty(errorMessage))
+        @if (Turno == "terminado" && string.IsNullOrEmpty(errorMessage))
+        {
+            @* T-1143 (2b): la sesión del operario se cerró al vencer la tolerancia de su turno. *@
+            <div class="alert alert-info" data-testid="aviso-turno-terminado">
+                <strong>Terminó tu turno.</strong> Se cerró tu sesión. Para seguir, entrá con tu usuario y clave.
+            </div>
+        }
+        else if (Vencida == "1" && string.IsNullOrEmpty(errorMessage))
         {
             <div class="alert alert-warning">@ApiErrores.SesionVencida</div>
         }
@@ -105,6 +112,9 @@
 @code {
     [SupplyParameterFromQuery(Name = "vencida")]
     public string? Vencida { get; set; }
+
+    [SupplyParameterFromQuery(Name = "turno")]
+    public string? Turno { get; set; }
 
     [SupplyParameterFromQuery(Name = "volver")]
     public string? Volver { get; set; }

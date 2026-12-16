@@ -141,6 +141,16 @@ public class PropuestaTurnoProduccionDto
     public DateTimeOffset? Ahora { get; set; }
 }
 
+/// <summary>T-1143 (2b): cuándo se cierra la sesión del obligado a turno (GET api/turnos-produccion/mio/cierre-sesion).</summary>
+public class CierreSesionDto
+{
+    public bool Aplica { get; set; }
+    public bool Vencida { get; set; }
+    public DateTimeOffset? Limite { get; set; }
+    public int? SegundosRestantes { get; set; }
+    public int SegundosAviso { get; set; } = 60;
+}
+
 /// <summary>Turno automático: la sesión del operario en un turno de máquina que ya cerró (GET api/turnos-produccion/mio/tolerancia).</summary>
 public class SesionToleranciaDto
 {

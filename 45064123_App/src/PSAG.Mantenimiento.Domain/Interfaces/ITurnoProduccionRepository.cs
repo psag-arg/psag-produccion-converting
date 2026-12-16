@@ -33,6 +33,12 @@ public interface ITurnoProduccionRepository : IRepository<TurnoProduccion>
     Task<IReadOnlyList<TurnoProduccion>> GetCerradosConSesionDeOperadorAsync(string usuarioId, CancellationToken cancellationToken = default);
 
     /// <summary>Turno automático: turnos CERRADOS con algún tramo de operador vigente (para vencer la tolerancia), con turno de planta y operadores.</summary>
+    /// <summary>
+    /// T-1143 (2b): último tramo de operador (no anulado) del usuario, el de Desde más nuevo, con su turno de producción y el
+    /// turno de planta (tolerancia). Null si nunca fue operador.
+    /// </summary>
+    Task<TurnoProduccionOperador?> GetUltimoTramoDeOperadorAsync(string usuarioId, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<TurnoProduccion>> GetCerradosConOperadorVigenteAsync(CancellationToken cancellationToken = default);
 
     /// <summary>

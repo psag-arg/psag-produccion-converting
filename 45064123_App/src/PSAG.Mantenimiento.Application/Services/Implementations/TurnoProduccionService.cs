@@ -444,6 +444,52 @@ public class TurnoProduccionService : ITurnoProduccionService
         };
     }
 
+    // ===================== Cierre de la sesión con el turno (T-1143, 2b) =====================
+
+    public async Task<bool> SesionTerminadaConElTurnoAsync(string usuarioId, DateTimeOffset? inicioSesion, CancellationToken cancellationToken = default)
+    {
+        if ((await _unitOfWork.TurnosProduccion.GetAbiertosDeOperadorAsync(usuarioId, cancellationToken)).Count > 0)
+            return false;
+        return CierreSesionTurnoReglas.SesionVencida(inicioSesion, await LimiteSesionAsync(usuarioId, cancellationToken), _ahora());
+    }
+
+    public async Task<CierreSesionDto> ObtenerCierreSesionAsync(string usuarioId, DateTimeOffset? inicioSesion, CancellationToken cancellationToken = default)
+    {
+        var ahora = _ahora();
+        var abierto = (await _unitOfWork.TurnosProduccion.GetAbiertosDeOperadorAsync(usuarioId, cancellationToken)).FirstOrDefault();
+        DateTimeOffset? limite;
+        if (abierto != null)
+        {
+            limite = CierreSesionTurnoReglas.LimitePrevisto(abierto, ToleranciaDe(abierto));
+        }
+        else
+        {
+            limite = await LimiteSesionAsync(usuarioId, cancellationToken);
+            // Entró (login) después del límite: esta sesión no tiene cierre previsto hasta que entre a un turno.
+            if (limite is { } l && (inicioSesion ?? DateTimeOffset.MinValue) >= l)
+                limite = null;
+        }
+        if (limite is not { } fin)
+            return new CierreSesionDto();
+        var vencida = abierto == null && CierreSesionTurnoReglas.SesionVencida(inicioSesion, fin, ahora);
+        return new CierreSesionDto
+        {
+            Aplica = true,
+            Vencida = vencida,
+            Limite = HoraPlanta.En(fin, _zonaPlanta),
+            SegundosRestantes = (int)Math.Max(0, Math.Ceiling((fin - ahora).TotalSeconds))
+        };
+    }
+
+    /// <summary>Límite de la sesión según el último tramo de operador del usuario (fin del tramo + tolerancia del turno).</summary>
+    private async Task<DateTimeOffset?> LimiteSesionAsync(string usuarioId, CancellationToken cancellationToken)
+    {
+        var tramo = await _unitOfWork.TurnosProduccion.GetUltimoTramoDeOperadorAsync(usuarioId, cancellationToken);
+        return tramo == null
+            ? null
+            : CierreSesionTurnoReglas.Limite(CierreSesionTurnoReglas.FinDelTramo(tramo, tramo.TurnoProduccion), ToleranciaDe(tramo.TurnoProduccion));
+    }
+
     /// <summary>Tolerancia del operario del turno (ABM_Turnos); sin el turno de planta cargado, la por defecto.</summary>
     private static int ToleranciaDe(TurnoProduccion t) => t.Turno?.ToleranciaCierreOperadorMinutos ?? Turno.ToleranciaOperadorPorDefecto;
 

@@ -1,0 +1,145 @@
+@* T-1143 (2b, opción B) · Cierre de la sesión del operario obligado a turno cuando vence la tolerancia de su turno
+   (ABM_Turnos.ToleranciaCierreOperadorMinutos: la misma ventana para declarar). Vive en la barra superior del layout
+   (MainLayout) y no en BarraTurno, porque en la tolerancia y sin turno BarraTurno no se dibuja.
+   - Pide a la API cuándo se cierra (GET api/turnos-produccion/mio/cierre-sesion: segundos restantes según el reloj del
+     servidor) al entrar y cada 60 s; entre consultas cuenta con el reloj local.
+   - 60 s antes avisa ("Terminó tu turno: la sesión se cierra en N s").
+   - Al llegar a 0 vuelve a preguntar (si entró a otro turno, el cierre se corre) y, si la API dice que venció, hace
+     POST api/auth/logout (revoca el refresh token), el logout local y lleva al login con "Terminó tu turno".
+   La API corta igual (401 TURNO_TERMINADO) aunque esta pestaña no esté abierta: ver CierreSesionTurnoReglas. *@
+@using PSAG.Mantenimiento.Web.Models
+@using PSAG.Mantenimiento.Web.Services
+@inject ITurnoPropioService TurnoPropio
+@inject ITurnosProduccionService Turnos
+@inject IAuthService AuthService
+@inject NavigationManager Navigation
+@implements IDisposable
+
+@if (SegundosParaCierre() is { } quedan && quedan <= segundosAviso)
+{
+    <div class="modal d-block" tabindex="-1" style="background-color: var(--psag-velo); z-index: 1080;" role="alertdialog"
+         aria-modal="true" data-testid="aviso-cierre-sesion">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h4 class="modal-title"><i class="bi bi-hourglass-bottom me-2"></i>Terminó tu turno</h4>
+                </div>
+                <div class="modal-body fs-5">
+                    Se terminó el tiempo para declarar. La sesión se cierra en
+                    <strong data-testid="segundos-cierre">@quedan s</strong>.
+                    <div class="small text-body-secondary mt-2">Si seguís trabajando en otro turno, volvé a entrar con tu usuario y clave.</div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-danger btn-lg" data-testid="cerrar-sesion-ahora" @onclick="CerrarSesionAsync">Cerrar sesión ahora</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    /// <summary>Cada cuánto pregunta a la API (60 s, como la barra de turno).</summary>
+    [Parameter] public TimeSpan Consulta { get; set; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>Cada cuánto revisa el reloj local (cuenta regresiva del aviso).</summary>
+    [Parameter] public TimeSpan Tic { get; set; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>Reloj local (UTC). Para los tests.</summary>
+    [Parameter] public Func<DateTime> Reloj { get; set; } = () => DateTime.UtcNow;
+
+    /// <summary>Vencido el plazo sin que la API lo confirme (p. ej. el job todavía no cerró el turno): reintenta cada tanto.</summary>
+    private static readonly TimeSpan Reintento = TimeSpan.FromSeconds(5);
+
+    private Timer? timer;
+    private bool obligado;
+    private DateTime? limite;
+    private DateTime ultimaConsulta = DateTime.MinValue;
+    private int segundosAviso = 60;
+    private bool consultando;
+    private bool cerrando;
+
+    protected override async Task OnInitializedAsync()
+    {
+        TurnoPropio.Cambio += AlCambiarTurno;
+        await EvaluarAsync();
+        timer = new Timer(async _ => await AlTic(), null, Tic, Tic);
+    }
+
+    private async Task EvaluarAsync()
+    {
+        try
+        {
+            obligado = (await TurnoPropio.ObtenerAsync()).Obligado;
+        }
+        catch
+        {
+            obligado = false;
+        }
+        if (obligado)
+            await ConsultarAsync();
+        else
+            limite = null;
+    }
+
+    private async void AlCambiarTurno()
+    {
+        // Entró a un turno, lo terminó o lo relevaron: el cierre puede cambiar.
+        await EvaluarAsync();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task ConsultarAsync()
+    {
+        if (consultando || cerrando)
+            return;
+        consultando = true;
+        ultimaConsulta = Reloj();
+        try
+        {
+            var cierre = await Turnos.GetCierreSesionAsync();
+            segundosAviso = cierre.SegundosAviso > 0 ? cierre.SegundosAviso : 60;
+            limite = cierre.Aplica && cierre.SegundosRestantes is { } s ? Reloj().AddSeconds(s) : null;
+            if (cierre.Vencida)
+                await CerrarSesionAsync();
+        }
+        catch (Exception)
+        {
+            // Sin conexión o la API ya cortó (401: lo resuelve SesionVencidaHandler). Se reintenta en la próxima consulta.
+        }
+        finally
+        {
+            consultando = false;
+        }
+    }
+
+    private async Task AlTic()
+    {
+        if (!obligado || cerrando)
+            return;
+        var ahora = Reloj();
+        var transcurrido = ahora - ultimaConsulta;
+        if (transcurrido >= Consulta || (limite is { } l && ahora >= l && transcurrido >= Reintento))
+            await ConsultarAsync();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    /// <summary>Segundos que faltan para el cierre (0 si ya pasó); null si no hay cierre previsto.</summary>
+    private int? SegundosParaCierre() =>
+        obligado && !cerrando && limite is { } l ? (int)Math.Max(0, Math.Ceiling((l - Reloj()).TotalSeconds)) : null;
+
+    private async Task CerrarSesionAsync()
+    {
+        if (cerrando)
+            return;
+        cerrando = true;
+        timer?.Dispose();
+        await AuthService.LogoutAsync();
+        Navigation.NavigateTo(RutasLogin.TurnoTerminado, forceLoad: true);
+    }
+
+    public void Dispose()
+    {
+        timer?.Dispose();
+        TurnoPropio.Cambio -= AlCambiarTurno;
+    }
+}

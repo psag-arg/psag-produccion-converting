@@ -61,6 +61,16 @@ public class AuthService : IAuthService
 
     public async Task LogoutAsync()
     {
+        // T-1143 (2b): avisa a la API (revoca el refresh token). Si falla (sin conexión, token ya vencido) se sale igual.
+        try
+        {
+            if (_httpClient.DefaultRequestHeaders.Authorization != null)
+                await _httpClient.PostAsync("api/auth/logout", null);
+        }
+        catch (Exception)
+        {
+            // no impide cerrar la sesión local
+        }
         await _localStorage.RemoveItemAsync(TokenKey);
         await _localStorage.RemoveItemAsync(UserKey);
         ((CustomAuthStateProvider)_authStateProvider).NotifyUserLogout();

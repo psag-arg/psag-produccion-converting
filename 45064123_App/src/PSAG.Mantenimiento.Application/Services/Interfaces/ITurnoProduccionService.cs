@@ -76,6 +76,15 @@ public interface ITurnoProduccionService
     Task<SesionToleranciaDto?> ObtenerSesionEnToleranciaDtoAsync(string usuarioId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// T-1143 (2b): la sesión del obligado a turno terminó con su turno (no es operador de un turno abierto, pasó el fin de su
+    /// último tramo + la tolerancia y la sesión empezó antes). Ver <c>CierreSesionTurnoReglas</c>.
+    /// </summary>
+    Task<bool> SesionTerminadaConElTurnoAsync(string usuarioId, DateTimeOffset? inicioSesion, CancellationToken cancellationToken = default);
+
+    /// <summary>T-1143 (2b): cuándo se cierra la sesión del obligado a turno (para el aviso de la Web).</summary>
+    Task<CierreSesionDto> ObtenerCierreSesionAsync(string usuarioId, DateTimeOffset? inicioSesion, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Turno automático (B.8): "Terminar mi turno". Cierra el tramo del operador (SU sesión). Antes de la hora de fin el turno
     /// de máquina sigue ABIERTO sin operador; en la tolerancia, el tramo termina donde terminó el turno.
     /// </summary>
