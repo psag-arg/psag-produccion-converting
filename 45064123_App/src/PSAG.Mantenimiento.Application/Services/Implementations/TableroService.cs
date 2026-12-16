@@ -100,6 +100,7 @@ public class TableroService : ITableroService
             EstadoActualDescripcion = d.EstadoActual.ObtenerDescripcion(),
             EquipoNombre = d.Equipo?.Nombre,
             TipoFallaNombre = d.TipoFalla?.Nombre,
+            DetalleFallaNombre = d.DetalleFalla?.Nombre,
             OrigenRegistro = d.OrigenRegistro.ToString(),
             Cuenta = DetencionIndicadores.Cuenta(d),
             PendienteDeclaracion = d.EsPendienteDeclaracion,

@@ -87,6 +87,7 @@ public class DetencionTableroDto
     public string EstadoActualDescripcion { get; set; } = string.Empty;
     public string? EquipoNombre { get; set; }
     public string? TipoFallaNombre { get; set; }
+    public string? DetalleFallaNombre { get; set; }
     public string OrigenRegistro { get; set; } = string.Empty;
     public bool Cuenta { get; set; }
     public bool PendienteDeclaracion { get; set; }

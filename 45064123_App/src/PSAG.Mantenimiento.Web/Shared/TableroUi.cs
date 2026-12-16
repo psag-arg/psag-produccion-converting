@@ -199,6 +199,23 @@ public static class TableroUi
         _ => $"+ {p.Cantidad} programadas ({EficienciaUi.Minutos(p.Minutos)}, no cuentan)"
     };
 
+    /// <summary>
+    /// T-1143 (N1): "Detalle de falla — descripción del operador" de una detención de la lista (lo que haya); null si no
+    /// tiene ninguno de los dos (p. ej. una pendiente de declarar).
+    /// </summary>
+    public static string? TextoDetalleDescripcion(DetencionTableroDto d)
+    {
+        var detalle = string.IsNullOrWhiteSpace(d.DetalleFallaNombre) ? null : d.DetalleFallaNombre.Trim();
+        var descripcion = string.IsNullOrWhiteSpace(d.Descripcion) ? null : d.Descripcion.Trim();
+        return (detalle, descripcion) switch
+        {
+            (null, null) => null,
+            ({ } a, null) => a,
+            (null, { } b) => b,
+            ({ } a, { } b) => $"{a} — {b}"
+        };
+    }
+
     /// <summary>"Tango 2 · T2 (13–21) · SH 30 desde 13:05 · Op. Juan".</summary>
     public static string Encabezado(TableroTurnoDto t)
     {

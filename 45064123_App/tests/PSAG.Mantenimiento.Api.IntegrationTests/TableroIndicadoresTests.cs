@@ -371,4 +371,23 @@ public class TableroIndicadoresTests : IDisposable
         DuracionSegundos = segundos, Tipo = TipoParadaCamara.PARADA, Carriles = "1", IdentificadorExterno = id,
         UmbralSegundos = 300, SuperaUmbral = supera, FechaHoraCreacion = inicio
     };
+
+    [Fact]
+    public async Task T1143_N1_Detenciones_TraenDescripcionYDetalleDeFalla()
+    {
+        var turno = await TurnoConDatosAsync();
+        var detalle = new DetalleFalla { Codigo = "DF-T1143", Nombre = "Cuchilla rota", TipoFallaId = _proceso.TipoFallaId, Orden = 1, CreadoPorUsuarioId = Admin, ModificadoPorUsuarioId = Admin };
+        _context.DetallesFalla.Add(detalle);
+        _context.SaveChanges();
+        var d = Det("DET-T1143-N1", turno, _proceso, 7);
+        d.DetalleFallaId = detalle.DetalleFallaId;
+        d.Descripcion = "Se cambió la cuchilla";
+        _context.Detenciones.Add(d);
+        _context.SaveChanges();
+
+        var t = await TableroAsync(turno);
+        var item = t.Detenciones.Single(x => x.Codigo == "DET-T1143-N1");
+        Assert.Equal(("Cuchilla rota", "Se cambió la cuchilla"), (item.DetalleFallaNombre, item.Descripcion));
+        Assert.Null(t.Detenciones.Single(x => x.Codigo == "DET-T770-PEN1").DetalleFallaNombre);   // pendiente: todavía sin detalle
+    }
 }

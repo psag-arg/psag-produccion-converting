@@ -29,6 +29,7 @@ public class TableroTurnoDto
     /// <summary>Lo mira alguien que no es el operador del turno (supervisor por línea): sin botones de carga.</summary>
     public bool SoloLectura { get; set; }
 
+
     /// <summary>Turno automático: el turno de máquina está abierto y nadie es el operador.</summary>
     public bool SinOperador { get; set; }
 
@@ -303,6 +304,9 @@ public class DetencionTableroDto
     public string EstadoActualDescripcion { get; set; } = string.Empty;
     public string? EquipoNombre { get; set; }
     public string? TipoFallaNombre { get; set; }
+
+    /// <summary>T-1143 (N1): detalle de falla que declaró el operador.</summary>
+    public string? DetalleFallaNombre { get; set; }
     public string OrigenRegistro { get; set; } = string.Empty;
 
     /// <summary>Suma en indisponibilidad (tipo de falla que cuenta, o sin tipo todavía).</summary>

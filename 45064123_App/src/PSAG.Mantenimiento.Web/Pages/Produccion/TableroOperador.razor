@@ -265,8 +265,9 @@
                             <div class="list-group" data-testid="lista-detenciones">
                                 @foreach (var d in td.Detenciones.Where(d => d.Cuenta && (totales || !d.PendienteDeclaracion)))
                                 {
-                                    <div class="list-group-item d-flex flex-wrap align-items-center gap-2 py-3">
-                                        <strong>@d.Codigo</strong>
+                                    <div class="list-group-item d-flex flex-wrap align-items-center gap-2 py-3" data-testid="item-detencion">
+                                        <button type="button" class="btn btn-link p-0 fw-bold codigo-detencion" title="Ver la detención (sólo lectura)"
+                                                @onclick="() => resumenId = d.DetencionId">@d.Codigo</button>
                                         <span>@(d.FechaHoraParada?.ToString("HH:mm") ?? "-")@(d.FechaHoraArranque is { } a ? $"–{a:HH:mm}" : "")</span>
                                         <span class="badge @(d.PendienteDeclaracion ? "bg-danger-subtle text-danger-emphasis" : "text-bg-secondary")">@d.EstadoActualDescripcion</span>
                                         <span class="text-body-secondary">@(d.EquipoNombre ?? "")@(d.TipoFallaNombre is { } tf ? $" · {tf}" : "")</span>
@@ -285,6 +286,11 @@
                                                 @EficienciaUi.Minutos(d.MinutosEfectivos)
                                             }
                                         </span>
+                                        @* N1 (T-1143): detalle de falla y la descripción que cargó el operador (una línea; entera en el tooltip). *@
+                                        @if (TableroUi.TextoDetalleDescripcion(d) is { } texto)
+                                        {
+                                            <div class="w-100 small text-body-secondary text-truncate" title="@texto" data-testid="detencion-descripcion">@texto</div>
+                                        }
                                     </div>
                                 }
                                 @if (!td.Detenciones.Any(d => d.Cuenta && (totales || !d.PendienteDeclaracion)))
@@ -298,7 +304,7 @@
                                 <ul class="small text-body-secondary">
                                     @foreach (var d in td.Detenciones.Where(d => !d.Cuenta))
                                     {
-                                        <li>@d.Codigo@(d.TipoFallaNombre is { } tf ? $" · {tf}" : "") · @EficienciaUi.Minutos(d.MinutosEfectivos)</li>
+                                        <li><button type="button" class="btn btn-link btn-sm p-0 align-baseline" @onclick="() => resumenId = d.DetencionId">@d.Codigo</button>@(d.TipoFallaNombre is { } tf ? $" · {tf}" : "") · @EficienciaUi.Minutos(d.MinutosEfectivos)</li>
                                     }
                                 </ul>
                             }
@@ -370,6 +376,9 @@
     </div>
 }
 
+@* N1 (T-1143): el código DET-… abre la detención en sólo lectura, encima del modal de la lista. *@
+<DetencionResumenModal DetencionId="resumenId" AlCerrar="@(() => resumenId = null)" />
+
 @code {
     private const string ClaveLinea = "tablero.lineaId";
     private const string ClaveLineaGerencial = "tablero.gerencial.lineaId";
@@ -385,6 +394,7 @@
     private bool avisoDescartado;
     private Detalle detalle;
     private long? declarandoId;
+    private long? resumenId;
 
     private TableroTiempoReal? tiempoReal;
     private bool enLinea;

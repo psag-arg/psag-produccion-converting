@@ -1,0 +1,193 @@
+@using PSAG.Mantenimiento.Web.Models
+@using PSAG.Mantenimiento.Web.Services
+@inject IDetencionesService DetencionesService
+
+@* T-1143 · N1: la detención en SÓLO LECTURA, en un modal (sin salir de la pantalla). Lo abre el código DET-… del tablero
+   gerencial, del DETALLE de Presupuesto vs. real (N6b) y de las declaraciones de la línea (2c). Usa el GET existente
+   (api/detenciones/{id}); no tiene botones de Analizar, Cerrar ni Editar: para eso está /detenciones/{id}. Se dibuja
+   encima de otro modal (z-index propio). *@
+
+@if (DetencionId is { } id)
+{
+    <div class="modal d-block detencion-resumen" tabindex="-1" style="background-color: var(--psag-velo); z-index: 1070;"
+         data-testid="modal-detencion-resumen" data-solo-lectura="true" role="dialog" aria-modal="true">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable modal-fullscreen-md-down">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h4 class="modal-title d-flex flex-wrap align-items-center gap-2">
+                        <i class="bi bi-stop-circle"></i>@(detencion?.Codigo ?? "Detención")
+                        @if (detencion != null)
+                        {
+                            <span class="@EstadoUi.BadgeClass(detencion.EstadoActual, detencion.AnalisisPendiente) fs-6"
+                                  style="@EstadoUi.BadgeStyle(detencion.EstadoActual, detencion.AnalisisPendiente)">
+                                @EstadoUi.Texto(detencion.EstadoActualDescripcion, detencion.EstadoAnalisisDescripcion)
+                            </span>
+                        }
+                        <span class="badge text-bg-secondary fs-6"><i class="bi bi-eye me-1"></i>Sólo lectura</span>
+                    </h4>
+                    <button type="button" class="btn-close" aria-label="Cerrar" @onclick="Cerrar"></button>
+                </div>
+                <div class="modal-body">
+                    @if (cargando)
+                    {
+                        <div class="text-center py-4"><div class="spinner-border text-primary" role="status"><span class="visually-hidden">Cargando...</span></div></div>
+                    }
+                    else if (detencion == null)
+                    {
+                        <div class="alert alert-warning mb-0" data-testid="resumen-error">@(error ?? "No se encontró la detención.")</div>
+                    }
+                    else
+                    {
+                        var d = detencion;
+                        @if (d.EstadoActual == "PENDIENTE_JUSTIFICACION")
+                        {
+                            <div class="alert alert-warning py-2" data-testid="resumen-pendiente">
+                                <i class="bi bi-camera-video me-1"></i>Pendiente de declarar: todavía no tiene equipo, falla ni descripción del operador.
+                            </div>
+                        }
+                        <dl class="row mb-0" data-testid="resumen-datos">
+                            <dt class="col-5 col-sm-4 text-body-secondary fw-normal">Línea</dt>
+                            <dd class="col-7 col-sm-8 fw-semibold">@d.LineaNombre</dd>
+                            <dt class="col-5 col-sm-4 text-body-secondary fw-normal">Fecha · turno</dt>
+                            <dd class="col-7 col-sm-8 fw-semibold">@d.Fecha.ToString("dd/MM/yyyy") · @d.TurnoNombre</dd>
+                            <dt class="col-5 col-sm-4 text-body-secondary fw-normal">Hora de parada</dt>
+                            <dd class="col-7 col-sm-8 fw-semibold" data-testid="resumen-horas">@ProduccionUi.TextoHorasDetencion(d.FechaHoraParada, d.FechaHoraArranque ?? d.FechaHoraArranqueDetectada)</dd>
+                            <dt class="col-5 col-sm-4 text-body-secondary fw-normal">Minutos</dt>
+                            <dd class="col-7 col-sm-8 fw-semibold" data-testid="resumen-minutos">
+                                @if (d.EstadoActual == "PENDIENTE_JUSTIFICACION" && d.SegundosDetectados is { } s)
+                                {
+                                    <DuracionDetectada Segundos="s" EnCurso="d.ParadaEnCurso" />
+                                }
+                                else
+                                {
+                                    @EficienciaUi.Minutos(d.MinutosEfectivos)
+                                }
+                            </dd>
+                            <dt class="col-5 col-sm-4 text-body-secondary fw-normal">Equipo</dt>
+                            <dd class="col-7 col-sm-8 fw-semibold">@(d.EquipoNombre ?? "No especificado")</dd>
+                            <dt class="col-5 col-sm-4 text-body-secondary fw-normal">Tipo de falla</dt>
+                            <dd class="col-7 col-sm-8 fw-semibold">@(d.TipoFallaNombre ?? "No especificado")</dd>
+                            <dt class="col-5 col-sm-4 text-body-secondary fw-normal">Detalle de falla</dt>
+                            <dd class="col-7 col-sm-8 fw-semibold" data-testid="resumen-detalle-falla">@(d.DetalleFallaNombre ?? "No especificado")</dd>
+                            <dt class="col-5 col-sm-4 text-body-secondary fw-normal">Operador</dt>
+                            <dd class="col-7 col-sm-8">@(string.IsNullOrWhiteSpace(d.CreadoPorUsuarioNombre) ? "No especificado" : d.CreadoPorUsuarioNombre)</dd>
+                            <dt class="col-5 col-sm-4 text-body-secondary fw-normal">Registrada</dt>
+                            <dd class="col-7 col-sm-8">
+                                <OrigenDetencion Origen="@d.OrigenRegistro" />
+                                @d.FechaHoraCreacion.ToString("dd/MM/yyyy HH:mm")
+                                <span class="small text-body-secondary">@(d.OrigenRegistro == "CAMARA" ? "(la creó la cámara)" : $"(cargada por {d.CargadaPorUsuarioNombre ?? "un usuario dado de baja"})")</span>
+                            </dd>
+                        </dl>
+                        @if (d.VieneDelTurnoAnterior || d.ParteSiguienteId != null)
+                        {
+                            <div class="small text-body-secondary mt-2" data-testid="resumen-partes">
+                                <i class="bi bi-link-45deg me-1"></i>La parada cruzó el cambio de turno
+                                @(d.ParteAnteriorCodigo is { } ant ? $"· viene de {ant}" : "")
+                                @(d.ParteSiguienteCodigo is { } sig ? $"· sigue en {sig}" : "")
+                            </div>
+                        }
+
+                        <h6 class="mt-3 mb-1">Descripción del operador</h6>
+                        <div class="p-3 rounded bg-body-tertiary text-break" data-testid="resumen-descripcion">
+                            @(string.IsNullOrWhiteSpace(d.Descripcion) ? "Sin descripción." : d.Descripcion)
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(d.AccionesRealizadas))
+                        {
+                            <h6 class="mt-3 mb-1">Acciones realizadas</h6>
+                            <div class="p-3 rounded bg-body-tertiary text-break">@d.AccionesRealizadas</div>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(d.CausaFalla))
+                        {
+                            <h6 class="mt-3 mb-1">Causa de falla</h6>
+                            <div class="p-3 rounded bg-body-tertiary text-break">@d.CausaFalla</div>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(d.ResolucionDescripcion))
+                        {
+                            <h6 class="mt-3 mb-1">Resolución</h6>
+                            <div class="p-3 rounded bg-success-subtle text-break">@d.ResolucionDescripcion</div>
+                        }
+
+                        <h6 class="mt-3 mb-1">Historial</h6>
+                        @if (d.HistorialEstados.Count == 0)
+                        {
+                            <div class="text-body-secondary small">Sin historial.</div>
+                        }
+                        else
+                        {
+                            <ul class="list-group list-group-flush small" data-testid="resumen-historial">
+                                @foreach (var h in d.HistorialEstados.OrderByDescending(h => h.FechaHora))
+                                {
+                                    <li class="list-group-item px-0">
+                                        <div class="d-flex justify-content-between gap-2">
+                                            <span class="@EstadoUi.BadgeClass(h.EstadoNuevo, false)">@h.EstadoNuevoDescripcion</span>
+                                            <span class="text-body-secondary">@h.FechaHora.ToString("dd/MM HH:mm")</span>
+                                        </div>
+                                        @if (!string.IsNullOrEmpty(h.Observacion))
+                                        {
+                                            <div class="text-body-secondary mt-1">@h.Observacion</div>
+                                        }
+                                    </li>
+                                }
+                            </ul>
+                        }
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary btn-lg" @onclick="Cerrar">Cerrar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    /// <summary>La detención a mostrar; null = el modal no se dibuja.</summary>
+    [Parameter] public long? DetencionId { get; set; }
+
+    /// <summary>Al cerrar (el que lo abre pone DetencionId en null).</summary>
+    [Parameter] public EventCallback AlCerrar { get; set; }
+
+    private long? cargado;
+    private bool cargando;
+    private DetencionDetalleDto? detencion;
+    private string? error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (DetencionId == cargado)
+            return;
+        cargado = DetencionId;
+        detencion = null;
+        error = null;
+        if (DetencionId is not { } id)
+            return;
+        cargando = true;
+        try
+        {
+            detencion = await DetencionesService.GetDetencionAsync(id);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode is System.Net.HttpStatusCode.Forbidden)
+        {
+            error = "No tenés acceso a esta detención.";
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode is System.Net.HttpStatusCode.NotFound)
+        {
+            error = "No se encontró la detención.";
+        }
+        catch (Exception)
+        {
+            error = ApiErrores.SinConexion;
+        }
+        finally
+        {
+            cargando = false;
+        }
+    }
+
+    private async Task Cerrar()
+    {
+        cargado = null;
+        detencion = null;
+        await AlCerrar.InvokeAsync();
+    }
+}

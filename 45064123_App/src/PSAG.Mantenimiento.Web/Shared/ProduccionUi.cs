@@ -108,6 +108,10 @@ public static class ProduccionUi
     public static string? TextoDuracionDetectada(int? segundos) =>
         segundos is not { } s ? null : s < 60 ? $"{Math.Max(0, s)} s" : $"{(int)Math.Round(s / 60m, MidpointRounding.AwayFromZero)} min";
 
+    /// <summary>T-1143 (N1/N6b): "14:05–14:32", "14:05 (sigue)" o "sin hora" (hora de planta, como la manda la API).</summary>
+    public static string TextoHorasDetencion(DateTimeOffset? parada, DateTimeOffset? arranque) =>
+        parada is not { } p ? "sin hora" : arranque is { } a ? $"{p:HH:mm}–{a:HH:mm}" : $"{p:HH:mm} (sigue)";
+
     /// <summary>
     /// Partes de la barra de turno: "Tango 2", "T2 (13–21)", "SH 30 desde 13:05", "Op. Juan", "Eficiencia parcial 81 %
     /// (mangas 4.100 / obj. a la hora 5.060)". Sin indicadores (la API falló) se omite la última.

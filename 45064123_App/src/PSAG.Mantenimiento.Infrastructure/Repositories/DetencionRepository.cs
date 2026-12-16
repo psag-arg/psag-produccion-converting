@@ -31,6 +31,7 @@ public class DetencionRepository : RepositoryBase<Detencion>, IDetencionReposito
     public async Task<IReadOnlyList<Detencion>> GetPorTurnoProduccionAsync(long turnoProduccionId, CancellationToken cancellationToken = default) =>
         (await ConTurnoYTipo()
             .Include(d => d.Equipo)
+            .Include(d => d.DetalleFalla)
             .Where(d => d.TurnoProduccionId == turnoProduccionId)
             .ToListAsync(cancellationToken))
             .OrderBy(d => d.FechaHoraParada ?? d.FechaHoraCreacion)
