@@ -13,7 +13,7 @@ namespace PSAG.Mantenimiento.ConteoCamara.Tests;
 
 /// <summary>
 /// T-1150 (script 48): el servicio usa las credenciales de cada grabador (usuario y clave de Maestros o, de respaldo, su
-/// .env), siempre con el host del grabador (sin la validación host-del-archivo de antes), arma la URL con la ruta que manda
+/// .env), con el host del grabador (el .env de respaldo sólo con el host que dice el propio archivo), arma la URL con la ruta que manda
 /// la API (tipo/plantilla/ruta propia) y nunca pone la clave en logs, mensajes, cache ni huella.
 /// </summary>
 public sealed class CredencialesGrabadorTests : IDisposable
@@ -99,11 +99,11 @@ public sealed class CredencialesGrabadorTests : IDisposable
     }
 
     [Fact]
-    public void SinCredencialesEnBase_UsaSuEnv_ConElHostDelGrabador_AunqueElArchivoDigaOtro()
+    public void SinCredencialesEnBase_UsaSuEnv_SiElArchivoEsDeEseGrabador()
     {
-        // Diagnóstico T-789: el .env decía el .67 y el grabador de Tango 3 es el .212: antes no corría.
-        File.WriteAllLines(Path.Combine(_carpeta, "t3.env"), ["NVR=http://172.16.9.67", $"NVR_USER={Usuario}", $"NVR_PASS={Clave}"]);
-        var grabador = new GrabadorConexionDto { Codigo = "NVR-T3", Host = "172.16.19.212", PuertoRtsp = 554, Credencial = "T3" };
+        // Destrabe T-789 sin claves en Maestros: un archivo por grabador, cada uno con su NVR=.
+        File.WriteAllLines(Path.Combine(_carpeta, "t3.env"), ["NVR=http://172.16.19.212", $"NVR_USER={Usuario}", $"NVR_PASS={Clave}"]);
+        var grabador = new GrabadorConexionDto { Codigo = "NVR-T3", Host = "172.16.19.212:554", PuertoRtsp = 554, Credencial = "T3" };
 
         var o = Correr(Remota(grabador, "/Streaming/Channels/501"));
 
@@ -113,6 +113,24 @@ public sealed class CredencialesGrabadorTests : IDisposable
         Assert.Equal("172.16.19.212", c.Host);
         Assert.StartsWith($"rtsp://{Usuario}:", c.UrlRtsp(554, "/x"));
         Assert.EndsWith("@172.16.19.212:554/x", c.UrlRtsp(554, "/x"));
+    }
+
+    [Fact]
+    public void ElEnvDeOtroGrabador_NoSeUsa_YElMotivoNoTieneLaClave()
+    {
+        // Si alguien cambia en Maestros la IP de un grabador que usa el .env del .67, la clave del archivo no se manda a
+        // la IP nueva (las claves de Maestros ya obligan a recargarla al cambiar la IP).
+        File.WriteAllLines(Path.Combine(_carpeta, "nvr.env"), ["NVR=http://172.16.9.67", $"NVR_USER={Usuario}", $"NVR_PASS={Clave}"]);
+        var grabador = new GrabadorConexionDto { Codigo = "NVR-T3", Host = "172.16.19.212", PuertoRtsp = 554, Credencial = "nvr" };
+
+        var o = Correr(Remota(grabador, "/Streaming/Channels/501"));
+
+        var ex = Assert.Throws<CredencialesDeOtroGrabadorException>(() => CredencialesNvr.De(o.Fuente));
+        Assert.Contains("172.16.19.212", ex.Message);
+        Assert.Contains("nvr.env", ex.Message);
+        Assert.DoesNotContain(Clave, ex.Message);
+        Assert.DoesNotContain(_carpeta, ex.Message);   // sin rutas del servidor
+        Assert.Equal(ex.Message, CapturadorClips.MensajeParaLaWeb(ex));
     }
 
     [Fact]

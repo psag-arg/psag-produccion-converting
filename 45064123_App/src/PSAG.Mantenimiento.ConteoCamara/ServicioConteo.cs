@@ -253,8 +253,7 @@ public sealed class ServicioConteo : BackgroundService
         CredencialesNvr credenciales;
         try
         {
-            // Script 48 (T-1150): las de Maestros, o el .env del grabador con el host de Maestros (ya no se compara el
-            // host del archivo con el del grabador: manda Maestros).
+            // Script 48 (T-1150): las de Maestros, o el .env de respaldo (sólo con el host que dice el propio archivo).
             credenciales = CredencialesNvr.De(opciones.Fuente);
         }
         catch (Exception ex) when (ex is FileNotFoundException or InvalidOperationException)
@@ -262,7 +261,9 @@ public sealed class ServicioConteo : BackgroundService
             // Una cámara mal configurada no tira abajo a las otras. El mensaje nunca lleva la clave.
             _logger.LogError("Cámara {Camara} sin credenciales del NVR: {Mensaje}. No se analiza.", opciones.Camara, ex.Message);
             if (opciones.Fuente.HostGrabador != null)
-                await AlertarArranqueAsync(opciones.Camara, $"Sin credenciales del grabador en el servidor ({Path.GetFileName(opciones.Fuente.ArchivoCredenciales)}).", stoppingToken);
+                await AlertarArranqueAsync(opciones.Camara, ex is CredencialesDeOtroGrabadorException
+                    ? ex.Message
+                    : $"Sin credenciales del grabador en el servidor ({Path.GetFileName(opciones.Fuente.ArchivoCredenciales)}).", stoppingToken);
             return;
         }
         OlvidarAlertasArranque(opciones.Camara);

@@ -526,9 +526,11 @@ habilitada.
 - **Grabadores** (`CAM_Grabadores`, Maestros → Cámaras → Grabadores): código, **tipo** (NVR IP o DVR analógico),
   **host/IP**, puerto RTSP y **credenciales**. Desde el script 48 (T-1150) cada grabador tiene su **usuario y clave**
   (la clave cifrada en la base, ver 12.9); el archivo `.env` del servidor queda como **respaldo**. Detalle en 12.9.
-- **Manda el host del grabador de Maestros.** Hasta T-1150 el servicio exigía que el `NVR=` del archivo fuera el mismo
-  host que el grabador y rechazaba los demás (por eso no andaban Tango 1 ni Tango 3 con un único `nvr.env`). Esa
-  validación se eliminó: con usuario y clave de la base, o con el `.env` de respaldo, se usa siempre el host de Maestros.
+- **Host y clave van juntos.** Con usuario y clave de la base se usa el host de Maestros (cambiar la IP obliga a volver a
+  cargar la clave). Con el `.env` de respaldo, la clave sólo se usa si el `NVR=` del archivo es el host del grabador; si
+  no, la cámara no arranca y avisa con SIN_CONFIGURACION ("no es el del archivo de credenciales"). Así, cambiar la IP de
+  un grabador en Maestros nunca manda la clave de un archivo a otro equipo. Por eso Tango 1 y Tango 3 no andaban con un
+  único `nvr.env` (el del .67): necesitan usuario y clave en Maestros o un archivo propio con su `NVR=`.
 - Host: se acepta `172.16.9.68`, `http://172.16.9.68` o `172.16.9.68:554` (se guarda el host; un puerto explícito sin
   protocolo o con `rtsp://` pasa a *Puerto RTSP*; el `:80` de un `http://` es la web del grabador y se ignora). No se
   acepta usuario ni clave en el host (`usuario@...`).
@@ -620,14 +622,16 @@ pueden arrastrar). Sirve para ver si la máquina anda, si se movió la cámara o
 ### 12.9 Credenciales y tipo de cada grabador (T-1150, script 48)
 
 Diagnóstico (T-789): el servicio usaba un único `nvr.env` (host del NVR de planta) y rechazaba todo grabador cuyo host
-no fuera ése. La red respondía (RTSP 554 abierto en los tres), pero no andaban Tango 3 ni Tango 1. Modelo nuevo:
+no fuera ése. La red respondía (RTSP 554 abierto en los tres), pero no andaban Tango 3 ni Tango 1. Verificado el
+16/12/2026: los dos son DVR Hikvision DS-7332HQHI-K4 y el usuario de sistema ya ve su cámara (canal 28 en el .68, canal
+29 en el .212). Modelo nuevo:
 
 **Dónde están las credenciales**
 
 | Grabador en Maestros | Credenciales que usa el servicio | Host que usa |
 |---|---|---|
 | Con usuario y clave | Las de la base (la API se las pasa descifradas) | El del grabador |
-| Sin usuario y clave, con archivo | `<carpeta>\<credencial>.env` (`NVR=`, `NVR_USER=`, `NVR_PASS=`; el `NVR=` tiene que estar, pero manda el host del grabador) | El del grabador |
+| Sin usuario y clave, con archivo | `<carpeta>\<credencial>.env` (`NVR=`, `NVR_USER=`, `NVR_PASS=`; el `NVR=` **tiene que ser el host del grabador**: si no, no arranca y avisa SIN_CONFIGURACION) | El del grabador (= el del archivo) |
 | Sin grabador (cámara del appsettings) | `Fuente:ArchivoCredenciales` (como antes) | El `NVR=` del archivo |
 
 - Columnas nuevas de `CAM_Grabadores`: `Tipo` (`NVR`/`DVR`, default `NVR`), `Usuario`, `ClaveCifrada`,

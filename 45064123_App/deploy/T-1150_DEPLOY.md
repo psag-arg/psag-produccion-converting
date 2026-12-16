@@ -17,7 +17,7 @@ así que no andaban **Tango 3 (172.16.19.212)** ni **Tango 1 (172.16.9.68)**. La
 | 1 | `database/48_t1150_grabadores_credenciales.sql` | `CAM_Grabadores`: `Tipo` (NVR/DVR), `Usuario`, `ClaveCifrada`, `PlantillaRutaRtsp`; `Credencial` (archivo) pasa a opcional. Deshace: `48_…_rollback.sql` |
 | 2 | API | Guarda la clave **cifrada** (Data Protection); la Web nunca la recibe; el servicio la recibe por `api/camaras/configuracion` (clave de ingesta) |
 | 3 | Web | Maestros → Cámaras → Grabadores: tipo, host/IP, puerto, usuario, clave (sólo escritura), plantilla y archivo (avanzado) |
-| 4 | Servicio `PSAG_ConteoCamara` | Usa las credenciales de cada grabador; **se eliminó** la validación "host del archivo = host del grabador": manda el host de Maestros |
+| 4 | Servicio `PSAG_ConteoCamara` | Usa el usuario y la clave de cada grabador (Maestros). El `.env` queda de respaldo y **sólo con su propio host** (`NVR=` igual al host del grabador): la clave de un archivo nunca va a otra IP |
 
 - Si un grabador **no** tiene usuario y clave en Maestros, el servicio sigue con su archivo `.env` como hoy (el .67 no se toca).
 - Detalle técnico: `docs/CONTEO_CAMARA.md` 12.9.
@@ -57,6 +57,8 @@ icacls $dp
 - Si la API corre con otra cuenta (no LocalSystem), darle permiso a esa cuenta en lugar de SYSTEM.
 - **Incluir la carpeta en el backup del servidor de la app.** Si se pierde, las claves guardadas no se pueden descifrar y
   hay que volver a cargarlas en Maestros (el servicio avisa con SIN_CONFIGURACION; no se cae a otra clave).
+- Ese backup sirve **sólo en el mismo servidor y la misma instalación de Windows** (las llaves están protegidas con DPAPI
+  de la máquina). Si se reinstala o se migra el servidor, hay que volver a cargar las claves en Maestros.
 
 ## 3. Publicar API + Web y actualizar el servicio de conteo
 
@@ -81,11 +83,17 @@ cd <carpeta del paquete del servicio>
 
 Maestros → Cámaras → **Grabadores** (como administrador):
 
-1. **Tango 3**: *Nuevo grabador* (o editar el que exista) → Tipo **NVR IP**, Host `172.16.19.212`, puerto 554, **usuario y
-   clave** del grabador (los da IT). Guardar: la tabla muestra *Clave cargada*.
-2. **Tango 1**: Tipo **DVR analógico**, Host `172.16.9.68`, puerto 554, usuario y clave. Plantilla: dejar vacía (ruta
-   Hikvision `/Streaming/Channels/{canal}01`) **salvo que IT diga otra marca** (Dahua: `/cam/realmonitor?channel={canal}&subtype={subtipo}`).
-3. Editar cada cámara de esas líneas: elegir su grabador y el canal. La pantalla muestra la ruta que va a usar el servicio.
+Verificado el 16/12/2026 por VPN: los dos son **DVR Hikvision DS-7332HQHI-K4** (32 canales analógicos) y el **usuario de
+sistema del servicio** (el mismo del `nvr.env` del servidor) ya tiene acceso: canal 28 "Futura 1" en el .68 y canal 29
+"Linea Andromeda" en el .212 (sólo esas cámaras; las demás devuelven 401). **El número de canal es el número de cámara.**
+
+1. **Tango 1**: *Nuevo grabador* (o editar el que exista) → Tipo **DVR analógico**, Host `172.16.9.68`, puerto 554,
+   **usuario y clave** del sistema (los mismos del `nvr.env` del servidor). Plantilla: vacía (Hikvision,
+   `/Streaming/Channels/{canal}01`). Guardar: la tabla muestra *Clave cargada*.
+2. **Tango 3**: igual, Tipo **DVR analógico**, Host `172.16.19.212`.
+3. Editar cada cámara: elegir su grabador y el **canal** (28 en Tango 1, 29 en Tango 3). La pantalla muestra la ruta que
+   va a usar el servicio (`/Streaming/Channels/2801` y `/2901`). Probar con *En vivo* antes de habilitar el conteo y
+   calibrar las zonas (los encuadres no son los de Tango 2).
 4. El grabador de planta (.67) puede quedar como está (archivo `nvr.env`) o cargarle usuario y clave también.
 
 ## 5. Verificar
@@ -118,8 +126,8 @@ de la app (donde corre `PSAG_ConteoCamara`):
    al `NVR=` de su archivo).
 3. En hasta 5 minutos el servicio toma la configuración y reinicia esas cámaras.
 
-Después de este deploy esos archivos siguen sirviendo de respaldo (y el `NVR=` ya no tiene que coincidir: manda Maestros).
-Cuando se carguen usuario y clave en Maestros se pueden borrar.
+Después de este deploy esos archivos siguen sirviendo de respaldo (con la misma regla: el `NVR=` tiene que ser el host
+del grabador). Cuando se carguen usuario y clave en Maestros se pueden borrar.
 
 ## Volver atrás
 

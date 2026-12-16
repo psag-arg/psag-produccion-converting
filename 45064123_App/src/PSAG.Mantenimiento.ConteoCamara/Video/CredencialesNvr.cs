@@ -44,17 +44,31 @@ public sealed class CredencialesNvr
     }
 
     /// <summary>
-    /// Las credenciales de una fuente (script 48, T-1150): las de Maestros si las tiene; si no, las del archivo .env y,
-    /// si la cámara tiene grabador en Maestros, con el host de ese grabador (manda Maestros: ya no se exige que el host
-    /// del archivo sea el mismo; así un mismo usuario sirve para varios grabadores, p. ej. T1.env/T3.env o nvr.env).
+    /// Las credenciales de una fuente (script 48, T-1150): las de Maestros si las tiene; si no, las del archivo .env.
+    /// La clave del archivo sólo se usa con el host que dice el propio archivo (NVR=): si el grabador de Maestros tiene
+    /// otro host, se rechaza. Así, cambiar la IP de un grabador en Maestros no manda la clave del archivo a otro equipo
+    /// (las claves cargadas en Maestros ya tienen esa protección: cambiar la IP obliga a volver a cargarla). Para otro
+    /// grabador: usuario y clave en Maestros, o un archivo propio con su NVR= (p. ej. t1.env, t3.env).
     /// </summary>
     public static CredencialesNvr De(OpcionesFuente fuente)
     {
         if (fuente.CredencialesMaestros is { } maestros)
             return maestros;
         var archivo = Leer(fuente.ArchivoCredenciales);
-        return string.IsNullOrWhiteSpace(fuente.HostGrabador) ? archivo : archivo.ConHost(fuente.HostGrabador);
+        if (!string.IsNullOrWhiteSpace(fuente.HostGrabador) && !MismoHost(archivo.Host, fuente.HostGrabador))
+            throw new CredencialesDeOtroGrabadorException(
+                $"El grabador de Maestros ({NormalizarHost(fuente.HostGrabador)}) no es el del archivo de credenciales " +
+                $"{NombreArchivo(fuente.ArchivoCredenciales)}. Cargá usuario y clave del grabador en Maestros → Cámaras → " +
+                "Grabadores, o usá un archivo de credenciales con su propio host.");
+        return archivo;
     }
+
+    /// <summary>Si dos hosts son el mismo grabador (sin esquema, puerto ni mayúsculas).</summary>
+    public static bool MismoHost(string? a, string? b) =>
+        string.Equals(NormalizarHost(a), NormalizarHost(b), StringComparison.Ordinal);
+
+    private static string NombreArchivo(string? ruta) =>
+        (ruta ?? string.Empty).Split('\\', '/').LastOrDefault() ?? string.Empty;
 
     /// <summary>Las mismas credenciales para otro host.</summary>
     public CredencialesNvr ConHost(string host) => new(NormalizarHost(host), Usuario, _clave);
@@ -117,3 +131,9 @@ public sealed class CredencialesNvr
 
     public override string ToString() => $"***@{Host}";
 }
+
+/// <summary>
+/// El archivo .env de respaldo es de otro grabador (su NVR= no coincide con el host de Maestros). El mensaje no lleva la
+/// clave ni rutas del servidor: se puede mostrar en Maestros y en la alerta SIN_CONFIGURACION.
+/// </summary>
+public sealed class CredencialesDeOtroGrabadorException(string mensaje) : InvalidOperationException(mensaje);
