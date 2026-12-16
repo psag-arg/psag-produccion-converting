@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using Microsoft.Data.SqlClient;
@@ -82,9 +83,14 @@ internal static class CodigosCatalogoAlGuardar
                 continue;
             }
 
+            // Los validadores de FluentValidation no corren en los controllers: el largo se controla acá (si no, SQL Server
+            // rechaza el INSERT por truncado y la API devuelve 500).
+            if (codigo.Length > Largo(entry))
+                throw new DomainException("VALIDATION", $"El código no puede tener más de {Largo(entry)} caracteres.");
+
             entidad.Codigo = codigo;
             var cambio = entry.State == EntityState.Added || !string.Equals(codigo, original?.Trim(), StringComparison.OrdinalIgnoreCase);
-            if (cambio && (await OcupadosAsync(context, entry, catalogos, ct)).Contains(codigo))
+            if (cambio && (await OcupadosAsync(context, entry, catalogos, soloElAlcance: true, ct)).Contains(codigo))
                 throw new CodigoDuplicadoException(Atributo(entry).Descripcion, codigo);
         }
 
@@ -92,7 +98,7 @@ internal static class CodigosCatalogoAlGuardar
         {
             foreach (var g in generados)
             {
-                var ocupados = await OcupadosAsync(context, g.Entry, catalogos, ct);
+                var ocupados = await OcupadosAsync(context, g.Entry, catalogos, soloElAlcance: false, ct);
                 ocupados.UnionWith(g.Rechazados);
                 g.Entidad.Codigo = GeneradorCodigoCatalogo.Elegir(g.Base, g.Largo, ocupados);
             }
@@ -134,11 +140,16 @@ internal static class CodigosCatalogoAlGuardar
     /// <summary>
     /// Códigos que ya usan los demás registros del catálogo: los de la base (menos el valor guardado del propio registro,
     /// que se reemplaza) y los de los otros pendientes del mismo tipo en este guardado.
+    /// <para><paramref name="soloElAlcance"/>: un código escrito a mano choca sólo dentro del alcance del UNIQUE (Equipos:
+    /// LineaId + Codigo, como UQ_Equipos_Linea_Codigo en producción; "REB-1" puede estar en dos líneas). Los generados miran
+    /// toda la tabla, así no se repiten entre líneas.</para>
     /// </summary>
-    private static async Task<HashSet<string>> OcupadosAsync(DbContext context, EntityEntry entry, List<EntityEntry> pendientes, CancellationToken ct)
+    private static async Task<HashSet<string>> OcupadosAsync(DbContext context, EntityEntry entry, List<EntityEntry> pendientes,
+        bool soloElAlcance, CancellationToken ct)
     {
         var tipo = entry.Metadata.ClrType;
-        var enBase = await (Task<List<string>>)CodigosDeTablaMetodo.MakeGenericMethod(tipo).Invoke(null, [context, ct])!;
+        var alcance = soloElAlcance ? Alcance(entry) : [];
+        var enBase = await (Task<List<string>>)CodigosDeTablaMetodo.MakeGenericMethod(tipo).Invoke(null, [context, alcance, ct])!;
 
         if (entry.State == EntityState.Modified && Original(entry) is { } propio)
         {
@@ -148,7 +159,7 @@ internal static class CodigosCatalogoAlGuardar
         }
 
         var ocupados = new HashSet<string>(enBase.Where(c => c != null).Select(c => c.Trim()), StringComparer.OrdinalIgnoreCase);
-        foreach (var otro in pendientes.Where(p => p != entry && p.Metadata.ClrType == tipo))
+        foreach (var otro in pendientes.Where(p => p != entry && p.Metadata.ClrType == tipo && MismoAlcance(p, alcance)))
         {
             var codigo = ((ICatalogoConCodigo)otro.Entity).Codigo?.Trim();
             if (!string.IsNullOrEmpty(codigo))
@@ -157,8 +168,32 @@ internal static class CodigosCatalogoAlGuardar
         return ocupados;
     }
 
-    private static Task<List<string>> CodigosDeTablaAsync<T>(DbContext context, CancellationToken ct) where T : class =>
-        context.Set<T>().AsNoTracking().Select(e => EF.Property<string>(e, PropiedadCodigo)).ToListAsync(ct);
+    private static Task<List<string>> CodigosDeTablaAsync<T>(DbContext context, IReadOnlyList<(string Propiedad, object? Valor)> alcance,
+        CancellationToken ct) where T : class
+    {
+        IQueryable<T> consulta = context.Set<T>().AsNoTracking();
+        foreach (var (propiedad, valor) in alcance)
+        {
+            var e = Expression.Parameter(typeof(T), "e");
+            var miembro = Expression.Property(e, propiedad);
+            var filtro = Expression.Lambda<Func<T, bool>>(Expression.Equal(miembro, Expression.Constant(valor, miembro.Type)), e);
+            consulta = consulta.Where(filtro);
+        }
+        return consulta.Select(e => EF.Property<string>(e, PropiedadCodigo)).ToListAsync(ct);
+    }
+
+    /// <summary>Las otras columnas del índice único que incluye Codigo, con el valor que tiene el registro que se guarda.</summary>
+    private static IReadOnlyList<(string Propiedad, object? Valor)> Alcance(EntityEntry entry)
+    {
+        var indice = entry.Metadata.GetIndexes()
+            .FirstOrDefault(i => i.IsUnique && i.Properties.Any(p => p.Name == PropiedadCodigo));
+        return indice == null
+            ? []
+            : indice.Properties.Where(p => p.Name != PropiedadCodigo).Select(p => (p.Name, entry.Property(p.Name).CurrentValue)).ToList();
+    }
+
+    private static bool MismoAlcance(EntityEntry otro, IReadOnlyList<(string Propiedad, object? Valor)> alcance) =>
+        alcance.All(a => Equals(otro.Property(a.Propiedad).CurrentValue, a.Valor));
 
     private static string? Original(EntityEntry entry) => entry.OriginalValues[PropiedadCodigo] as string;
 

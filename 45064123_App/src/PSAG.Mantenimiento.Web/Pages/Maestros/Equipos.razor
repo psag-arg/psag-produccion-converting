@@ -147,8 +147,8 @@
                         </AutocompleteSelect>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label">Código *</label>
-                        <input type="text" class="form-control" @bind="equipoActual.Codigo" placeholder="Ej: REB-1, GOF-1" />
+                        <label class="form-label">Código</label>
+                        <input type="text" class="form-control" maxlength="50" @bind="equipoActual.Codigo" placeholder="Se genera si queda vacío (ej: REB-1)" />
                         <small class="text-muted">Código único por línea</small>
                     </div>
                     <div class="mb-3">
@@ -265,11 +265,6 @@
         if (equipoActual.LineaId == 0)
         {
             errorMessage = "Elegí una línea.";
-            return;
-        }
-        if (string.IsNullOrWhiteSpace(equipoActual.Codigo))
-        {
-            errorMessage = "Completá el código.";
             return;
         }
         if (string.IsNullOrWhiteSpace(equipoActual.Nombre))

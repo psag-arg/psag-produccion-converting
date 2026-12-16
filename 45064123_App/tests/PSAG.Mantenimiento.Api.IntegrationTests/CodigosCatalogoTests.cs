@@ -205,6 +205,26 @@ public sealed class CodigosCatalogoTests : IDisposable
     }
 
     [Fact]
+    public async Task Equipos_CodigoEscritoAMano_EsUnicoDentroDeLaLinea()
+    {
+        // Producción: UQ_Equipos_Linea_Codigo (LineaId, Codigo). El mismo código en otra línea vale; en la misma, 409.
+        var l1 = await CrearAsync<LineaCreada>("api/catalogos/lineas", new { nombre = "Linea A T1118" });
+        var l2 = await CrearAsync<LineaCreada>("api/catalogos/lineas", new { nombre = "Linea B T1118" });
+        Assert.Equal("REB-1", (await CrearAsync<ConCodigo>("api/catalogos/equipos", new { lineaId = l1.LineaId, nombre = "Rebobinadora", codigo = "REB-1" })).Codigo);
+        Assert.Equal("REB-1", (await CrearAsync<ConCodigo>("api/catalogos/equipos", new { lineaId = l2.LineaId, nombre = "Rebobinadora", codigo = "REB-1" })).Codigo);
+        var detalle = await ConflictoAsync(await _admin.PostAsJsonAsync("api/catalogos/equipos", new { lineaId = l1.LineaId, nombre = "Otra", codigo = "reb-1" }));
+        Assert.Contains("REB-1", detalle, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task CodigoMasLargoQueLaColumna_400()
+    {
+        var r = await _admin.PostAsJsonAsync("api/catalogos/lineas", new { nombre = "Larga T1118", codigo = new string('X', 51) });
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+        Assert.Contains("50 caracteres", await r.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task Edicion_CodigoVacio_ConservaElQueTenia()
     {
         var tipo = await CrearAsync<ConCodigo>("api/catalogos/tipos-falla", new { nombre = "Eléctrica T-1118", codigo = "TF-T1118" });
