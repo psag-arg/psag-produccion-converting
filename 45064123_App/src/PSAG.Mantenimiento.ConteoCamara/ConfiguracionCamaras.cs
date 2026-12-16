@@ -270,7 +270,7 @@ public static partial class PlanCamaras
     /// <list type="bullet">
     /// <item>Manda el host del grabador (normalizado, validado) y su puerto RTSP.</item>
     /// <item>Con usuario y clave de Maestros: ésas (en memoria). Sin ellas: el archivo &lt;carpeta&gt;\&lt;credencial&gt;.env
-    /// (sólo el nombre, validado), con el host del grabador. Ya no se compara el host del archivo con el de Maestros.</item>
+    /// (sólo el nombre, validado), que sólo se usa si su NVR= es el host del grabador (CredencialesNvr.De).</item>
     /// <item>Si la API no pudo descifrar la clave, o tiene usuario pero no llegó la clave (cache sin API), la cámara no
     /// se conecta (no cae al .env): error con el motivo, sin la clave.</item>
     /// </list>

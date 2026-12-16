@@ -261,9 +261,7 @@ public sealed class ServicioConteo : BackgroundService
             // Una cámara mal configurada no tira abajo a las otras. El mensaje nunca lleva la clave.
             _logger.LogError("Cámara {Camara} sin credenciales del NVR: {Mensaje}. No se analiza.", opciones.Camara, ex.Message);
             if (opciones.Fuente.HostGrabador != null)
-                await AlertarArranqueAsync(opciones.Camara, ex is CredencialesDeOtroGrabadorException
-                    ? ex.Message
-                    : $"Sin credenciales del grabador en el servidor ({Path.GetFileName(opciones.Fuente.ArchivoCredenciales)}).", stoppingToken);
+                await AlertarArranqueAsync(opciones.Camara, Clips.CapturadorClips.MensajeParaLaWeb(ex), stoppingToken);
             return;
         }
         OlvidarAlertasArranque(opciones.Camara);

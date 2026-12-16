@@ -67,11 +67,9 @@ public sealed class CredencialesNvr
     public static bool MismoHost(string? a, string? b) =>
         string.Equals(NormalizarHost(a), NormalizarHost(b), StringComparison.Ordinal);
 
-    private static string NombreArchivo(string? ruta) =>
+    /// <summary>Sólo el nombre del archivo, con separadores de Windows o de Linux (para mensajes: nunca la ruta del servidor).</summary>
+    internal static string NombreArchivo(string? ruta) =>
         (ruta ?? string.Empty).Split('\\', '/').LastOrDefault() ?? string.Empty;
-
-    /// <summary>Las mismas credenciales para otro host.</summary>
-    public CredencialesNvr ConHost(string host) => new(NormalizarHost(host), Usuario, _clave);
 
     /// <summary>
     /// Sólo el host: sin http://, rtsp://, puerto ni ruta, en minúsculas ("http://172.16.9.68/" o "172.16.9.68:554" →

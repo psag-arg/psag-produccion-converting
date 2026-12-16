@@ -106,7 +106,7 @@ public sealed partial class CapturadorClips
         try
         {
             var fuente = Fuente(clip);
-            var credenciales = CredencialesNvr.De(fuente);   // las de Maestros o el .env, con el host del grabador (T-1150)
+            var credenciales = CredencialesNvr.De(fuente);   // las de Maestros o el .env de ese grabador (T-1150)
             var url = credenciales.UrlRtsp(fuente.PuertoRtsp, clip.RutaRtsp);
             var (ancho, alto) = await GrabarAsync(FuenteFfmpeg.ResolverFfmpeg(fuente.RutaFfmpeg), url, clip.Segundos, archivo, credenciales.Ocultar, ct);
             await SubirAsync(clip, archivo, ancho, alto, ct);
@@ -204,7 +204,7 @@ public sealed partial class CapturadorClips
     /// </summary>
     public static string MensajeParaLaWeb(Exception ex) => ex switch
     {
-        FileNotFoundException f => $"Falta el archivo de credenciales del grabador en el servidor ({NombreArchivo(f.FileName)}).".Replace(" ()", ""),
+        FileNotFoundException f => $"Falta el archivo de credenciales del grabador en el servidor ({CredencialesNvr.NombreArchivo(f.FileName)}).".Replace(" ()", ""),
         InvalidOperationException i when i.Message.StartsWith("Falta ", StringComparison.Ordinal) && i.Message.Contains(".env", StringComparison.OrdinalIgnoreCase)
             => "Al archivo de credenciales del grabador le falta un dato (NVR, NVR_USER o NVR_PASS).",
         TimeoutException => "El grabador no mandó el video a tiempo.",
@@ -213,9 +213,6 @@ public sealed partial class CapturadorClips
         _ => UltimoError(ex.Message)
     };
 
-    /// <summary>Sólo el nombre del archivo, con separadores de Windows o de Linux (el servicio corre en Windows; los tests, en los dos).</summary>
-    private static string NombreArchivo(string? ruta) =>
-        (ruta ?? string.Empty).Split('\\', '/').LastOrDefault() ?? string.Empty;
 
     /// <summary>La última línea con un error de ffmpeg, sin rutas (pueden llevar usuario).</summary>
     public static string UltimoError(string stderr)

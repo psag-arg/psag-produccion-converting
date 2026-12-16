@@ -179,7 +179,7 @@ public class CamaraService : ICamaraService
         var grabador = new Grabador { CreadoPorUsuarioId = usuarioId };
         if (Aplicar(grabador, request, usuarioId, hostAnterior: null) is { } motivoClave)
             return Result<GrabadorDto>.Failure("VALIDATION", motivoClave);
-        if (await MotivoGrabadorInvalidoAsync(grabador, null, cancellationToken) is { } motivo)
+        if (CamaraReglas.MotivoGrabadorInvalido(grabador) is { } motivo)
             return Result<GrabadorDto>.Failure("VALIDATION", motivo);
         if (await MotivoCodigoDuplicadoAsync(grabador, null, cancellationToken) is { } duplicado)
             return Result<GrabadorDto>.Failure("CONFLICT", duplicado);
@@ -205,7 +205,7 @@ public class CamaraService : ICamaraService
         var claveAnterior = grabador.ClaveCifrada;
         var motivo = Aplicar(grabador, request, usuarioId, hostAnterior);
         var enUso = await _unitOfWork.Camaras.CountAsync(c => c.GrabadorId == grabadorId && c.Activo, cancellationToken);
-        motivo ??= await MotivoGrabadorInvalidoAsync(grabador, grabadorId, cancellationToken);
+        motivo ??= CamaraReglas.MotivoGrabadorInvalido(grabador);
         if (motivo == null && !grabador.Activo && enUso > 0)
             motivo = $"Lo usan {enUso} cámara(s) activa(s). Cambiales el grabador o desactivalas primero.";
         if (motivo != null)
@@ -382,9 +382,6 @@ public class CamaraService : ICamaraService
                    $"{oficial.Codigo}. Una sola por línea y magnitud: sacale el tilde a esa primero.";
         return null;
     }
-
-    private static Task<string?> MotivoGrabadorInvalidoAsync(Grabador g, int? idActual, CancellationToken ct) =>
-        Task.FromResult(CamaraReglas.MotivoGrabadorInvalido(g));
 
     /// <summary>Código que ya usa otra cámara (409). Sin código no hay nada que comparar: se genera al guardar (T-1118).</summary>
     private async Task<string?> MotivoCodigoDuplicadoAsync(Camara c, int? idActual, CancellationToken ct)
