@@ -74,10 +74,10 @@ public sealed class TurnosProduccionJob : BackgroundService
             var r = await servicio.ProcesarAsync(ahora, stoppingToken);
             var camaras = scope.ServiceProvider.GetRequiredService<IConteoCamaraService>();
             var sinDatos = await camaras.VigilarSinDatosAsync(ahora, _opciones.MinutosSinDatosCamara, stoppingToken);
-            if (r.Cerrados > 0 || r.Abiertos > 0 || r.CreadosTerminados > 0 || r.SesionesVencidas > 0 || sinDatos > 0)
+            if (r.Cerrados > 0 || r.Abiertos > 0 || r.CreadosTerminados > 0 || r.SesionesVencidas > 0 || r.ProduccionesRecalculadas > 0 || sinDatos > 0)
                 _logger.LogInformation(
-                    "Job de turnos de producción: {Cerrados} cerrados a la hora, {Abiertos} abiertos automáticamente, {Terminados} creados ya terminados, {Sesiones} sesiones de operario vencidas, {SinDatos} alertas de cámara sin datos",
-                    r.Cerrados, r.Abiertos, r.CreadosTerminados, r.SesionesVencidas, sinDatos);
+                    "Job de turnos de producción: {Cerrados} cerrados a la hora, {Abiertos} abiertos automáticamente, {Terminados} creados ya terminados, {Sesiones} sesiones de operario vencidas, {Recalculadas} producciones recalculadas por minutos tardíos, {SinDatos} alertas de cámara sin datos",
+                    r.Cerrados, r.Abiertos, r.CreadosTerminados, r.SesionesVencidas, r.ProduccionesRecalculadas, sinDatos);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {

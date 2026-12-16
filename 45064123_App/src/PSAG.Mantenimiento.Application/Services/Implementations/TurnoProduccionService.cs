@@ -1003,7 +1003,97 @@ public class TurnoProduccionService : ITurnoProduccionService
         var cerrados = await CerrarVencidosAsync(ahora, cancellationToken);
         var (abiertos, terminados) = await AbrirProgramadosAsync(ahora, cancellationToken);
         var sesiones = await VencerSesionesAsync(ahora, cancellationToken);
-        return new ResultadoJobTurnos(cerrados, abiertos, terminados, sesiones);
+        var recalculadas = await RecalcularProduccionTardiaAsync(ahora, cancellationToken);
+        return new ResultadoJobTurnos(cerrados, abiertos, terminados, sesiones, recalculadas);
+    }
+
+    /// <summary>
+    /// T-1143 (B1): la cámara manda cada minuto con atraso; los minutos que llegan después del corte del tramo quedaban fuera
+    /// del oficial para siempre. Para los tramos cerrados hace menos de <see cref="TurnosProduccionOpciones.MinutosRecalculoProduccionTardia"/>
+    /// minutos, vuelve a contar la fila CAMARA vigente (PENDIENTE o SIN_DATOS, sin validar ni corregir;
+    /// <see cref="ProduccionOficialReglas.RecalculableTardia"/>) con la misma regla del cierre y, si cambió, crea la fila
+    /// nueva y anula la vieja (insert-only, AnuladoPorId). Nunca toca VALIDADA, CAMARA_CORREGIDA ni MANUAL; no recalcula
+    /// lo histórico. Devuelve cuántas filas recalculó.
+    /// </summary>
+    public async Task<int> RecalcularProduccionTardiaAsync(DateTimeOffset ahora, CancellationToken cancellationToken = default)
+    {
+        var ventana = _opciones.MinutosRecalculoProduccionTardia;
+        if (ventana <= 0)
+            return 0;
+        // Un tramo cerrado hace menos de la ventana es de un turno de hoy o de ayer (el T3 de ayer termina hoy).
+        var hoy = HoraPlanta.Hoy(_zonaPlanta, ahora);
+        var turnos = (await _unitOfWork.TurnosProduccion.GetPorFechasAsync(hoy.AddDays(-1), hoy, null, cancellationToken))
+            .Where(t => t.Productos.Any(p => !p.Anulado && p.Hasta is { } h && h > p.Desde
+                                            && ProduccionOficialReglas.EnVentanaRecalculoTardio(h, ahora, ventana)))
+            .ToList();
+        if (turnos.Count == 0)
+            return 0;
+        var camaras = (await _unitOfWork.Camaras.GetOficialesAsync(cancellationToken))
+            .Where(c => c.Magnitud != null)
+            .ToList();
+
+        var recalculadas = 0;
+        foreach (var tp in turnos)
+        {
+            // Una sola cámara oficial por magnitud en la línea: con dos no se sabe cuál contó la fila (no se toca).
+            var camarasLinea = camaras.Where(c => c.LineaId == tp.LineaId)
+                .GroupBy(c => c.Magnitud!)
+                .Where(g => g.Count() == 1)
+                .Select(g => g.Single())
+                .ToList();
+            var candidatos = tp.Productos
+                .Where(p => !p.Anulado && p.Hasta is { } h && h > p.Desde && ProduccionOficialReglas.EnVentanaRecalculoTardio(h, ahora, ventana))
+                .SelectMany(p => camarasLinea.Select(c => (Tramo: p, Camara: c, Vigente: ProduccionOficialReglas.Vigente(p.Producciones, c.Magnitud!))))
+                .Where(x => ProduccionOficialReglas.RecalculableTardia(x.Vigente))
+                .ToList();
+            if (candidatos.Count == 0)
+                continue;
+
+            var minutos = await _unitOfWork.ConteosCamaraMinuto.GetMinutosAsync(
+                candidatos.Select(c => c.Camara.CamaraId).Distinct().ToList(),
+                candidatos.Min(c => c.Tramo.Desde), candidatos.Max(c => c.Tramo.Hasta!.Value), cancellationToken);
+            var cambios = new List<(ProduccionTurno Vieja, ProduccionTurno Nueva, string Camara)>();
+            foreach (var (tramo, camara, vigente) in candidatos)
+            {
+                var hasta = tramo.Hasta!.Value;
+                var (cantidad, conDatos) = ProduccionOficialReglas.ConteoDelTramo(minutos, camara.CamaraId, tramo.Desde, hasta);
+                var fila = ProduccionOficialReglas.FilaDeCamara(cantidad, conDatos,
+                    ProduccionOficialReglas.MinutosTramo(tramo.Desde, hasta), _opciones.CoberturaMinimaProduccion);
+                if (!ProduccionOficialReglas.CambiaFila(vigente!, fila))
+                    continue;
+                var nueva = new ProduccionTurno
+                {
+                    Magnitud = vigente!.Magnitud,
+                    CantidadCamara = fila.CantidadCamara,
+                    MinutosConDatos = fila.MinutosConDatos,
+                    CantidadOficial = fila.CantidadOficial,
+                    Origen = OrigenProduccionTurno.CAMARA,
+                    EstadoValidacion = fila.Estado,
+                    RegistradoPorUsuarioId = UsuarioSistema,
+                    FechaHoraRegistro = ahora
+                };
+                tramo.Producciones.Add(nueva);
+                cambios.Add((vigente, nueva, camara.Codigo));
+            }
+            if (cambios.Count == 0)
+                continue;
+
+            await EnTransaccionAsync(async () =>
+            {
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+                foreach (var (vieja, nueva, _) in cambios)
+                    vieja.AnuladoPorId = nueva.ProduccionTurnoId;
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+                return true;
+            }, cancellationToken);
+            foreach (var (vieja, nueva, camara) in cambios)
+                _logger.LogInformation(
+                    "Turno de producción {TurnoProduccionId}, tramo {TramoId}: producción de cámara {Camara} {Magnitud} recalculada por minutos tardíos: {Antes} → {Despues} ({MinAntes} → {MinDespues} min con datos, {Estado}; anula {Anulada})",
+                    tp.TurnoProduccionId, nueva.TurnoProduccionProductoId, camara, nueva.Magnitud, vieja.CantidadCamara, nueva.CantidadCamara,
+                    vieja.MinutosConDatos, nueva.MinutosConDatos, nueva.EstadoValidacion, vieja.ProduccionTurnoId);
+            recalculadas += cambios.Count;
+        }
+        return recalculadas;
     }
 
     public async Task<int> CerrarVencidosAsync(DateTimeOffset ahora, CancellationToken cancellationToken = default)

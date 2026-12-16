@@ -45,6 +45,9 @@ public static class ProduccionOficialReglas
     /// <summary>Cobertura mínima por defecto (minutos con datos ÷ minutos del tramo). Configurable: TurnosProduccion:CoberturaMinimaProduccion.</summary>
     public const decimal CoberturaMinimaPorDefecto = 0.90m;
 
+    /// <summary>T-1143 (B1): ventana por defecto (minutos desde el cierre del tramo) del recálculo de la producción tardía.</summary>
+    public const int MinutosRecalculoTardioPorDefecto = 15;
+
     /// <summary>Fila vigente (no anulada) de la magnitud; si por error hubiera más de una, la última registrada.</summary>
     public static ProduccionTurno? Vigente(IEnumerable<ProduccionTurno> filas, string magnitud) =>
         filas.Where(f => f.AnuladoPorId == null && f.Magnitud == magnitud)
@@ -100,4 +103,31 @@ public static class ProduccionOficialReglas
             ? (redondeada, minutosConDatos, redondeada, EstadoValidacionProduccion.PENDIENTE)
             : (redondeada, minutosConDatos, null, EstadoValidacionProduccion.SIN_DATOS);
     }
+
+    /// <summary>
+    /// T-1143 (B1): ¿el tramo cerró hace menos de <paramref name="minutosVentana"/> minutos? (Hasta ≤ ahora &lt; Hasta +
+    /// ventana). Pasada la ventana la fila queda como está: no hay recálculo histórico.
+    /// </summary>
+    public static bool EnVentanaRecalculoTardio(DateTimeOffset hasta, DateTimeOffset ahora, int minutosVentana) =>
+        minutosVentana > 0 && hasta <= ahora && ahora < hasta.AddMinutes(minutosVentana);
+
+    /// <summary>
+    /// T-1143 (B1): la fila vigente se puede recalcular con los minutos tardíos sólo si es de la CÁMARA tal como la grabó el
+    /// sistema (PENDIENTE o SIN_DATOS) y nadie la validó ni la corrigió. Nunca VALIDADA, CAMARA_CORREGIDA ni MANUAL.
+    /// </summary>
+    public static bool RecalculableTardia(ProduccionTurno? vigente) =>
+        vigente != null
+        && !vigente.Anulado
+        && vigente.Origen == OrigenProduccionTurno.CAMARA
+        && vigente.EstadoValidacion is EstadoValidacionProduccion.PENDIENTE or EstadoValidacionProduccion.SIN_DATOS
+        && vigente.ValidadoPorUsuarioId == null
+        && vigente.FechaHoraValidacion == null;
+
+    /// <summary>T-1143 (B1): ¿el nuevo conteo cambia la fila? (cantidad de la cámara, minutos con datos o estado).</summary>
+    public static bool CambiaFila(ProduccionTurno vigente,
+        (decimal CantidadCamara, int MinutosConDatos, decimal? CantidadOficial, EstadoValidacionProduccion Estado) nueva) =>
+        vigente.CantidadCamara != nueva.CantidadCamara
+        || vigente.MinutosConDatos != nueva.MinutosConDatos
+        || vigente.CantidadOficial != nueva.CantidadOficial
+        || vigente.EstadoValidacion != nueva.Estado;
 }

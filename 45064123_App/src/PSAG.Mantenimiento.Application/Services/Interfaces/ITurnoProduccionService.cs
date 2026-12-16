@@ -118,6 +118,13 @@ public interface ITurnoProduccionService
     Task<ResultadoJobTurnos> ProcesarAsync(DateTimeOffset ahora, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// T-1143 (B1): vuelve a contar la fila CAMARA (PENDIENTE o SIN_DATOS, sin validar ni corregir) de los tramos cerrados
+    /// hace menos de TurnosProduccion:MinutosRecalculoProduccionTardia minutos, con los minutos de cámara que llegaron tarde
+    /// (insert-only). Lo llama <see cref="ProcesarAsync"/>. Devuelve cuántas filas recalculó.
+    /// </summary>
+    Task<int> RecalcularProduccionTardiaAsync(DateTimeOffset ahora, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Turno automático (B.5): cierra los ABIERTO cuya hora de fin pasó (CERRADO_AUTOMATICO, FinReal = FinProgramado) y corta
     /// las paradas que seguían abiertas. Devuelve cuántos cerró.
     /// </summary>

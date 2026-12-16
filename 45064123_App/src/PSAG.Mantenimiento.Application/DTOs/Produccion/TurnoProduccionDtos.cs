@@ -43,6 +43,12 @@ public class TurnosProduccionOpciones
     /// PENDIENTE al cerrar el tramo; por debajo, SIN_DATOS. Por defecto 0,90 (pregunta abierta 12).
     /// </summary>
     public decimal CoberturaMinimaProduccion { get; set; } = ProduccionOficialReglas.CoberturaMinimaPorDefecto;
+
+    /// <summary>
+    /// T-1143 (B1): minutos después del cierre de un tramo en que el job vuelve a contar la fila CAMARA (PENDIENTE o
+    /// SIN_DATOS, sin validar ni corregir) con los minutos de cámara que llegaron tarde. Por defecto 15; 0 lo apaga.
+    /// </summary>
+    public int MinutosRecalculoProduccionTardia { get; set; } = ProduccionOficialReglas.MinutosRecalculoTardioPorDefecto;
 }
 
 public class TurnoProduccionDto
@@ -317,7 +323,7 @@ public class CambiarProductoTurnoRequest
 }
 
 /// <summary>Resultado de una vuelta del job de turnos (turno automático).</summary>
-public sealed record ResultadoJobTurnos(int Cerrados, int Abiertos, int CreadosTerminados, int SesionesVencidas);
+public sealed record ResultadoJobTurnos(int Cerrados, int Abiertos, int CreadosTerminados, int SesionesVencidas, int ProduccionesRecalculadas = 0);
 
 public class CerrarTurnoProduccionRequest
 {
