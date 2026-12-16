@@ -26,4 +26,10 @@ public interface IIndicadoresService
     /// T-1143 (N6c) · Excel (.xlsx) de Presupuesto vs. real del filtro, siempre por turno: hojas "Turnos" y "Detenciones".
     /// </summary>
     Task<Result<byte[]>> ExportarProduccionXlsxAsync(IndicadoresProduccionFiltro filtro, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// T-1143 (N6d) · El detalle de cada turno del filtro (orden de la grilla), calculado de una vez, hasta
+    /// <paramref name="maximo"/> turnos (TotalTurnos dice cuántos había).
+    /// </summary>
+    Task<Result<TurnosIndicadoresDto>> ObtenerTurnosAsync(IndicadoresProduccionFiltro filtro, int maximo, CancellationToken cancellationToken = default);
 }

@@ -1,0 +1,309 @@
+@page "/dashboard/produccion/imprimir"
+@using System.Globalization
+@using Microsoft.AspNetCore.Authorization
+@using PSAG.Mantenimiento.Web.Models
+@using PSAG.Mantenimiento.Web.Services
+@attribute [Authorize]
+@inject IIndicadoresService IndicadoresService
+@inject IConteoCamaraService ConteoCamaraService
+@inject IJSRuntime JS
+
+<PageTitle>Imprimir presupuesto vs. real - PSAG Produccion</PageTitle>
+
+@* T-1143 (N6d) · "Imprimir PDF" de Presupuesto vs. real con la impresión del NAVEGADOR (no QuestPDF): una hoja por turno
+   del filtro (orden de la grilla), con el contenido del DETALLE del turno (N6b): indicadores, producción por magnitud
+   (punto 4), presupuesto vs. real por producto, detenciones largas y microcortes. Encabezado línea · fecha · turno.
+   Si un turno no entra en una hoja, sigue en la próxima con el encabezado repetido (thead) y sin partir filas.
+   Tope: IndicadoresService.TopeTurnosImpresion de la API (lo dice la respuesta); si el filtro tiene más, se avisa.
+   El permiso es el de la página (la ruta cuelga de dashboard/produccion). Sin dependencias nuevas ni CDN. *@
+<style>
+    .hoja-turno { width: 100%; margin-bottom: 1.5rem; border-collapse: separate; }
+    .hoja-turno > thead > tr > th { font-weight: normal; text-align: left; padding: 0 0 .4rem 0; }
+    .hoja-turno > tbody > tr > td { padding: 0 0 .5rem 0; vertical-align: top; }
+    .encabezado-turno { border-bottom: 2px solid var(--bs-body-color); padding-bottom: .25rem; }
+    .tabla-imprimir { width: 100%; font-size: .85rem; }
+    .tabla-imprimir th, .tabla-imprimir td { padding: .15rem .35rem; }
+    @@media screen {
+        .hoja-turno { border: 1px solid var(--bs-border-color); border-radius: .375rem; padding: .75rem; }
+    }
+    @@media print {
+        @@page { size: A4 landscape; margin: 10mm; }
+        .sidebar, .top-row, .barra-turno, [data-testid=aviso-fin-turno], .d-print-none { display: none !important; }
+        .page, main, article.content { display: block !important; padding: 0 !important; margin: 0 !important; }
+        .impresion-presupuesto { font-size: 9.5pt; }
+        .hoja-turno { break-before: page; margin: 0; }
+        .hoja-turno.primera { break-before: auto; }
+        .hoja-turno > thead { display: table-header-group; }
+        .hoja-turno > tbody > tr.no-partir, .tabla-imprimir tr { break-inside: avoid; }
+        .tabla-imprimir thead { display: table-header-group; }
+        .table-responsive { overflow: visible !important; }
+        h5 { font-size: 11pt; margin-top: .4rem !important; }
+    }
+</style>
+
+@* Siempre en tema claro: se ve como sale impresa, también en modo oscuro. *@
+<div class="container-fluid impresion-presupuesto bg-body text-body py-2" data-bs-theme="light">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 d-print-none">
+        <a class="btn btn-outline-secondary btn-sm" href="dashboard/produccion"><i class="bi bi-arrow-left me-1"></i>Volver</a>
+        <div class="small text-muted">
+            Presupuesto vs. real · @TextoFiltro() · una página por turno. En el diálogo de impresión elegí <strong>Guardar como PDF</strong>.
+        </div>
+        <button class="btn btn-primary btn-sm" id="imp-imprimir" disabled="@(datos == null || datos.Turnos.Count == 0)" @onclick="@(async () => await Imprimir())">
+            <i class="bi bi-printer me-1"></i>Imprimir
+        </button>
+    </div>
+
+    @if (error != null)
+    {
+        <div class="alert alert-warning">@error</div>
+    }
+    else if (datos == null)
+    {
+        <div class="text-center py-5"><div class="spinner-border text-primary" role="status"><span class="visually-hidden">Cargando...</span></div></div>
+    }
+    else
+    {
+        @if (datos.TotalTurnos > datos.Turnos.Count)
+        {
+            <div class="alert alert-warning d-print-none" data-testid="aviso-tope">
+                El filtro tiene @datos.TotalTurnos turnos: se imprimen los primeros @datos.Turnos.Count (el máximo por impresión es @datos.Maximo).
+                Acotá las fechas o elegí una línea para imprimir el resto.
+            </div>
+        }
+        @if (datos.Turnos.Count == 0)
+        {
+            <div class="alert alert-info">No hay turnos de producción en ese período.</div>
+        }
+        @for (var i = 0; i < datos.Turnos.Count; i++)
+        {
+            var d = datos.Turnos[i];
+            <table class="hoja-turno @(i == 0 ? "primera" : "")" data-testid="hoja-turno" data-turno="@d.TurnoProduccionId">
+                <thead>
+                    <tr>
+                        <th>
+                            <div class="encabezado-turno d-flex flex-wrap justify-content-between align-items-end gap-2">
+                                <div class="fs-5 fw-bold" data-testid="encabezado-turno">@Encabezado(d)</div>
+                                <div class="small">
+                                    @d.InicioProgramado.ToString("HH:mm")–@d.FinProgramado.ToString("HH:mm") · @(d.Abierto ? "En curso" : "Cerrado") ·
+                                    Clave @d.TurnoProduccionId · Presupuesto vs. real · @TextoFiltro()
+                                </div>
+                            </div>
+                        </th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr class="no-partir">
+                        <td>
+                            <table class="table table-sm table-bordered tabla-imprimir mb-1 text-center" data-testid="indicadores-turno">
+                                <thead>
+                                    <tr>
+                                        <th>Eficiencia (mangas)</th>
+                                        @foreach (var c in d.Produccion)
+                                        {
+                                            <th>@EficienciaUi.Titulo(c.Magnitud) @(EficienciaUi.TienePresupuesto(c.Magnitud) ? "real / objetivo" : "real")</th>
+                                        }
+                                        <th>Velocidad</th>
+                                        <th>Indisponibilidad</th>
+                                        <th>Microcortes</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr>
+                                        <td class="fw-semibold">
+                                            @EficienciaUi.TextoPorcentaje(d.Eficiencia)
+                                            @if (d.Eficiencia.SinCamaraOficial) { <div class="small text-muted fw-normal">@EficienciaUi.TextoSinCamaraMangas</div> }
+                                        </td>
+                                        @foreach (var c in d.Produccion)
+                                        {
+                                            <td data-testid="imp-@c.Magnitud">
+                                                @EficienciaUi.TextoReal(c)
+                                                @if (EficienciaUi.TienePresupuesto(c.Magnitud))
+                                                {
+                                                    <span> / @EficienciaUi.TextoObjetivo(c) · @EficienciaUi.TextoPorcentaje(c)</span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="text-muted"> (@EficienciaUi.TextoSinObjetivo.ToLowerInvariant())</span>
+                                                }
+                                            </td>
+                                        }
+                                        <td>@EficienciaUi.TextoVelocidad(d.VelocidadMetrosMinuto)</td>
+                                        <td>
+                                            @(d.Indisponibilidad is { } ind ? $"{ind:N1} %" : "-")
+                                            <div class="small text-muted">@EficienciaUi.Minutos(d.MinutosParadaQueCuentan) de @EficienciaUi.Minutos(d.MinutosProgramados)</div>
+                                        </td>
+                                        <td>
+                                            @ProduccionUi.TextoMicrocortes(d.Microcortes)
+                                            @if (d.MinutosMicrocortes is { } mm)
+                                            {
+                                                <div class="small text-muted">@EficienciaUi.Minutos(mm)@(d.PorcentajeMicrocortes is { } pm ? $" · {pm:N1} %" : "")</div>
+                                            }
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                            @if (d.ACompletar)
+                            {
+                                <div class="small text-warning-emphasis">Turno sin producto (a completar): sin objetivo.</div>
+                            }
+                        </td>
+                    </tr>
+                    @if (d.Tramos.Count > 0)
+                    {
+                        <tr class="no-partir">
+                            <td><TablaTramos Tramos="d.Tramos" /></td>
+                        </tr>
+                        @if (d.Produccion.Count > 0)
+                        {
+                            <tr class="no-partir">
+                                <td>
+                                    <h5 class="mt-2">Producción</h5>
+                                    <table class="table table-sm tabla-imprimir mb-1">
+                                        <thead>
+                                            <tr><th>Tramo</th><th>Magnitud</th><th class="text-end">Objetivo</th><th class="text-end">Cámara</th><th class="text-end">Oficial</th><th>Estado</th></tr>
+                                        </thead>
+                                        <tbody>
+                                            @foreach (var tramo in d.Tramos)
+                                            {
+                                                @foreach (var m in tramo.Magnitudes)
+                                                {
+                                                    <tr>
+                                                        <td>@tramo.ProductoNombre <span class="text-muted">@tramo.Desde.ToString("HH:mm")–@(tramo.Hasta?.ToString("HH:mm") ?? "…")</span></td>
+                                                        <td>@CamarasUi.Unidad(m.Magnitud)</td>
+                                                        <td class="text-end">@(m.Objetivo is { } o ? EficienciaUi.Numero(o) : EficienciaUi.TextoSinObjetivo)</td>
+                                                        <td class="text-end">@(tramo.Abierto ? ProduccionUi.TextoCantidad(m.Real) : ProduccionUi.TextoCantidad(m.Vigente?.CantidadCamara))</td>
+                                                        <td class="text-end">@ProduccionUi.TextoCantidad(m.Vigente?.CantidadOficial)</td>
+                                                        <td>@ProduccionUi.TextoEstadoReal(m.EstadoReal)</td>
+                                                    </tr>
+                                                }
+                                            }
+                                        </tbody>
+                                    </table>
+                                </td>
+                            </tr>
+                        }
+                    }
+                    <tr>
+                        <td>
+                            <h5 class="mt-2">Detenciones del turno</h5>
+                            @if (d.Detenciones.Count == 0)
+                            {
+                                <div class="small text-muted">No hay detenciones largas en el turno.</div>
+                            }
+                            else
+                            {
+                                <div class="small mb-1">
+                                    @d.Detenciones.Count @(d.Detenciones.Count == 1 ? "detención" : "detenciones") ·
+                                    @EficienciaUi.Minutos(d.Detenciones.Where(x => x.Cuenta).Sum(x => x.MinutosEfectivos)) que cuentan en la indisponibilidad
+                                </div>
+                                <table class="table table-sm table-bordered tabla-imprimir mb-1" data-testid="imp-detenciones">
+                                    <thead>
+                                        <tr>
+                                            <th>Código</th><th>Marca</th><th>Hora de parada</th><th class="text-end">Minutos</th><th>Tipo de falla</th>
+                                            <th>Equipo</th><th>Detalle de falla</th><th>Descripción</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var x in d.Detenciones)
+                                        {
+                                            <tr data-testid="imp-detencion">
+                                                <td class="text-nowrap">@x.Codigo</td>
+                                                <td class="text-nowrap">@Marca(x)</td>
+                                                <td class="text-nowrap">@ProduccionUi.TextoHorasDetencion(x.FechaHoraParada, x.FechaHoraArranque)</td>
+                                                <td class="text-end text-nowrap">@DetencionesTurnoLista.TextoMinutos(x)</td>
+                                                <td>@(x.TipoFallaNombre ?? "-")</td>
+                                                <td>@(x.EquipoNombre ?? "-")</td>
+                                                <td>@(x.DetalleFallaNombre ?? "-")</td>
+                                                <td class="text-break">@(string.IsNullOrWhiteSpace(x.Descripcion) ? "-" : x.Descripcion)</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                        </td>
+                    </tr>
+                    <tr class="no-partir">
+                        <td>
+                            <h5 class="mt-2">Microcortes por cámara</h5>
+                            <MicrocortesTurnos Paradas="@ParadasDe(d.TurnoProduccionId)" Error="@errorParadas" ConTurno="true" />
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        }
+    }
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "desde")] public string? DesdeQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "hasta")] public string? HastaQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "lineaId")] public int? LineaIdQuery { get; set; }
+
+    /// <summary>"1": abre el diálogo de impresión apenas carga (el botón "Imprimir PDF" de Presupuesto vs. real lo manda).</summary>
+    [SupplyParameterFromQuery(Name = "auto")] public string? AutoQuery { get; set; }
+
+    private TurnosIndicadoresDto? datos;
+    private string? error;
+    private Dictionary<long, List<ParadaCamaraDto>>? paradas;
+    private string? errorParadas;
+    private bool impreso;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            datos = await IndicadoresService.GetTurnosAsync(Fecha(DesdeQuery), Fecha(HastaQuery), LineaIdQuery);
+        }
+        catch (HttpRequestException ex)
+        {
+            error = ex.Message;
+            return;
+        }
+        catch (Exception)
+        {
+            error = ApiErrores.SinConexion;
+            return;
+        }
+        // Microcortes por cámara: una sola consulta para todo el período (el T3 termina al día siguiente).
+        try
+        {
+            var r = await ConteoCamaraService.GetParadasAsync(datos.Desde, datos.Hasta.AddDays(1), datos.LineaId, false, 0);
+            paradas = r.Items.Where(p => p.TurnoProduccionId != null)
+                .GroupBy(p => p.TurnoProduccionId!.Value)
+                .ToDictionary(g => g.Key, g => g.ToList());
+        }
+        catch (Exception)
+        {
+            errorParadas = "No se pudieron cargar las paradas de las cámaras.";
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!impreso && AutoQuery == "1" && datos is { Turnos.Count: > 0 } && (paradas != null || errorParadas != null))
+        {
+            impreso = true;
+            await Imprimir();
+        }
+    }
+
+    private async Task Imprimir() => await JS.InvokeVoidAsync("print");
+
+    private List<ParadaCamaraDto>? ParadasDe(long turnoProduccionId) =>
+        paradas == null ? null : paradas.GetValueOrDefault(turnoProduccionId) ?? [];
+
+    private static DateOnly? Fecha(string? texto) =>
+        DateOnly.TryParseExact(texto, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var f) ? f : null;
+
+    /// <summary>"TANGO 2 · 15/12/2026 · Turno 2".</summary>
+    public static string Encabezado(IndicadoresTurnoDto d) =>
+        $"{d.LineaNombre} · {d.FechaProduccion:dd/MM/yyyy} · {(string.IsNullOrEmpty(d.TurnoNombre) ? d.TurnoCodigo : d.TurnoNombre)}";
+
+    private string TextoFiltro() => datos == null ? "" :
+        (datos.Desde == datos.Hasta ? $"{datos.Desde:dd/MM/yyyy}" : $"del {datos.Desde:dd/MM/yyyy} al {datos.Hasta:dd/MM/yyyy}") +
+        $" · {datos.LineaNombre ?? "todas las líneas"}";
+
+    /// <summary>Marca de la detención (igual que en el detalle, en texto para que salga impresa).</summary>
+    public static string Marca(DetencionTurnoDto d) =>
+        d.PendienteDeclaracion ? "Pendiente de declarar" : d.Programada ? "Programada (no cuenta)" : d.VieneDelTurnoAnterior ? "Viene del turno anterior" : "";
+}

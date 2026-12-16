@@ -81,4 +81,23 @@ public class IndicadoresController : ApiControllerBase
         return File(resultado.Value!, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             $"presupuesto_vs_real_{filtro.Desde:yyyyMMdd}_{filtro.Hasta:yyyyMMdd}.xlsx");
     }
+
+    /// <summary>
+    /// T-1143 (N6d) · "Imprimir PDF": el DETALLE de cada turno del filtro de Presupuesto vs. real (mismo filtro y permiso
+    /// que la página; sin fechas, AYER de la planta), en el orden de la grilla, hasta
+    /// <see cref="Application.Services.Implementations.IndicadoresService.TopeTurnosImpresion"/> turnos (TotalTurnos dice
+    /// cuántos había, para avisar).
+    /// </summary>
+    [HttpGet("turnos")]
+    [ProducesResponseType(typeof(TurnosIndicadoresDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [Permiso(Opciones.ProduccionPresupuestoReal, AccionPermiso.Ver)]
+    public async Task<IActionResult> GetTurnos([FromQuery] DateOnly? desde, [FromQuery] DateOnly? hasta, [FromQuery] int? lineaId)
+    {
+        var ayer = HoraPlanta.Ayer(_zonaPlanta);
+        var resultado = await _servicio.ObtenerTurnosAsync(
+            new IndicadoresProduccionFiltro { Desde = desde ?? hasta ?? ayer, Hasta = hasta ?? desde ?? ayer, LineaId = lineaId },
+            Application.Services.Implementations.IndicadoresService.TopeTurnosImpresion);
+        return resultado.IsFailure ? ProblemaDe(resultado, "No se pudieron calcular los turnos") : Ok(resultado.Value);
+    }
 }

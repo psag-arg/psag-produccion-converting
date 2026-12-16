@@ -167,6 +167,19 @@ public class IndicadoresTurnoDto
     public List<DetencionTurnoDto> Detenciones { get; set; } = [];
 }
 
+/// <summary>T-1143 (N6d): GET api/indicadores/turnos, el detalle de cada turno del filtro (para imprimir), con tope.</summary>
+public class TurnosIndicadoresDto
+{
+    public DateOnly Desde { get; set; }
+    public DateOnly Hasta { get; set; }
+    public int? LineaId { get; set; }
+    public string? LineaNombre { get; set; }
+    public DateTimeOffset CalculadoEn { get; set; }
+    public int TotalTurnos { get; set; }
+    public int Maximo { get; set; }
+    public List<IndicadoresTurnoDto> Turnos { get; set; } = [];
+}
+
 /// <summary>POST api/turnos-produccion/{id}/produccion: VALIDAR, CORREGIR o MANUAL.</summary>
 public class RegistrarProduccionTurnoRequest
 {

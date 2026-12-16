@@ -55,6 +55,11 @@
                     @onclick="@(async () => await DescargarExcel())">
                 <i class="bi bi-file-earmark-excel me-1"></i>@(descargando ? "Generando..." : "Descargar Excel")
             </button>
+            @* T-1143 (N6d): una hoja por turno con el DETALLE, con la impresión del navegador ("Guardar como PDF"). *@
+            <a class="btn btn-outline-secondary btn-sm @(datos == null ? "disabled" : "")" id="pr-imprimir" href="@UrlImprimir()"
+               title="Una página por turno con el detalle (indicadores, producción y detenciones). En el diálogo elegí Guardar como PDF.">
+                <i class="bi bi-printer me-1"></i>Imprimir PDF
+            </a>
         </div>
     </div>
     @if (errorExcel != null)
@@ -346,6 +351,12 @@
             descargando = false;
         }
     }
+
+    /// <summary>T-1143 (N6d): la vista de impresión del filtro que está a la vista (imprime sola al cargar).</summary>
+    private string UrlImprimir() => datos == null ? "dashboard/produccion" : UrlImpresion(datos.Desde, datos.Hasta, datos.LineaId);
+
+    public static string UrlImpresion(DateOnly desde, DateOnly hasta, int? lineaId) =>
+        $"dashboard/produccion/imprimir?desde={desde:yyyy-MM-dd}&hasta={hasta:yyyy-MM-dd}" + (lineaId is { } l ? $"&lineaId={l}" : "") + "&auto=1";
 
     /// <summary>"presupuesto_vs_real_20261215_20261215.xlsx".</summary>
     public static string NombreExcel(PresupuestoRealDto d) => $"presupuesto_vs_real_{d.Desde:yyyyMMdd}_{d.Hasta:yyyyMMdd}.xlsx";

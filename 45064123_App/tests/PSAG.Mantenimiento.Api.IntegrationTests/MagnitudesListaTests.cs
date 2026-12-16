@@ -486,4 +486,58 @@ public class MagnitudesListaTests : IDisposable
         Assert.Equal(600m, Numero(turnos, 3, "Mangas real"));
         Assert.True(libro.Worksheet(PresupuestoRealXlsx.HojaDetenciones).Row(3).IsEmpty());
     }
+
+    // ===================== T-1143 (N6d): imprimir =====================
+
+    [Fact]
+    public async Task Imprimir_DetalleDeCadaTurno_EnElOrdenDeLaGrilla_IgualAlDetalleSuelto_YConTope()
+    {
+        var (tango, futura) = await TurnosAsync();
+        Detenciones(tango);
+        var pvr = await PresupuestoAsync();
+
+        _context.ChangeTracker.Clear();
+        var r = await _indicadores.ObtenerTurnosAsync(new IndicadoresProduccionFiltro { Desde = Dia, Hasta = Dia }, IndicadoresService.TopeTurnosImpresion);
+        Assert.True(r.IsSuccess, r.ErrorMessage);
+        var lote = r.Value!;
+
+        Assert.Equal(2, lote.TotalTurnos);
+        Assert.Equal(IndicadoresService.TopeTurnosImpresion, lote.Maximo);
+        Assert.Null(lote.LineaNombre);
+        Assert.Equal(pvr.Filas.Select(f => f.TurnoProduccionId!.Value), lote.Turnos.Select(t => t.TurnoProduccionId));
+        foreach (var t in lote.Turnos)
+        {
+            // El mismo número que el DETALLE suelto (N6b) y que la fila de la grilla.
+            var suelto = await DetalleAsync(t.TurnoProduccionId);
+            var fila = pvr.Filas.Single(f => f.TurnoProduccionId == t.TurnoProduccionId);
+            CoherenciaIndicadoresTests.TodoIgual(fila, t);
+            Assert.Equal(suelto.Produccion.Select(p => (p.Magnitud, p.Real, p.Objetivo, p.Estado)), t.Produccion.Select(p => (p.Magnitud, p.Real, p.Objetivo, p.Estado)));
+            Assert.Equal(suelto.Eficiencia.Porcentaje, t.Eficiencia.Porcentaje);
+            Assert.Equal(suelto.Indisponibilidad, t.Indisponibilidad);
+            Assert.Equal(suelto.Detenciones.Select(d => (d.Codigo, d.MinutosEfectivos, d.PendienteDeclaracion, d.Programada)),
+                t.Detenciones.Select(d => (d.Codigo, d.MinutosEfectivos, d.PendienteDeclaracion, d.Programada)));
+            Assert.Equal(suelto.Tramos.Select(x => x.TurnoProduccionProductoId), t.Tramos.Select(x => x.TurnoProduccionProductoId));
+        }
+        Assert.Equal(["DET-P3-1", "DET-P3-2", "DET-P3-3"], lote.Turnos.Single(t => t.TurnoProduccionId == tango).Detenciones.Select(d => d.Codigo));
+        Assert.Empty(lote.Turnos.Single(t => t.TurnoProduccionId == futura).Detenciones);
+
+        // Tope: con 1, viene el primero de la grilla y TotalTurnos dice cuántos había (la pantalla avisa).
+        _context.ChangeTracker.Clear();
+        var uno = (await _indicadores.ObtenerTurnosAsync(new IndicadoresProduccionFiltro { Desde = Dia, Hasta = Dia }, 1)).Value!;
+        Assert.Equal(2, uno.TotalTurnos);
+        Assert.Equal([pvr.Filas[0].TurnoProduccionId!.Value], uno.Turnos.Select(t => t.TurnoProduccionId));
+
+        // Por línea: el nombre para el encabezado.
+        _context.ChangeTracker.Clear();
+        var futura2 = (await _indicadores.ObtenerTurnosAsync(new IndicadoresProduccionFiltro { Desde = Dia, Hasta = Dia, LineaId = _futura2.LineaId }, 42)).Value!;
+        Assert.Equal("Futura 2", futura2.LineaNombre);
+        Assert.Equal([futura], futura2.Turnos.Select(t => t.TurnoProduccionId));
+    }
+
+    [Fact]
+    public void Imprimir_ElTopeCubreDosSemanasDeUnaLinea()
+    {
+        Assert.Equal(42, IndicadoresService.TopeTurnosImpresion);
+        Assert.True(IndicadoresService.TopeTurnosImpresion >= 14 * 3);
+    }
 }

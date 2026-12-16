@@ -264,6 +264,27 @@ public class IndicadoresTurnoDto
     public List<DetencionTurnoDto> Detenciones { get; set; } = [];
 }
 
+/// <summary>
+/// T-1143 (N6d) · GET api/indicadores/turnos: el DETALLE de cada turno del filtro de Presupuesto vs. real (para imprimir),
+/// en el orden de la grilla, hasta <see cref="Maximo"/> turnos.
+/// </summary>
+public class TurnosIndicadoresDto
+{
+    public DateOnly Desde { get; set; }
+    public DateOnly Hasta { get; set; }
+    public int? LineaId { get; set; }
+    public string? LineaNombre { get; set; }
+    public DateTimeOffset CalculadoEn { get; set; }
+
+    /// <summary>Turnos que tiene el filtro (puede ser más que los que vienen).</summary>
+    public int TotalTurnos { get; set; }
+
+    /// <summary>Tope de turnos de la respuesta.</summary>
+    public int Maximo { get; set; }
+
+    public List<IndicadoresTurnoDto> Turnos { get; set; } = [];
+}
+
 /// <summary>T-1143 (N6b): una detención larga en el DETALLE del turno (hora de planta).</summary>
 public class DetencionTurnoDto
 {

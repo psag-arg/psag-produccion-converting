@@ -43,6 +43,14 @@ public class IndicadoresService : IIndicadoresService
     /// <summary>Período máximo de una consulta de presupuesto vs. real (días).</summary>
     public const int DiasMaximos = 366;
 
+    /// <summary>
+    /// T-1143 (N6d) · Tope de turnos por impresión ("Imprimir PDF"): 42 = dos semanas de una línea (14 días × 3 turnos) o
+    /// el día de ayer de hasta 14 líneas. Cada turno es al menos una hoja: más de ~40 hojas por vez hacen lento el diálogo
+    /// de impresión del navegador en las PC de planta y el cálculo (todos los turnos de una vez) crece con el período.
+    /// Si el filtro tiene más, se imprimen los primeros 42 en el orden de la grilla y la pantalla avisa.
+    /// </summary>
+    public const int TopeTurnosImpresion = 42;
+
     private readonly IUnitOfWork _unitOfWork;
     private readonly TimeZoneInfo _zonaPlanta;
     private readonly Func<DateTimeOffset> _ahora;
@@ -357,6 +365,42 @@ public class IndicadoresService : IIndicadoresService
         var detenciones = await _unitOfWork.Detenciones.GetPorTurnoProduccionAsync(tp.TurnoProduccionId, cancellationToken);
         return Result<IndicadoresTurnoDto>.Success(ArmarTurno(calculado, detenciones, momento));
     }
+
+    /// <summary>
+    /// T-1143 (N6d) · El DETALLE de cada turno del filtro de Presupuesto vs. real (mismo orden que la grilla por turno),
+    /// calculado de una vez con un solo "ahora": los mismos números que <see cref="ObtenerTurnoAsync(long, CancellationToken)"/>
+    /// y que la fila del turno. Devuelve hasta <paramref name="maximo"/> turnos y cuántos había.
+    /// </summary>
+    public async Task<Result<TurnosIndicadoresDto>> ObtenerTurnosAsync(IndicadoresProduccionFiltro filtro, int maximo, CancellationToken cancellationToken = default)
+    {
+        var error = ValidarPeriodo(filtro);
+        if (error != null)
+            return Result<TurnosIndicadoresDto>.Failure("VALIDATION", error);
+        var ordenados = await TurnosDelFiltroAsync(filtro, cancellationToken);
+        var ahora = _ahora();
+        var elegidos = ordenados.Take(Math.Max(0, maximo)).ToList();
+        var calculados = await CalcularAsync(elegidos, ahora, cancellationToken);
+        var detenciones = await DetencionesPorTurnoAsync(elegidos.Select(t => t.TurnoProduccionId).ToList(), cancellationToken);
+        return Result<TurnosIndicadoresDto>.Success(new TurnosIndicadoresDto
+        {
+            Desde = filtro.Desde,
+            Hasta = filtro.Hasta,
+            LineaId = filtro.LineaId,
+            LineaNombre = await NombreLineaAsync(filtro.LineaId, cancellationToken),
+            CalculadoEn = HoraPlanta.En(ahora, _zonaPlanta)!.Value,
+            TotalTurnos = ordenados.Count,
+            Maximo = maximo,
+            Turnos = calculados.Select(c => ArmarTurno(c, detenciones.GetValueOrDefault(c.Turno.TurnoProduccionId) ?? [], ahora)).ToList()
+        });
+    }
+
+    private async Task<Dictionary<long, List<Detencion>>> DetencionesPorTurnoAsync(IReadOnlyCollection<long> ids, CancellationToken cancellationToken) =>
+        (await _unitOfWork.Detenciones.GetPorTurnosProduccionAsync(ids, cancellationToken))
+            .GroupBy(d => d.TurnoProduccionId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+    private async Task<string?> NombreLineaAsync(int? lineaId, CancellationToken cancellationToken) =>
+        lineaId is { } id ? (await _unitOfWork.Lineas.GetByIdAsync(id, cancellationToken))?.Nombre : null;
 
     /// <summary>Arma el DTO del detalle de un turno ya calculado (un solo armado para el detalle, la impresión y el Excel).</summary>
     private IndicadoresTurnoDto ArmarTurno(TurnoCalculado calculado, IReadOnlyList<Detencion> detenciones, DateTimeOffset momento)

@@ -95,4 +95,30 @@ public sealed class PresupuestoRealAyerTests : IDisposable
             Enumerable.Range(3, grilla.Filas.Count).Select(fila => (long)hoja.Cell(fila, 1).GetDouble()));
         Assert.Equal(2, grilla.Filas.Count);
     }
+
+    /// <summary>T-1143 · N6d: GET api/indicadores/turnos (imprimir) con la API entera: sin fechas, AYER; con el tope.</summary>
+    [Fact]
+    public async Task Imprimir_SinFechas_EsAyer_LosTurnosDeLaGrilla_YElTope()
+    {
+        var zona = TimeZoneInfo.FindSystemTimeZoneById("America/Argentina/Buenos_Aires");
+        var ayer = HoraPlanta.Ayer(zona);
+        int linea;
+        using (var ctx = _api.NuevoContexto())
+        {
+            linea = ctx.Lineas.OrderBy(l => l.Orden).Select(l => l.LineaId).First();
+            foreach (var t in ctx.Turnos.Where(t => t.Codigo == "T1" || t.Codigo == "T2" || t.Codigo == "T3").ToList())
+                ctx.TurnoProduccionId(linea, t.TurnoId, ayer);
+        }
+        var admin = _api.Cliente("admin-n6d", RolesSistema.Administrador);
+        var grilla = (await admin.GetFromJsonAsync<PresupuestoRealDto>($"api/indicadores/produccion?agrupar=turno&lineaId={linea}"))!;
+
+        var r = await admin.GetAsync($"api/indicadores/turnos?lineaId={linea}");
+
+        Assert.True(r.StatusCode == HttpStatusCode.OK, await r.Content.ReadAsStringAsync());
+        var lote = (await r.Content.ReadFromJsonAsync<TurnosIndicadoresDto>())!;
+        Assert.Equal((ayer, ayer), (lote.Desde, lote.Hasta));
+        Assert.Equal(Application.Services.Implementations.IndicadoresService.TopeTurnosImpresion, lote.Maximo);
+        Assert.Equal(3, lote.TotalTurnos);
+        Assert.Equal(grilla.Filas.Select(f => f.TurnoProduccionId!.Value), lote.Turnos.Select(t => t.TurnoProduccionId));
+    }
 }

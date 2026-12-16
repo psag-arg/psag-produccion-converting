@@ -256,6 +256,7 @@ public class PermisosCatalogoTests
         { "IndicadoresController", "GetProduccion", "AMSOG" },
         { "IndicadoresController", "GetProduccionXlsx", "AMSOG" },
         { "IndicadoresController", "GetTurno", "AMSOG" },
+        { "IndicadoresController", "GetTurnos", "AMSOG" },
         { "InspeccionPlantillaController", "ActualizarItem", "A" },
         { "InspeccionPlantillaController", "ActualizarPlan", "A" },
         { "InspeccionPlantillaController", "CrearItem", "A" },
