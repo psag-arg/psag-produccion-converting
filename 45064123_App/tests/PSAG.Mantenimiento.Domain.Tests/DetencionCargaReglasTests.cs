@@ -50,4 +50,16 @@ public class DetencionCargaReglasTests
         Assert.False(DetencionCargaReglas.OperarioSinLineas(["OPERARIO"], 1));
         Assert.False(DetencionCargaReglas.OperarioSinLineas(["SUPERVISOR"], 0));
     }
+
+    // T-1143 N2: desde un tablero ajeno (gerencial o por línea) declaran admin, supervisor y mantenimiento con Alta; el
+    // operario y gerencia, no.
+    [Theory]
+    [InlineData("ADMINISTRADOR", true, false, true)]
+    [InlineData("SUPERVISOR", true, false, true)]
+    [InlineData("MANTENIMIENTO", true, false, true)]
+    [InlineData("SUPERVISOR", false, true, false)]   // le sacaron el Alta de detenciones
+    [InlineData("OPERARIO", true, true, false)]      // el operario mira el tablero ajeno en sólo lectura
+    [InlineData("GERENCIA", true, true, false)]
+    public void PuedeDeclararDesdeTableroAjeno_PorRolYPermiso(string rol, bool permisoAlta, bool lineaAsignada, bool esperado) =>
+        Assert.Equal(esperado, DetencionCargaReglas.PuedeDeclararDesdeTableroAjeno([rol], permisoAlta, lineaAsignada));
 }

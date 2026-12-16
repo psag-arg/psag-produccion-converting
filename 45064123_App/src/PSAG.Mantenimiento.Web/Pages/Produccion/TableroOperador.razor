@@ -189,7 +189,7 @@
 {
     var tema = TemaDetalle(detalle);
     <div class="modal d-block" tabindex="-1" style="background-color: var(--psag-velo);" data-testid="modal-detalle"
-         data-tema="@TableroUi.ClaveTema(tema)" data-solo-lectura="@(detalle is Detalle.Pendientes or Detalle.Declarar ? "false" : "true")">
+         data-tema="@TableroUi.ClaveTema(tema)" data-solo-lectura="@(detalle is Detalle.Pendientes or Detalle.Declarar && (!td.SoloLectura || td.PuedeDeclarar) ? "false" : "true")">
         <div class="modal-dialog modal-xl modal-dialog-scrollable modal-fullscreen-md-down">
             <div class="modal-content" style="@TableroUi.EstiloAcento(tema)">
                 <div class="modal-header">
@@ -347,7 +347,9 @@
                                         {
                                             <span class="badge bg-danger-subtle text-danger-emphasis">Sigue parada</span>
                                         }
-                                        @if (!td.SoloLectura)
+                                        @* N2 (T-1143): en sólo lectura (gerencial o por línea) declaran los que pueden (admin, supervisor);
+                                           el operario que mira un tablero ajeno, no. Se declara en este mismo modal, sin salir. *@
+                                        @if (!td.SoloLectura || td.PuedeDeclarar)
                                         {
                                             <button class="btn btn-primary btn-lg ms-auto boton-declarar" @onclick="() => AbrirDeclarar(p.DetencionId)">Declarar</button>
                                         }
@@ -358,6 +360,10 @@
                                     <div class="list-group-item text-muted">No hay detenciones para declarar.</div>
                                 }
                             </div>
+                            @if (td.SoloLectura && !td.PuedeDeclarar && td.PendientesDeclarar.Count > 0)
+                            {
+                                <p class="small text-body-secondary mt-2 mb-0" data-testid="pendientes-solo-lectura">Sólo lectura: las declara el operador del turno o un supervisor.</p>
+                            }
                             break;
                         case Detalle.Declarar when declarandoId is { } id:
                             <FormularioDeclaracion DetencionId="id" EnModal="true" TextoListo="Volver al tablero"

@@ -104,6 +104,8 @@ public class TableroController : ApiControllerBase
         if (resultado.IsFailure)
             return ProblemaDe(resultado, "No se pudo armar el tablero", "Turno no encontrado");
         var dto = resultado.Value!;
+        // T-1143 (N2): el operador declara lo de su turno; quien lo mira en sólo lectura, si puede declarar en la línea.
+        dto.PuedeDeclarar = !soloLectura || await PuedeDeclararAjenoAsync(dto.LineaId);
         if (dto.OperadorUsuarioId != null)
             dto.OperadorNombre = (await _userManager.NombresVisiblesAsync([dto.OperadorUsuarioId])).NombreDe(dto.OperadorUsuarioId) ?? dto.OperadorUsuarioId;
         return Ok(dto);
@@ -134,6 +136,15 @@ public class TableroController : ApiControllerBase
         if (Roles.Count == 1 && Roles.Contains(RolesSistema.Operario))
             return lineas.Contains(lineaId);
         return TableroIndicadoresReglas.AlcanzaLinea(Roles, lineas, lineaId);
+    }
+
+    /// <summary>T-1143 (N2): Alta de "Ver detenciones" + regla de carga por línea (<see cref="DetencionCargaReglas.PuedeDeclararDesdeTableroAjeno"/>).</summary>
+    private async Task<bool> PuedeDeclararAjenoAsync(int lineaId)
+    {
+        var permisoAlta = await TienePermisoAsync(Opciones.DetencionesListado, AccionPermiso.Alta,
+            () => Roles.Any(r => r is RolesSistema.Administrador or RolesSistema.Supervisor or RolesSistema.Mantenimiento or RolesSistema.Operario));
+        var asignada = (await LineasAsignadasAsync(_unitOfWork.OperadoresLinea)).Contains(lineaId);
+        return DetencionCargaReglas.PuedeDeclararDesdeTableroAjeno(Roles, permisoAlta, asignada);
     }
 
     private ObjectResult Prohibido(string titulo, string detalle) =>

@@ -29,6 +29,11 @@ public class TableroTurnoDto
     /// <summary>Lo mira alguien que no es el operador del turno (supervisor por línea): sin botones de carga.</summary>
     public bool SoloLectura { get; set; }
 
+    /// <summary>
+    /// T-1143 (N2): aunque lo mire en sólo lectura (gerencial o por línea), puede declarar las pendientes desde el modal
+    /// (administrador, supervisor, mantenimiento con Alta de detenciones). El operador de su turno: siempre.
+    /// </summary>
+    public bool PuedeDeclarar { get; set; }
 
     /// <summary>Turno automático: el turno de máquina está abierto y nadie es el operador.</summary>
     public bool SinOperador { get; set; }

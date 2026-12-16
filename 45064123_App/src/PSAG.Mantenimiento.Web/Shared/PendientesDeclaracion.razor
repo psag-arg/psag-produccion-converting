@@ -1,10 +1,11 @@
 @* T-610: solapa "Pendiente de declaración" de Mis pendientes. Detenciones que creó la cámara y el operador
    todavía no completó, de las líneas del usuario (el filtro lo hace la API). Arriba, las alertas de cámara
-   abiertas: mientras una cámara está congelada o sin video no se crean detenciones automáticas. *@
+   abiertas: mientras una cámara está congelada o sin video no se crean detenciones automáticas.
+   T-1143 (N2): "Declarar" abre el formulario en un modal (FormularioDeclaracion EnModal), sin salir de la lista; al
+   guardar avisa (AlDeclarar) para que la página refresque la lista. *@
 @using PSAG.Mantenimiento.Web.Models
 @using PSAG.Mantenimiento.Web.Services
 @inject IConteoCamaraService ConteoCamaraService
-@inject NavigationManager Navigation
 
 @foreach (var alerta in alertasActivas)
 {
@@ -92,6 +93,24 @@
         </table>
     </div>
 </div>
+@if (declarandoId is { } id)
+{
+    <div class="modal d-block" tabindex="-1" style="background-color: var(--psag-velo);" data-testid="modal-declarar" role="dialog" aria-modal="true">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable modal-fullscreen-md-down">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h4 class="modal-title">Declarar detención</h4>
+                    <button type="button" class="btn-close" aria-label="Cerrar" @onclick="CerrarDeclarar"></button>
+                </div>
+                <div class="modal-body">
+                    <FormularioDeclaracion @key="id" DetencionId="id" EnModal="true" TextoListo="Volver a la lista"
+                                           AlDeclarar="@(async _ => await AlDeclarar.InvokeAsync())" AlCerrar="CerrarDeclarar" />
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
 <div class="alert alert-light border mt-3 mb-0 small">
     La cámara crea la detención cuando la máquina queda parada <strong>5 minutos o más</strong> (el umbral se cambia en
     Maestros → Cámaras). Ya vienen la línea, la fecha, el turno, el maquinista y la hora de parada; vos
@@ -116,6 +135,12 @@
         }
     }
 
-    private void Declarar(long detencionId) =>
-        Navigation.NavigateTo($"detenciones/{detencionId}/declarar?volver=/detenciones/pendientes");
+    /// <summary>T-1143 (N2): se declaró una (la página refresca la lista sin sacar el modal).</summary>
+    [Parameter] public EventCallback AlDeclarar { get; set; }
+
+    private long? declarandoId;
+
+    private void Declarar(long detencionId) => declarandoId = detencionId;
+
+    private void CerrarDeclarar() => declarandoId = null;
 }

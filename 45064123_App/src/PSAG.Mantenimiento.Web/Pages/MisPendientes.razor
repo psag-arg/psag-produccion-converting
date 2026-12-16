@@ -68,7 +68,8 @@
         else if (pestania == Pestania.Declarar)
         {
             @* T-610: detenciones automáticas de la cámara (componente aparte, para no tocar las solapas de análisis). *@
-            <PSAG.Mantenimiento.Web.Shared.PendientesDeclaracion Items="pendientes.ParaDeclarar" />
+            <PSAG.Mantenimiento.Web.Shared.PendientesDeclaracion Items="pendientes.ParaDeclarar"
+                                                                 AlDeclarar="@(async () => await CargarPendientes(silencioso: true))" />
         }
         else
         {
@@ -212,9 +213,10 @@
             : pendientes?.VeAnalisis == true ? Pestania.Analizar : Pestania.Declarar;
     }
 
-    private async Task CargarPendientes()
+    /// <summary>Silencioso (T-1143, N2: después de declarar en el modal): sin el spinner, para no desarmar el modal abierto.</summary>
+    private async Task CargarPendientes(bool silencioso = false)
     {
-        cargando = true;
+        cargando = !silencioso;
         try
         {
             var responsableRol = filtroResponsable.StartsWith("R:") ? filtroResponsable[2..] : null;
@@ -224,7 +226,8 @@
         catch (Exception ex)
         {
             Console.WriteLine($"Error al cargar pendientes: {ex.Message}");
-            pendientes = null;
+            if (!silencioso)
+                pendientes = null;   // silencioso: queda la lista anterior (y el modal abierto)
         }
         finally
         {

@@ -19,6 +19,7 @@ public class TableroTurnoDto
     public string? OperadorUsuarioId { get; set; }
     public string? OperadorNombre { get; set; }
     public bool SoloLectura { get; set; }
+    public bool PuedeDeclarar { get; set; }
 
     /// <summary>Turno automático: abierto sin operador / producto supuesto / avisos para el supervisor.</summary>
     public bool SinOperador { get; set; }

@@ -44,6 +44,19 @@ public static class DetencionCargaReglas
     }
 
     /// <summary>
+    /// T-1143 (N2): ¿puede declarar las pendientes desde el modal "Pendientes de declarar" de un tablero que mira en sólo
+    /// lectura (gerencial o por línea)? Sí, si tiene Alta de "Ver detenciones" (DETENCIONES.LISTADO), no es sólo operario
+    /// (el operario ve el tablero ajeno en sólo lectura) y puede cargar en la línea (administrador, supervisor y
+    /// mantenimiento en cualquiera). El obligado a turno declara las de SU turno desde su tablero (no pasa por acá).
+    /// </summary>
+    public static bool PuedeDeclararDesdeTableroAjeno(IEnumerable<string> roles, bool permisoAlta, bool lineaAsignada)
+    {
+        var rolesUsuario = roles.ToList();
+        var soloOperario = !rolesUsuario.Any(r => r is RolesSistema.Administrador or RolesSistema.Supervisor or RolesSistema.Mantenimiento);
+        return permisoAlta && !soloOperario && PuedeCargarEnLinea(rolesUsuario, lineaAsignada);
+    }
+
+    /// <summary>
     /// Un usuario que sólo es operario y no tiene líneas no puede cargar nada: se avisa al darlo de alta.
     /// </summary>
     public static bool OperarioSinLineas(IEnumerable<string> roles, int cantidadLineas) =>

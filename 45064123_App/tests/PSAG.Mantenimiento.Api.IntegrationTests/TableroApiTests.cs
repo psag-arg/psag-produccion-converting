@@ -259,6 +259,51 @@ public sealed class TableroApiTests : IDisposable
             .GetAsync($"api/tablero/turno?turnoProduccionId={turno.TurnoProduccionId}")).StatusCode);
     }
 
+    /// <summary>
+    /// T-1143 · N2: en el gerencial (sólo lectura) el administrador y el supervisor pueden declarar las pendientes desde el
+    /// modal (PuedeDeclarar); gerencia no (no tiene Alta de detenciones). El operador en su turno, siempre. Y el admin
+    /// declara de verdad una pendiente de otro turno (no está obligado a turno).
+    /// </summary>
+    [Fact]
+    public async Task T1143_N2_Gerencial_AdminYSupervisorPuedenDeclarar_GerenciaNo_YElAdminDeclara()
+    {
+        var turno = await AbrirAsync();
+        CargarDatos(turno.TurnoProduccionId);
+
+        foreach (var (rol, puede) in new[] { (RolesSistema.Administrador, true), (RolesSistema.Supervisor, true), (RolesSistema.Gerencia, false) })
+        {
+            var r = await _api.Cliente("n2-" + rol, rol).GetAsync($"api/tablero/turno?turnoProduccionId={turno.TurnoProduccionId}");
+            Assert.True(r.StatusCode == HttpStatusCode.OK, await r.Content.ReadAsStringAsync());
+            var t = (await r.Content.ReadFromJsonAsync<TableroTurnoDto>())!;
+            Assert.True(t.SoloLectura);
+            Assert.True(puede == t.PuedeDeclarar, $"{rol}: PuedeDeclarar = {t.PuedeDeclarar}");
+        }
+        // Supervisor por línea (tablero de línea, sólo lectura): también puede.
+        var porLinea = (await (await _api.Cliente("n2-sup-linea", RolesSistema.Supervisor).GetAsync($"api/tablero/turno?lineaId={_linea1}"))
+            .Content.ReadFromJsonAsync<TableroTurnoDto>())!;
+        Assert.True(porLinea.SoloLectura && porLinea.PuedeDeclarar);
+        // El operador en su turno: carga habilitada.
+        var propio = (await (await Operario().GetAsync("api/tablero/turno")).Content.ReadFromJsonAsync<TableroTurnoDto>())!;
+        Assert.True(!propio.SoloLectura && propio.PuedeDeclarar);
+
+        // El admin declara la pendiente desde el gerencial (el mismo endpoint que usa el modal).
+        var admin = _api.Cliente("n2-admin-decl", RolesSistema.Administrador);
+        var pendiente = Assert.Single(propio.PendientesDeclarar);
+        var dec = await admin.GetFromJsonAsync<System.Text.Json.Nodes.JsonObject>($"api/detenciones/{pendiente.DetencionId}/declaracion");
+        var rowVersion = dec!["rowVersion"]!.GetValue<string>();
+        int tipo;
+        using (var ctx = _api.NuevoContexto())
+            tipo = ctx.TiposFalla.Where(x => x.Activo).OrderBy(x => x.Orden).Select(x => x.TipoFallaId).First();
+        var post = await admin.PostAsJsonAsync($"api/detenciones/{pendiente.DetencionId}/declarar", new
+        {
+            tipoFallaId = tipo, descripcion = "Declarada por el admin desde el gerencial (T-1143 N2)", minutosDeclarados = 6, rowVersion
+        });
+        Assert.True(post.IsSuccessStatusCode, await post.Content.ReadAsStringAsync());
+        var despues = (await (await admin.GetAsync($"api/tablero/turno?turnoProduccionId={turno.TurnoProduccionId}"))
+            .Content.ReadFromJsonAsync<TableroTurnoDto>())!;
+        Assert.Empty(despues.PendientesDeclarar);
+    }
+
     [Fact]
     public async Task Gerencial_ElOperadorNoPuedePedirOtroTurno()
     {
