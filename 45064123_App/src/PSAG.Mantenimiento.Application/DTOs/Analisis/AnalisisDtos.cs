@@ -216,6 +216,38 @@ public class PendienteAnalisisDto
     public DateTimeOffset? FechaHoraAnalisis { get; set; }
 }
 
+/// <summary>T-1143 (2c) · "Declaraciones de la línea de otros turnos" (sólo lectura): GET api/analisis/declaradas-linea.</summary>
+public class DeclaracionesLineaDto
+{
+    public DateOnly Desde { get; set; }
+    public DateOnly Hasta { get; set; }
+    public List<DeclaracionLineaDto> Items { get; set; } = new();
+
+    /// <summary>Se llegó al tope de filas (<see cref="Limite"/>): hay más, achicá el rango.</summary>
+    public bool HayMas { get; set; }
+    public int Limite { get; set; }
+}
+
+public class DeclaracionLineaDto
+{
+    public long DetencionId { get; set; }
+    public string Codigo { get; set; } = string.Empty;
+    public DateOnly Fecha { get; set; }
+    public string LineaNombre { get; set; } = string.Empty;
+    public string TurnoNombre { get; set; } = string.Empty;
+    public string? OperadorUsuarioId { get; set; }
+    public string? OperadorNombre { get; set; }
+    public DateTimeOffset? FechaHoraParada { get; set; }
+    public DateTimeOffset? FechaHoraArranque { get; set; }
+    public int MinutosEfectivos { get; set; }
+    public string? EquipoNombre { get; set; }
+    public string? TipoFallaNombre { get; set; }
+    public string? DetalleFallaNombre { get; set; }
+    public string Descripcion { get; set; } = string.Empty;
+    public string EstadoActual { get; set; } = string.Empty;
+    public string EstadoActualDescripcion { get; set; } = string.Empty;
+}
+
 public class PendienteDeclaracionDto
 {
     public long DetencionId { get; set; }

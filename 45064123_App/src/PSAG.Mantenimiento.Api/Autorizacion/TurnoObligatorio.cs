@@ -34,6 +34,14 @@ public sealed class PermitidoEnToleranciaAttribute : Attribute
 [AttributeUsage(AttributeTargets.Method | AttributeTargets.Class, AllowMultiple = false, Inherited = true)]
 public sealed class PermitidoConTurnoTerminadoAttribute : Attribute;
 
+/// <summary>
+/// T-1143 (2c, 2d) · Lectura que el obligado a turno usa con su turno abierto (o en la tolerancia, si además es
+/// <see cref="PermitidoEnToleranciaAttribute"/>) SIN que el filtro le fije los parámetros (línea, turno, fechas) a su turno:
+/// la acción hace su propio alcance (sus líneas asignadas) y es de sólo lectura. Sin turno sigue el 409.
+/// </summary>
+[AttributeUsage(AttributeTargets.Method | AttributeTargets.Class, AllowMultiple = false, Inherited = true)]
+public sealed class SinAjusteAlTurnoAttribute : Attribute;
+
 /// <summary>Qué identifica el parámetro de ruta que <see cref="DelTurnoAttribute"/> controla.</summary>
 public enum RecursoDelTurno
 {
@@ -161,6 +169,7 @@ public sealed class TurnoObligatorioFilter : IAsyncActionFilter
         }
 
         var exenta = context.ActionDescriptor.EndpointMetadata.Any(m => m is SinTurnoObligatorioAttribute);
+        var sinAjuste = context.ActionDescriptor.EndpointMetadata.Any(m => m is SinAjusteAlTurnoAttribute);
         var tp = (await _unitOfWork.TurnosProduccion.GetAbiertosDeOperadorAsync(usuarioId, http.RequestAborted)).FirstOrDefault();
         if (tp == null)
         {
@@ -184,7 +193,7 @@ public sealed class TurnoObligatorioFilter : IAsyncActionFilter
                 var enTolerancia = new TurnoDelUsuario(anterior.TurnoProduccionId, anterior.LineaId, anterior.Linea?.Nombre ?? $"la línea {anterior.LineaId}",
                     anterior.TurnoId, anterior.Turno?.Nombre ?? "turno", anterior.FechaProduccion, EnTolerancia: true);
                 TurnoObligatorio.Guardar(http, enTolerancia);
-                if (!await DentroDelTurnoAsync(context, enTolerancia))
+                if (!sinAjuste && !await DentroDelTurnoAsync(context, enTolerancia))
                 {
                     context.Result = TurnoObligatorio.Problema(StatusCodes.Status403Forbidden, TurnoObligatorio.TituloFueraDelTurno,
                         TurnoObligatorio.MensajeFueraDelTurno(enTolerancia), TurnoObligatorio.CodigoFueraDelTurno, http.Request.Path);
@@ -207,7 +216,7 @@ public sealed class TurnoObligatorioFilter : IAsyncActionFilter
             tp.TurnoId, tp.Turno?.Nombre ?? "turno", tp.FechaProduccion);
         TurnoObligatorio.Guardar(http, turno);
 
-        if (!exenta && !await DentroDelTurnoAsync(context, turno))
+        if (!exenta && !sinAjuste && !await DentroDelTurnoAsync(context, turno))
         {
             context.Result = TurnoObligatorio.Problema(StatusCodes.Status403Forbidden, TurnoObligatorio.TituloFueraDelTurno,
                 TurnoObligatorio.MensajeFueraDelTurno(turno), TurnoObligatorio.CodigoFueraDelTurno, http.Request.Path);

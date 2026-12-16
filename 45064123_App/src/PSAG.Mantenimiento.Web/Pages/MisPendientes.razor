@@ -76,6 +76,11 @@
                 <PSAG.Mantenimiento.Web.Shared.PendientesOtrosTurnos Items="pendientes.ParaDeclararOtrosTurnos" />
             }
         }
+        else if (pestania == Pestania.Linea)
+        {
+            @* T-1143 (2c): declaraciones de la línea de otros turnos, sólo lectura. *@
+            <PSAG.Mantenimiento.Web.Shared.DeclaradasLinea />
+        }
         else
         {
             @if (pestania != Pestania.Cerradas && pendientes.EsAdministrador)
@@ -182,7 +187,7 @@
 </div>
 
 @code {
-    private enum Pestania { Analizar, EnAnalisis, Cerradas, Declarar }
+    private enum Pestania { Analizar, EnAnalisis, Cerradas, Declarar, Linea }
 
     private record Indicador(string Titulo, string Valor);
 
@@ -286,6 +291,12 @@
         if (pendientes.VeDeclaracion)
         {
             pestanias.Add(new(Pestania.Declarar, "Pendiente de declaración", pendientes.ParaDeclarar.Count));
+        }
+
+        // T-1143 (2c): el obligado a turno ve lo declarado en sus líneas en otros turnos (sólo lectura).
+        if (pendientes.ObligadoATurno)
+        {
+            pestanias.Add(new(Pestania.Linea, "Declaraciones de la línea de otros turnos", null));
         }
 
         if (pendientes.VeAnalisis)

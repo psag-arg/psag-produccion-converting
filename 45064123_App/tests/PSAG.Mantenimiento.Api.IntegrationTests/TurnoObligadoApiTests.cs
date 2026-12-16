@@ -232,6 +232,8 @@ public sealed class TurnoObligadoApiTests : IDisposable
                 .Select(p => p.GetProperty("detencionId").GetInt64()).OrderBy(x => x).ToArray());
         Assert.Equal(HttpStatusCode.OK, (await op.GetAsync($"api/detenciones/{propia}/declaracion")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await op.GetAsync($"api/catalogos/tipos-falla")).StatusCode);
+        // T-1143 (2c): en la tolerancia también ve las declaraciones de la línea de otros turnos (sólo lectura)
+        Assert.Equal(HttpStatusCode.OK, (await op.GetAsync("api/analisis/declaradas-linea")).StatusCode);
         var declarada = await DeclararAsync(op, propia);
         Assert.True(declarada.StatusCode == HttpStatusCode.OK, await declarada.Content.ReadAsStringAsync());
         // Nada más: lo de otro turno (403) ni lo que no es de su turno (409, a inicio de turno)
@@ -309,6 +311,59 @@ public sealed class TurnoObligadoApiTests : IDisposable
             Assert.Empty(json.RootElement.GetProperty("paraDeclararOtrosTurnos").EnumerateArray());
             Assert.Equal(6, json.RootElement.GetProperty("paraDeclarar").GetArrayLength());
         }
+    }
+
+    [Fact]
+    public async Task T1143_2c_DeclaracionesDeLaLineaDeOtrosTurnos_SoloLectura_SinQueElFiltroPiseLasFechas()
+    {
+        var turno = (await AbrirAsync(OperA, _linea1)).Turno!;
+        long ayerL1, ayerL2, haceCuarenta, delTurno, pendienteAyer, otraLineaAjena;
+        using (var ctx = _api.NuevoContexto())
+        {
+            var linea3 = ctx.Lineas.OrderBy(l => l.Orden).Select(l => l.LineaId).Skip(2).First();
+            var turnoId = ctx.TurnosProduccion.Single(t => t.TurnoProduccionId == turno.TurnoProduccionId).TurnoId;
+            var f = turno.FechaProduccion;
+            ayerL1 = AgregarDetencion(ctx, _linea1, ctx.TurnoProduccionId(_linea1, turnoId, f.AddDays(-1)), "DET-2C-AYER-L1");
+            ayerL2 = AgregarDetencion(ctx, _linea2, ctx.TurnoProduccionId(_linea2, turnoId, f.AddDays(-2)), "DET-2C-L2");
+            haceCuarenta = AgregarDetencion(ctx, _linea1, ctx.TurnoProduccionId(_linea1, turnoId, f.AddDays(-40)), "DET-2C-VIEJA");
+            delTurno = AgregarDetencion(ctx, _linea1, turno.TurnoProduccionId, "DET-2C-TURNO");
+            otraLineaAjena = AgregarDetencion(ctx, linea3, ctx.TurnoProduccionId(linea3, turnoId, f.AddDays(-1)), "DET-2C-L3");
+            var p = PendienteDeCamara("DET-2C-PEND", _linea1, ctx.TurnoProduccionId(_linea1, turnoId, f.AddDays(-1)));
+            ctx.Detenciones.Add(p);
+            var conOperador = await ctx.Detenciones.SingleAsync(d => d.DetencionId == ayerL1);
+            conOperador.OperadorUsuarioId = OperB;
+            conOperador.Descripcion = "Se cortó el film";
+            await ctx.SaveChangesAsync();
+            pendienteAyer = p.DetencionId;
+        }
+        var op = Operario(OperA);
+
+        // Por defecto: últimos 30 días, declaradas, de sus líneas, sin las de su turno ni las pendientes
+        using (var json = JsonDocument.Parse(await op.GetStringAsync("api/analisis/declaradas-linea")))
+        {
+            var raiz = json.RootElement;
+            Assert.Equal(turno.FechaProduccion.AddDays(-30).ToString("yyyy-MM-dd"), raiz.GetProperty("desde").GetString());
+            var items = raiz.GetProperty("items").EnumerateArray().ToList();
+            Assert.Equal([ayerL1, ayerL2], items.Select(i => i.GetProperty("detencionId").GetInt64()).ToArray());
+            Assert.Equal("Se cortó el film", items[0].GetProperty("descripcion").GetString());
+            Assert.Equal(OperB, items[0].GetProperty("operadorNombre").GetString());   // sin usuario en Identity: el id
+            Assert.False(raiz.GetProperty("hayMas").GetBoolean());
+        }
+
+        // Con fechas más viejas: el filtro de turno obligatorio no las pisa (no se llaman fechaDesde/fechaHasta y la acción
+        // no se ajusta al turno)
+        var desde = turno.FechaProduccion.AddDays(-60).ToString("yyyy-MM-dd");
+        var hasta = turno.FechaProduccion.AddDays(-35).ToString("yyyy-MM-dd");
+        using (var json = JsonDocument.Parse(await op.GetStringAsync($"api/analisis/declaradas-linea?fechaInicio={desde}&fechaFin={hasta}")))
+            Assert.Equal([haceCuarenta], json.RootElement.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("detencionId").GetInt64()).ToArray());
+
+        // Rango inválido: 400
+        Assert.Equal(HttpStatusCode.BadRequest, (await op.GetAsync($"api/analisis/declaradas-linea?fechaInicio={hasta}&fechaFin={desde}")).StatusCode);
+
+        // El código abre la detención (sólo lectura); no la puede tocar
+        Assert.Equal(HttpStatusCode.OK, (await op.GetAsync($"api/detenciones/{ayerL1}")).StatusCode);
+        await FueraDelTurno(await op.PutAsJsonAsync($"api/detenciones/{ayerL1}", new { descripcion = "x" }));
+        _ = (delTurno, pendienteAyer, otraLineaAjena);
     }
 
     [Fact]

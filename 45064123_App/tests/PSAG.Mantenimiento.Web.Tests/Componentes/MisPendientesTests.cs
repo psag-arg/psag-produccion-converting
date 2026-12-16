@@ -7,17 +7,14 @@ using PSAG.Mantenimiento.Web.Services;
 
 namespace PSAG.Mantenimiento.Web.Tests.Componentes;
 
-/// <summary>
-/// T-1143 · /detenciones/pendientes (bUnit) para el obligado a turno: 2a (pendientes de otros turnos, sólo ver, aparte de
-/// las de su turno). El supervisor la ve como siempre.
-/// </summary>
-public class MisPendientesTests : TestContext
+/// <summary>T-1143 · bUnit: arma /detenciones/pendientes (MisPendientes) con servicios de prueba.</summary>
+public abstract class MisPendientesBunit : TestContext
 {
     protected readonly Falso<IAnalisisService> Analisis;
     protected readonly DetencionesServiceFalso Detenciones = new();
     protected readonly TestAuthorizationContext Autorizacion;
 
-    public MisPendientesTests()
+    protected MisPendientesBunit()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         IAnalisisService analisis;
@@ -35,7 +32,14 @@ public class MisPendientesTests : TestContext
         Analisis.Responder(nameof(IAnalisisService.GetMisPendientesAsync), _ => dto);
         return RenderComponent<MisPendientes>();
     }
+}
 
+/// <summary>
+/// T-1143 · /detenciones/pendientes (bUnit) para el obligado a turno: 2a (pendientes de otros turnos, sólo ver, aparte de
+/// las de su turno). El supervisor la ve como siempre.
+/// </summary>
+public class MisPendientesTests : MisPendientesBunit
+{
     private static PendienteDeclaracionDto Pendiente(long id, bool sinOperador = false) => new()
     {
         DetencionId = id, Codigo = $"DET-20261214-{id:000000}", Fecha = new DateOnly(2026, 12, 14), LineaNombre = "TANGO 2",

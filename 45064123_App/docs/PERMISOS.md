@@ -101,6 +101,11 @@ en la matriz migrada, sólo OPERARIO) trabaja siempre dentro de un turno de prod
    - **T-1143 (2a)** · Además, *Mis pendientes* le trae aparte (`paraDeclararOtrosTurnos`, **sólo ver**) sus pendientes de
      declarar de otros turnos o días (era el operador a la hora de la parada) y las de sus líneas asignadas que quedaron
      **sin operador**. No las declara (`[DelTurno]` sigue en 403); el contador sigue siendo el de su turno.
+   - **T-1143 (2c)** · Solapa *Declaraciones de la línea de otros turnos* (sólo lectura):
+     `GET api/analisis/declaradas-linea?fechaInicio=&fechaFin=` (por defecto los últimos 30 días; hasta 366; tope 500 filas)
+     con las detenciones **declaradas** (estado distinto de PENDIENTE_JUSTIFICACION) de sus líneas asignadas, de turnos
+     que no son el actual. Lleva `[SinAjusteAlTurno]` (el filtro no le fija fechas, línea ni turno: la acción hace su propio
+     alcance) y `[PermitidoEnTolerancia(SoloLectura = true)]`.
    - **T-1143** · `GET api/detenciones/{id}` (sólo esa lectura, `[DelTurno(..., LecturaEnSusLineas = true)]`): puede VER
      una detención de otro turno si es de una de sus líneas asignadas (el modal de sólo lectura de "otros turnos", de las
      declaraciones de la línea y del tablero gerencial). El análisis, las notas y toda escritura siguen atados a su turno.

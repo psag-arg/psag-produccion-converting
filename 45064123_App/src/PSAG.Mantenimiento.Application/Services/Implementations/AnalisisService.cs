@@ -309,6 +309,45 @@ public class AnalisisService : IAnalisisService
         return await MapearParaDeclararAsync(visibles, cancellationToken);
     }
 
+    public async Task<DeclaracionesLineaDto> ObtenerDeclaradasDeLineaAsync(
+        string usuarioId,
+        long? turnoActualId,
+        DateOnly desde,
+        DateOnly hasta,
+        CancellationToken cancellationToken = default)
+    {
+        var lineas = await LineasDelUsuarioAsync(usuarioId, cancellationToken);
+        var limite = DeclaracionesLineaReglas.FilasMaximas;
+        var detenciones = (await _unitOfWork.Detenciones.GetDeclaradasDeLineasAsync(lineas, desde, hasta, turnoActualId, limite + 1, cancellationToken))
+            .Where(d => DeclaracionesLineaReglas.Entra(d.EstadoActual, d.LineaId, d.TurnoProduccionId, lineas, turnoActualId))
+            .ToList();
+        return new DeclaracionesLineaDto
+        {
+            Desde = desde,
+            Hasta = hasta,
+            Limite = limite,
+            HayMas = detenciones.Count > limite,
+            Items = detenciones.Take(limite).Select(d => new DeclaracionLineaDto
+            {
+                DetencionId = d.DetencionId,
+                Codigo = d.Codigo,
+                Fecha = d.TurnoProduccion.FechaProduccion,
+                LineaNombre = d.Linea?.Nombre ?? string.Empty,
+                TurnoNombre = d.TurnoProduccion.Turno?.Nombre ?? string.Empty,
+                OperadorUsuarioId = d.OperadorUsuarioId,
+                FechaHoraParada = d.FechaHoraParada,
+                FechaHoraArranque = d.FechaHoraArranque,
+                MinutosEfectivos = d.MinutosEfectivos,
+                EquipoNombre = d.Equipo?.Nombre,
+                TipoFallaNombre = d.TipoFalla?.Nombre,
+                DetalleFallaNombre = d.DetalleFalla?.Nombre,
+                Descripcion = d.Descripcion,
+                EstadoActual = d.EstadoActual.ToString(),
+                EstadoActualDescripcion = d.EstadoActual.ObtenerDescripcion()
+            }).ToList()
+        };
+    }
+
     private async Task<List<PendienteDeclaracionDto>> MapearParaDeclararAsync(IEnumerable<Detencion> pendientes, CancellationToken cancellationToken)
     {
         var nombresLineas = (await _unitOfWork.Lineas.GetAllAsync(cancellationToken))

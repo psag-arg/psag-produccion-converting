@@ -37,6 +37,35 @@ public class DetencionRepository : RepositoryBase<Detencion>, IDetencionReposito
             .OrderBy(d => d.FechaHoraParada ?? d.FechaHoraCreacion)
             .ToList();
 
+    public async Task<IReadOnlyList<Detencion>> GetDeclaradasDeLineasAsync(IReadOnlyCollection<int> lineaIds, DateOnly desde, DateOnly hasta,
+        long? excluirTurnoProduccionId, int limite, CancellationToken cancellationToken = default)
+    {
+        if (lineaIds.Count == 0)
+            return [];
+        var lineas = lineaIds.ToList();
+        var excluir = excluirTurnoProduccionId ?? 0;
+        // DateTimeOffset no se ordena en SQLite: en SQL por fecha de producción e id; la hora de parada, en memoria.
+        return (await _dbSet
+            .AsNoTracking()
+            .Include(d => d.Linea)
+            .Include(d => d.TurnoProduccion).ThenInclude(t => t.Turno)
+            .Include(d => d.Equipo)
+            .Include(d => d.TipoFalla)
+            .Include(d => d.DetalleFalla)
+            .Where(d => d.EstadoActual != EstadoDetencion.PENDIENTE_JUSTIFICACION
+                        && lineas.Contains(d.LineaId)
+                        && d.TurnoProduccionId != excluir
+                        && d.TurnoProduccion.FechaProduccion >= desde
+                        && d.TurnoProduccion.FechaProduccion <= hasta)
+            .OrderByDescending(d => d.TurnoProduccion.FechaProduccion)
+            .ThenByDescending(d => d.DetencionId)
+            .Take(limite)
+            .ToListAsync(cancellationToken))
+            .OrderByDescending(d => d.TurnoProduccion.FechaProduccion)
+            .ThenByDescending(d => d.FechaHoraParada ?? d.FechaHoraCreacion)
+            .ToList();
+    }
+
     public async Task<IReadOnlyDictionary<long, int>> GetMinutosQueCuentanPorTurnoAsync(
         IReadOnlyCollection<long> turnoProduccionIds, CancellationToken cancellationToken = default)
     {

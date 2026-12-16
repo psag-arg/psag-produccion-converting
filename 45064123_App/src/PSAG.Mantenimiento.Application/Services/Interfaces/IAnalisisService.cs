@@ -42,6 +42,18 @@ public interface IAnalisisService
         long turnoActualId,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// T-1143 (2c): detenciones declaradas de las líneas asignadas del usuario, de turnos que no son el actual suyo
+    /// (<paramref name="turnoActualId"/>), con fecha de producción en [desde, hasta] (sólo lectura). Sin nombres de operador
+    /// (los completa el controller).
+    /// </summary>
+    Task<DeclaracionesLineaDto> ObtenerDeclaradasDeLineaAsync(
+        string usuarioId,
+        long? turnoActualId,
+        DateOnly desde,
+        DateOnly hasta,
+        CancellationToken cancellationToken = default);
+
     Task<int> ContarPendientesAsync(
         string usuarioId,
         IReadOnlyCollection<string> roles,

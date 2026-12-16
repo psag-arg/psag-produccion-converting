@@ -12,6 +12,12 @@ public interface IAnalisisService
     Task<(bool Success, string? Error)> CerrarAnalisisAsync(long detencionId, GuardarAnalisisRequest request);
     Task<MisPendientesDto> GetMisPendientesAsync(string? responsableRol = null, string? responsableUsuarioId = null);
     Task<int> GetConteoPendientesAsync();
+
+    /// <summary>
+    /// T-1143 (2c): declaraciones de la línea de otros turnos (sólo lectura). Sin fechas, la API usa los últimos 30 días.
+    /// Devuelve el error de la API (p. ej. rango inválido) en lugar de lanzar.
+    /// </summary>
+    Task<(DeclaracionesLineaDto? Resultado, string? Error)> GetDeclaradasDeLineaAsync(DateOnly? desde, DateOnly? hasta);
     Task<SolucionesResultadoDto> BuscarSolucionesAsync(BuscarSolucionesFiltro filtro);
 
     /// <summary>
@@ -74,6 +80,26 @@ public class AnalisisService : IAnalisisService
 
         var url = "api/analisis/pendientes" + (query.Count > 0 ? "?" + string.Join("&", query) : string.Empty);
         return await _httpClient.GetFromJsonAsync<MisPendientesDto>(url) ?? new MisPendientesDto();
+    }
+
+    public async Task<(DeclaracionesLineaDto? Resultado, string? Error)> GetDeclaradasDeLineaAsync(DateOnly? desde, DateOnly? hasta)
+    {
+        var query = new List<string>();
+        if (desde is { } d) query.Add($"fechaInicio={d:yyyy-MM-dd}");
+        if (hasta is { } h) query.Add($"fechaFin={h:yyyy-MM-dd}");
+        var url = "api/analisis/declaradas-linea" + (query.Count > 0 ? "?" + string.Join("&", query) : string.Empty);
+        try
+        {
+            var response = await _httpClient.GetAsync(url);
+            var (ok, error) = await ApiErrores.ResultadoAsync(response, "No se pudieron cargar las declaraciones de la línea.");
+            if (!ok)
+                return (null, error);
+            return (await response.Content.ReadFromJsonAsync<DeclaracionesLineaDto>(), null);
+        }
+        catch (HttpRequestException)
+        {
+            return (null, ApiErrores.SinConexion);
+        }
     }
 
     public async Task<int> GetConteoPendientesAsync()

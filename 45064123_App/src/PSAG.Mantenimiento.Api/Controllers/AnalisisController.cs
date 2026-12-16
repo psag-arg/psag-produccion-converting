@@ -271,6 +271,34 @@ public class AnalisisController : ApiControllerBase
         return Ok(new { total });
     }
 
+    /// <summary>
+    /// T-1143 (2c) · "Declaraciones de la línea de otros turnos" (sólo lectura): detenciones declaradas (estado distinto de
+    /// PENDIENTE_JUSTIFICACION) de las líneas asignadas del usuario, de turnos que no son su turno actual, por fecha de
+    /// producción (por defecto los últimos 30 días; hasta 366). Los parámetros NO se llaman fechaDesde/fechaHasta y la
+    /// acción está exenta del ajuste al turno ([SinAjusteAlTurno]): el filtro de turno obligatorio no los pisa.
+    /// </summary>
+    [HttpGet("declaradas-linea")]
+    [ProducesResponseType(typeof(DeclaracionesLineaDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [Permiso(Opciones.DetencionesPendientes, AccionPermiso.Ver)]
+    [PermitidoEnTolerancia(SoloLectura = true)]
+    [SinAjusteAlTurno]
+    public async Task<IActionResult> GetDeclaradasDeLinea([FromQuery] DateOnly? fechaInicio = null, [FromQuery] DateOnly? fechaFin = null)
+    {
+        if (string.IsNullOrEmpty(CurrentUserId))
+            return Unauthorized();
+        var zona = HttpContext.RequestServices.GetService<TimeZoneInfo>() ?? TimeZoneInfo.Local;
+        var (desde, hasta) = DeclaracionesLineaReglas.Rango(fechaInicio, fechaFin, HoraPlanta.Hoy(zona));
+        if (DeclaracionesLineaReglas.MotivoRangoInvalido(desde, hasta) is { } motivo)
+            return ErrorResult(Result.Failure("VALIDATION", motivo));
+
+        var dto = await _analisisService.ObtenerDeclaradasDeLineaAsync(CurrentUserId, TurnoObligado?.TurnoProduccionId, desde, hasta);
+        var nombres = await _userManager.NombresVisiblesAsync(dto.Items.Select(i => i.OperadorUsuarioId));
+        foreach (var item in dto.Items)
+            item.OperadorNombre = nombres.NombreDe(item.OperadorUsuarioId) ?? item.OperadorUsuarioId;
+        return Ok(dto);
+    }
+
     /// <summary>T-802: con turno abierto, el obligado a turno ve en "Mis pendientes" sólo las detenciones de ese turno.</summary>
     private async Task FiltrarAlTurnoAsync(MisPendientesDto dto)
     {

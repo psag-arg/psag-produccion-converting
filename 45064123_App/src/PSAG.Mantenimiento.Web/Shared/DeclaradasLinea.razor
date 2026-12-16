@@ -1,0 +1,128 @@
+@* T-1143 (2c) · Solapa "Declaraciones de la línea de otros turnos" de /detenciones/pendientes (obligado a turno), SÓLO
+   LECTURA: detenciones ya declaradas de sus líneas asignadas, de turnos que no son el suyo actual. Por defecto los
+   últimos 30 días (la API decide el rango y lo devuelve); con filtro de fechas para ver más viejas. El código abre la
+   detención en el modal de sólo lectura (N1). *@
+@using PSAG.Mantenimiento.Web.Models
+@using PSAG.Mantenimiento.Web.Services
+@inject IAnalisisService AnalisisService
+
+<div class="d-flex flex-wrap align-items-end gap-2 mb-3" data-testid="filtro-declaradas-linea">
+    <div>
+        <label class="form-label small mb-1" for="decl-desde">Desde</label>
+        <input id="decl-desde" type="date" class="form-control" data-testid="declaradas-desde"
+               value="@desde?.ToString("yyyy-MM-dd")" @onchange="@(e => desde = Fecha(e))" />
+    </div>
+    <div>
+        <label class="form-label small mb-1" for="decl-hasta">Hasta</label>
+        <input id="decl-hasta" type="date" class="form-control" data-testid="declaradas-hasta"
+               value="@hasta?.ToString("yyyy-MM-dd")" @onchange="@(e => hasta = Fecha(e))" />
+    </div>
+    <button type="button" class="btn btn-primary" data-testid="declaradas-buscar" disabled="@cargando" @onclick="@(async () => await CargarAsync())">
+        <i class="bi bi-search me-1"></i>Buscar
+    </button>
+    <span class="badge text-bg-secondary ms-auto"><i class="bi bi-eye me-1"></i>Sólo lectura</span>
+</div>
+
+@if (error != null)
+{
+    <div class="alert alert-warning" data-testid="declaradas-error">@error</div>
+}
+
+@if (cargando)
+{
+    <div class="text-center py-4"><div class="spinner-border text-primary" role="status"><span class="visually-hidden">Cargando...</span></div></div>
+}
+else if (datos != null)
+{
+    @if (datos.HayMas)
+    {
+        <div class="alert alert-info py-2 small" data-testid="declaradas-hay-mas">
+            Se muestran las @datos.Limite más nuevas. Achicá el rango de fechas para ver el resto.
+        </div>
+    }
+    <div class="card">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0" data-testid="tabla-declaradas-linea">
+                <thead class="table-light">
+                    <tr>
+                        <th>Código</th>
+                        <th>Fecha</th>
+                        <th>Turno</th>
+                        <th>Operador</th>
+                        <th>Hora de parada</th>
+                        <th>Minutos</th>
+                        <th>Equipo</th>
+                        <th>Tipo y detalle de falla</th>
+                        <th>Descripción</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var d in datos.Items)
+                    {
+                        <tr>
+                            <td>
+                                <button type="button" class="btn btn-link p-0 fw-semibold text-decoration-none text-nowrap" data-testid="codigo-declarada"
+                                        title="Ver la detención (sólo lectura)" @onclick="() => resumenId = d.DetencionId">@d.Codigo</button>
+                            </td>
+                            <td class="text-nowrap">@d.Fecha.ToString("dd/MM/yyyy")</td>
+                            <td class="text-nowrap">@d.TurnoNombre<div class="small text-body-secondary">@d.LineaNombre</div></td>
+                            <td>@(d.OperadorNombre ?? "Sin operador")</td>
+                            <td class="text-nowrap">@ProduccionUi.TextoHorasDetencion(d.FechaHoraParada, d.FechaHoraArranque)</td>
+                            <td><span class="badge bg-secondary">@d.MinutosEfectivos min</span></td>
+                            <td>@(d.EquipoNombre ?? "-")</td>
+                            <td>@(d.TipoFallaNombre ?? "-")<div class="small text-body-secondary">@d.DetalleFallaNombre</div></td>
+                            <td class="text-break" style="min-width: 12rem;">@(string.IsNullOrWhiteSpace(d.Descripcion) ? "-" : d.Descripcion)</td>
+                        </tr>
+                    }
+                    @if (datos.Items.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="9" class="text-center text-muted py-4">
+                                No hay detenciones declaradas de tus líneas en otros turnos entre el @datos.Desde.ToString("dd/MM/yyyy") y el @datos.Hasta.ToString("dd/MM/yyyy").
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+<DetencionResumenModal DetencionId="resumenId" AlCerrar="@(() => resumenId = null)" />
+
+@code {
+    private DateOnly? desde;
+    private DateOnly? hasta;
+    private DeclaracionesLineaDto? datos;
+    private string? error;
+    private bool cargando;
+    private long? resumenId;
+
+    protected override async Task OnInitializedAsync() => await CargarAsync();
+
+    private async Task CargarAsync()
+    {
+        cargando = true;
+        error = null;
+        try
+        {
+            var (resultado, err) = await AnalisisService.GetDeclaradasDeLineaAsync(desde, hasta);
+            if (resultado == null)
+            {
+                error = err;
+                return;
+            }
+            datos = resultado;
+            // La primera vez la API eligió el rango (últimos 30 días): se muestra en el filtro.
+            desde = resultado.Desde;
+            hasta = resultado.Hasta;
+        }
+        finally
+        {
+            cargando = false;
+        }
+    }
+
+    private static DateOnly? Fecha(ChangeEventArgs e) =>
+        DateOnly.TryParse(e.Value?.ToString(), System.Globalization.CultureInfo.InvariantCulture, out var f) ? f : null;
+}
