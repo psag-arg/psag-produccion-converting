@@ -1,0 +1,89 @@
+@using PSAG.Mantenimiento.Web.Models
+@* T-1143 (N6b) · Detenciones LARGAS del turno (DET_Detenciones; los microcortes van aparte), en el DETALLE de Presupuesto
+   vs. real: hora de parada, minutos, tipo de falla, equipo, detalle de falla y descripción del operador. Las pendientes
+   de declarar y las programadas van marcadas. El código abre la detención en sólo lectura (DetencionResumenModal, N1).
+   En el celular la tabla pasa a tarjetas (una por detención). *@
+
+@if (Detenciones.Count == 0)
+{
+    <div class="text-body-secondary small" data-testid="detenciones-turno-vacio">No hay detenciones largas en el turno.</div>
+}
+else
+{
+    <div class="small text-body-secondary mb-1" data-testid="detenciones-turno-resumen">
+        @Detenciones.Count @(Detenciones.Count == 1 ? "detención" : "detenciones") · @EficienciaUi.Minutos(MinutosQueCuentan) que cuentan en la indisponibilidad
+        @if (Detenciones.Count(d => d.PendienteDeclaracion) is > 0 and var p)
+        {
+            <span> · @p pendiente@(p == 1 ? "" : "s") de declarar (0 min hasta declararla@(p == 1 ? "" : "s"))</span>
+        }
+        @if (Detenciones.Count(d => d.Programada) is > 0 and var pr)
+        {
+            <span> · @pr programada@(pr == 1 ? "" : "s") (no cuenta@(pr == 1 ? "" : "n"))</span>
+        }
+    </div>
+    <div class="table-responsive d-none d-md-block">
+        <table class="table table-sm align-middle mb-1" data-testid="tabla-detenciones-turno">
+            <thead>
+                <tr>
+                    <th>Código</th><th>Hora de parada</th><th class="text-end">Minutos</th><th>Tipo de falla</th><th>Equipo</th>
+                    <th>Detalle de falla</th><th>Descripción</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var d in Detenciones)
+                {
+                    <tr class="@ClaseFila(d)" data-testid="fila-detencion" data-codigo="@d.Codigo">
+                        <td class="text-nowrap">
+                            <button type="button" class="btn btn-link btn-sm p-0 fw-semibold codigo-detencion" title="Ver la detención (sólo lectura)"
+                                    @onclick="() => resumenId = d.DetencionId">@d.Codigo</button>
+                            <MarcaDetencionTurno Detencion="d" />
+                        </td>
+                        <td class="text-nowrap">@ProduccionUi.TextoHorasDetencion(d.FechaHoraParada, d.FechaHoraArranque)</td>
+                        <td class="text-end text-nowrap" data-testid="minutos">@TextoMinutos(d)</td>
+                        <td>@(d.TipoFallaNombre ?? "-")</td>
+                        <td>@(d.EquipoNombre ?? "-")</td>
+                        <td>@(d.DetalleFallaNombre ?? "-")</td>
+                        <td class="text-break" style="min-width: 12rem;">@(string.IsNullOrWhiteSpace(d.Descripcion) ? "-" : d.Descripcion)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    <div class="list-group d-md-none" data-testid="lista-detenciones-turno">
+        @foreach (var d in Detenciones)
+        {
+            <div class="list-group-item @ClaseFila(d)">
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <button type="button" class="btn btn-link p-0 fw-semibold" @onclick="() => resumenId = d.DetencionId">@d.Codigo</button>
+                    <MarcaDetencionTurno Detencion="d" />
+                    <span class="ms-auto fw-bold">@TextoMinutos(d)</span>
+                </div>
+                <div class="small">@ProduccionUi.TextoHorasDetencion(d.FechaHoraParada, d.FechaHoraArranque) · @(d.TipoFallaNombre ?? "sin tipo") · @(d.EquipoNombre ?? "sin equipo")</div>
+                @if (d.DetalleFallaNombre != null || !string.IsNullOrWhiteSpace(d.Descripcion))
+                {
+                    <div class="small text-body-secondary text-break">@d.DetalleFallaNombre@(d.DetalleFallaNombre != null && !string.IsNullOrWhiteSpace(d.Descripcion) ? " — " : "")@d.Descripcion</div>
+                }
+            </div>
+        }
+    </div>
+}
+
+<DetencionResumenModal DetencionId="resumenId" AlCerrar="@(() => resumenId = null)" />
+
+@code {
+    [Parameter, EditorRequired] public List<DetencionTurnoDto> Detenciones { get; set; } = [];
+
+    private long? resumenId;
+
+    /// <summary>Σ minutos efectivos de las que cuentan (= minutos de parada de la indisponibilidad del turno).</summary>
+    private int MinutosQueCuentan => Detenciones.Where(d => d.Cuenta).Sum(d => d.MinutosEfectivos);
+
+    private static string ClaseFila(DetencionTurnoDto d) =>
+        d.PendienteDeclaracion ? "table-danger" : d.Programada ? "text-body-secondary" : "";
+
+    /// <summary>Minutos efectivos; la pendiente, lo que detectó la cámara ("a declarar").</summary>
+    public static string TextoMinutos(DetencionTurnoDto d) =>
+        d.PendienteDeclaracion && ProduccionUi.TextoDuracionDetectada(d.SegundosDetectados) is { } detectado
+            ? $"{detectado} (a declarar)"
+            : EficienciaUi.Minutos(d.MinutosEfectivos);
+}

@@ -384,6 +384,32 @@ public class IndicadoresService : IIndicadoresService
                     .ToList()
             });
         }
+        // T-1143 (N6b): las detenciones largas del turno (las de DET_Detenciones; los microcortes no están ahí).
+        var detenciones = await _unitOfWork.Detenciones.GetPorTurnoProduccionAsync(tp.TurnoProduccionId, cancellationToken);
+        dto.Detenciones = detenciones.Select(d =>
+        {
+            var cuenta = DetencionIndicadores.Cuenta(d);
+            return new DetencionTurnoDto
+            {
+                DetencionId = d.DetencionId,
+                Codigo = d.Codigo,
+                FechaHoraParada = HoraPlanta.En(d.FechaHoraParada, _zonaPlanta),
+                FechaHoraArranque = HoraPlanta.En(d.FechaHoraArranque ?? d.FechaHoraArranqueDetectada, _zonaPlanta),
+                MinutosEfectivos = d.MinutosEfectivos,
+                SegundosDetectados = DetencionCamaraReglas.SegundosDetectados(d, tp, momento),
+                TipoFallaNombre = d.TipoFalla?.Nombre,
+                EquipoNombre = d.Equipo?.Nombre,
+                DetalleFallaNombre = d.DetalleFalla?.Nombre,
+                Descripcion = d.Descripcion,
+                EstadoActual = d.EstadoActual.ToString(),
+                EstadoActualDescripcion = d.EstadoActual.ObtenerDescripcion(),
+                OrigenRegistro = d.OrigenRegistro.ToString(),
+                PendienteDeclaracion = d.EsPendienteDeclaracion,
+                Cuenta = cuenta,
+                Programada = !cuenta && !d.EsPendienteDeclaracion,
+                VieneDelTurnoAnterior = d.VieneDelTurnoAnterior
+            };
+        }).ToList();
         return Result<IndicadoresTurnoDto>.Success(dto);
     }
 

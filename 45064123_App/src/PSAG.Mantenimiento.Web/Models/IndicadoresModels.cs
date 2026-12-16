@@ -153,6 +153,9 @@ public class IndicadoresTurnoDto
     public int? MinutosMicrocortes { get; set; }
     public decimal? PorcentajeMicrocortes { get; set; }
     public List<TramoIndicadorDto> Tramos { get; set; } = [];
+
+    /// <summary>T-1143 (N6b): detenciones largas del turno (con pendientes y programadas marcadas).</summary>
+    public List<DetencionTurnoDto> Detenciones { get; set; } = [];
 }
 
 /// <summary>POST api/turnos-produccion/{id}/produccion: VALIDAR, CORREGIR o MANUAL.</summary>
@@ -163,4 +166,26 @@ public class RegistrarProduccionTurnoRequest
     public string Accion { get; set; } = string.Empty;
     public decimal? Cantidad { get; set; }
     public string? Motivo { get; set; }
+}
+
+/// <summary>T-1143 (N6b): una detención larga del DETALLE del turno (api/indicadores/turno/{id}).</summary>
+public class DetencionTurnoDto
+{
+    public long DetencionId { get; set; }
+    public string Codigo { get; set; } = string.Empty;
+    public DateTimeOffset? FechaHoraParada { get; set; }
+    public DateTimeOffset? FechaHoraArranque { get; set; }
+    public int MinutosEfectivos { get; set; }
+    public int? SegundosDetectados { get; set; }
+    public string? TipoFallaNombre { get; set; }
+    public string? EquipoNombre { get; set; }
+    public string? DetalleFallaNombre { get; set; }
+    public string Descripcion { get; set; } = string.Empty;
+    public string EstadoActual { get; set; } = string.Empty;
+    public string EstadoActualDescripcion { get; set; } = string.Empty;
+    public string OrigenRegistro { get; set; } = string.Empty;
+    public bool PendienteDeclaracion { get; set; }
+    public bool Cuenta { get; set; }
+    public bool Programada { get; set; }
+    public bool VieneDelTurnoAnterior { get; set; }
 }

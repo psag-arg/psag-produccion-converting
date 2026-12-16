@@ -390,4 +390,52 @@ public class TableroIndicadoresTests : IDisposable
         Assert.Equal(("Cuchilla rota", "Se cambió la cuchilla"), (item.DetalleFallaNombre, item.Descripcion));
         Assert.Null(t.Detenciones.Single(x => x.Codigo == "DET-T770-PEN1").DetalleFallaNombre);   // pendiente: todavía sin detalle
     }
+
+    /// <summary>
+    /// T-1143 · N6b: el DETALLE del turno (api/indicadores/turno) trae las detenciones largas con pendientes y
+    /// programadas marcadas; Σ minutos efectivos de las que cuentan = minutos de parada de la indisponibilidad, y es lo
+    /// mismo que el tablero.
+    /// </summary>
+    [Fact]
+    public async Task T1143_N6b_DetalleDelTurno_DetencionesLargas_CoherentesConLaIndisponibilidad()
+    {
+        var turno = await TurnoConDatosAsync();
+        // Un microcorte de cámara (no llega al umbral): no es detención, no aparece en la lista.
+        _context.ParadasCamara.Add(new ParadaCamara
+        {
+            CamaraId = _camaraMangas.CamaraId, TurnoProduccionId = turno, FechaHoraInicio = H(15), FechaHoraFin = H(15, 2),
+            DuracionSegundos = 120, Tipo = TipoParadaCamara.PARADA, Carriles = "1", IdentificadorExterno = "T1143-N6B-MC",
+            UmbralSegundos = 300, SuperaUmbral = false, FechaHoraCreacion = H(15)
+        });
+        _context.SaveChanges();
+        _context.ChangeTracker.Clear();
+
+        var indicadores = new IndicadoresService(_unitOfWork, ZonaPlanta, () => _reloj);
+        var r = await indicadores.ObtenerTurnoAsync(turno);
+        Assert.True(r.IsSuccess, r.ErrorMessage);
+        var ind = r.Value!;
+
+        Assert.Equal(["DET-T770-E1", "DET-T770-P1", "DET-T770-P2", "DET-T770-PEN1", "DET-T770-PEN2", "DET-T770-PP"],
+            ind.Detenciones.Select(d => d.Codigo).OrderBy(c => c));
+        var pp = ind.Detenciones.Single(d => d.Codigo == "DET-T770-PP");
+        Assert.True(pp.Programada && !pp.Cuenta && !pp.PendienteDeclaracion);
+        Assert.Equal(("PARADA PROGRAMADA", 30), (pp.TipoFallaNombre, pp.MinutosEfectivos));
+        var pen1 = ind.Detenciones.Single(d => d.Codigo == "DET-T770-PEN1");
+        Assert.True(pen1.PendienteDeclaracion && pen1.Cuenta && !pen1.Programada);
+        Assert.Equal((0, 600), (pen1.MinutosEfectivos, pen1.SegundosDetectados!.Value));   // 14:00–14:10 de cámara
+        Assert.Equal((H(14), H(14, 10)), (pen1.FechaHoraParada!.Value, pen1.FechaHoraArranque!.Value));
+        Assert.All(ind.Detenciones.Where(d => !d.PendienteDeclaracion), d => Assert.Null(d.SegundosDetectados));
+        Assert.Equal("Prueba T-770", ind.Detenciones.Single(d => d.Codigo == "DET-T770-P1").Descripcion);
+
+        // Coherencia: lo que cuenta en la lista = la indisponibilidad del turno (12 + 8 + 5 = 25 de 480 = 5,2 %).
+        Assert.Equal(25, ind.Detenciones.Where(d => d.Cuenta).Sum(d => d.MinutosEfectivos));
+        Assert.Equal(ind.MinutosParadaQueCuentan, ind.Detenciones.Where(d => d.Cuenta).Sum(d => d.MinutosEfectivos));
+        Assert.Equal(5.2m, ind.Indisponibilidad);
+        // Y con el tablero del mismo turno: mismas detenciones y mismos minutos.
+        var t = await TableroAsync(turno);
+        Assert.Equal(t.Detenciones.Select(d => d.Codigo).OrderBy(c => c), ind.Detenciones.Select(d => d.Codigo).OrderBy(c => c));
+        Assert.Equal(t.CifrasDetenciones.Declaradas.Minutos, ind.Detenciones.Where(d => d.Cuenta && !d.PendienteDeclaracion).Sum(d => d.MinutosEfectivos));
+        Assert.Equal(t.CifrasDetenciones.Programadas.Minutos, ind.Detenciones.Where(d => d.Programada).Sum(d => d.MinutosEfectivos));
+        Assert.Equal(t.CifrasDetenciones.Pendientes.Cantidad, ind.Detenciones.Count(d => d.PendienteDeclaracion));
+    }
 }

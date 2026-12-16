@@ -1,6 +1,6 @@
 @* T-803 · Detalle de un turno de producción en un MODAL (sin salir de Presupuesto vs. real): indicadores, presupuesto vs.
    real por producto (TablaTramos de T-770), la producción de cada tramo (cámara / oficial / estado, sólo lectura) y los
-   microcortes por cámara. Validar o corregir la producción sigue en Turnos de producción (enlace, si tiene el permiso). *@
+   microcortes por cámara. T-1143 (N6b): y las detenciones largas (DetencionesTurnoLista). Validar o corregir la producción sigue en Turnos de producción (enlace, si tiene el permiso). *@
 @using PSAG.Mantenimiento.Web.Models
 @using PSAG.Mantenimiento.Web.Services
 @inject IIndicadoresService IndicadoresService
@@ -99,6 +99,13 @@
                                 </table>
                             </div>
                         }
+                    }
+
+                    @if (detalle != null)
+                    {
+                        @* T-1143 (N6b): las detenciones largas del turno, con pendientes y programadas marcadas. *@
+                        <h5 class="mt-3">Detenciones del turno</h5>
+                        <DetencionesTurnoLista Detenciones="detalle.Detenciones" />
                     }
 
                     <h5 class="mt-3">Microcortes por cámara</h5>

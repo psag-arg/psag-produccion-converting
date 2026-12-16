@@ -215,6 +215,47 @@ public class IndicadoresTurnoDto
     public decimal? PorcentajeMicrocortes { get; set; }
 
     public List<TramoIndicadorDto> Tramos { get; set; } = [];
+
+    /// <summary>
+    /// T-1143 (N6b): detenciones LARGAS del turno (DET_Detenciones: superaron el umbral de la cámara o se cargaron a
+    /// mano; los microcortes nunca están acá), con las pendientes de declarar y las programadas marcadas. Σ minutos
+    /// efectivos de las que cuentan = <see cref="MinutosParadaQueCuentan"/>.
+    /// </summary>
+    public List<DetencionTurnoDto> Detenciones { get; set; } = [];
+}
+
+/// <summary>T-1143 (N6b): una detención larga en el DETALLE del turno (hora de planta).</summary>
+public class DetencionTurnoDto
+{
+    public long DetencionId { get; set; }
+    public string Codigo { get; set; } = string.Empty;
+    public DateTimeOffset? FechaHoraParada { get; set; }
+    public DateTimeOffset? FechaHoraArranque { get; set; }
+
+    /// <summary>Minutos efectivos (los que suman en la indisponibilidad; 0 en una pendiente hasta declararla).</summary>
+    public int MinutosEfectivos { get; set; }
+
+    /// <summary>Pendiente: segundos que detectó la cámara (DetencionCamaraReglas.SegundosDetectados); si no, null.</summary>
+    public int? SegundosDetectados { get; set; }
+
+    public string? TipoFallaNombre { get; set; }
+    public string? EquipoNombre { get; set; }
+    public string? DetalleFallaNombre { get; set; }
+    public string Descripcion { get; set; } = string.Empty;
+    public string EstadoActual { get; set; } = string.Empty;
+    public string EstadoActualDescripcion { get; set; } = string.Empty;
+    public string OrigenRegistro { get; set; } = string.Empty;
+
+    /// <summary>Pendiente de declarar (la creó la cámara y nadie la declaró).</summary>
+    public bool PendienteDeclaracion { get; set; }
+
+    /// <summary>Suma en la indisponibilidad (DetencionIndicadores.Cuenta). Declarada que no cuenta = programada.</summary>
+    public bool Cuenta { get; set; }
+
+    /// <summary>Programada: declarada con un tipo de falla que no cuenta para los indicadores.</summary>
+    public bool Programada { get; set; }
+
+    public bool VieneDelTurnoAnterior { get; set; }
 }
 
 /// <summary>Cómo agrupar el presupuesto vs. real.</summary>

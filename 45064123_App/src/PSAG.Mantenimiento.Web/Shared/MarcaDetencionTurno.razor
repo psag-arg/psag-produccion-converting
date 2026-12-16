@@ -1,0 +1,18 @@
+@using PSAG.Mantenimiento.Web.Models
+@* T-1143 (N6b): marca de una detención larga del turno (pendiente de declarar / programada / viene del turno anterior). *@
+@if (Detencion.PendienteDeclaracion)
+{
+    <span class="badge bg-danger-subtle text-danger-emphasis" data-testid="marca-pendiente">Pendiente de declarar</span>
+}
+else if (Detencion.Programada)
+{
+    <span class="badge bg-secondary-subtle text-secondary-emphasis" data-testid="marca-programada">Programada · no cuenta</span>
+}
+@if (Detencion.VieneDelTurnoAnterior)
+{
+    <span class="badge bg-info-subtle text-info-emphasis">viene del turno anterior</span>
+}
+
+@code {
+    [Parameter, EditorRequired] public DetencionTurnoDto Detencion { get; set; } = new();
+}
