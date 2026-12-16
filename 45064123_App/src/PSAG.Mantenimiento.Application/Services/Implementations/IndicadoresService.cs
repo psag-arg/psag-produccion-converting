@@ -498,11 +498,16 @@ public class IndicadoresService : IIndicadoresService
         if (ValidarPeriodo(filtro) is { } error)
             return Result<PresupuestoRealDto>.Failure("VALIDATION", error);
 
-        var productoId = filtro.ProductoMaestroId;
         var ordenados = await TurnosDelFiltroAsync(filtro, cancellationToken);
         var ahora = _ahora();
         var calculados = await CalcularAsync(ordenados, ahora, cancellationToken);
+        return Result<PresupuestoRealDto>.Success(ArmarPresupuesto(filtro, agrupar, calculados, ahora));
+    }
 
+    /// <summary>Arma el presupuesto vs. real de turnos ya calculados (lo usan la pantalla y el Excel, N6c).</summary>
+    private PresupuestoRealDto ArmarPresupuesto(IndicadoresProduccionFiltro filtro, string agrupar, List<TurnoCalculado> calculados, DateTimeOffset ahora)
+    {
+        var productoId = filtro.ProductoMaestroId;
         Func<TramoCalculado, bool> delProducto = productoId == null ? _ => true : x => x.Tramo.ProductoMaestroId == productoId;
         var sinProducto = productoId == null;
         var conParadas = productoId == null && agrupar != AgrupacionIndicadores.Producto;
@@ -578,7 +583,33 @@ public class IndicadoresService : IIndicadoresService
         }
 
         dto.Total = Fila("total", "Total", calculados, delProducto, sinProducto, productoId == null);
-        return Result<PresupuestoRealDto>.Success(dto);
+        return dto;
+    }
+
+    // ===================== T-1143 (N6c): Excel de Presupuesto vs. real =====================
+
+    /// <summary>
+    /// T-1143 (N6c) · Libro de Presupuesto vs. real del filtro (desde, hasta, línea), siempre por turno: hoja "Turnos" (la
+    /// grilla, con la clave del turno y columnas por magnitud) y hoja "Detenciones" (las del DETALLE, N6b, con clave, fecha,
+    /// línea y turno repetidos). Los números salen del mismo cálculo que la pantalla (un solo "ahora").
+    /// </summary>
+    public async Task<Result<byte[]>> ExportarProduccionXlsxAsync(IndicadoresProduccionFiltro filtro, CancellationToken cancellationToken = default)
+    {
+        if (ValidarPeriodo(filtro) is { } error)
+            return Result<byte[]>.Failure("VALIDATION", error);
+        var porTurno = new IndicadoresProduccionFiltro { Desde = filtro.Desde, Hasta = filtro.Hasta, LineaId = filtro.LineaId, Agrupar = AgrupacionIndicadores.Turno };
+        var ordenados = await TurnosDelFiltroAsync(porTurno, cancellationToken);
+        var ahora = _ahora();
+        var calculados = await CalcularAsync(ordenados, ahora, cancellationToken);
+        var presupuesto = ArmarPresupuesto(porTurno, AgrupacionIndicadores.Turno, calculados, ahora);
+        var detenciones = (await _unitOfWork.Detenciones.GetPorTurnosProduccionAsync(ordenados.Select(t => t.TurnoProduccionId).ToList(), cancellationToken))
+            .GroupBy(d => d.TurnoProduccionId)
+            .ToDictionary(g => g.Key, g => g
+                .OrderBy(d => d.FechaHoraParada ?? d.FechaHoraCreacion)
+                .Select(d => DetencionDto(d, ordenados.First(t => t.TurnoProduccionId == g.Key), ahora))
+                .ToList());
+        var linea = filtro.LineaId is { } id ? (await _unitOfWork.Lineas.GetByIdAsync(id, cancellationToken))?.Nombre ?? $"Línea {id}" : "Todas";
+        return Result<byte[]>.Success(PresupuestoRealXlsx.Generar(presupuesto, detenciones, linea));
     }
 
     /// <summary>Motivo por el que el período no sirve (o null).</summary>

@@ -14,6 +14,9 @@ public interface IIndicadoresService
 
     /// <summary>Detalle de un turno de producción (tramos, objetivo, real, eficiencia, paradas que cuentan). Lanza si la API falla.</summary>
     Task<IndicadoresTurnoDto> GetTurnoAsync(long turnoProduccionId);
+
+    /// <summary>T-1143 (N6c): el Excel de Presupuesto vs. real (hojas Turnos y Detenciones). Lanza si la API falla.</summary>
+    Task<byte[]> DescargarProduccionXlsxAsync(DateOnly desde, DateOnly hasta, int? lineaId = null);
 }
 
 public class IndicadoresService : IIndicadoresService
@@ -34,6 +37,14 @@ public class IndicadoresService : IIndicadoresService
         var response = await _httpClient.GetAsync("api/indicadores/produccion?" + string.Join("&", query));
         await ApiErrores.AsegurarExitoAsync(response);
         return await response.Content.ReadFromJsonAsync<PresupuestoRealDto>() ?? new PresupuestoRealDto { Desde = desde ?? default, Hasta = hasta ?? default };
+    }
+
+    public async Task<byte[]> DescargarProduccionXlsxAsync(DateOnly desde, DateOnly hasta, int? lineaId = null)
+    {
+        var query = $"desde={Fecha(desde)}&hasta={Fecha(hasta)}" + (lineaId.HasValue ? $"&lineaId={lineaId}" : "");
+        var response = await _httpClient.GetAsync("api/indicadores/produccion/xlsx?" + query);
+        await ApiErrores.AsegurarExitoAsync(response);
+        return await response.Content.ReadAsByteArrayAsync();
     }
 
     public async Task<IndicadoresTurnoDto> GetTurnoAsync(long turnoProduccionId)

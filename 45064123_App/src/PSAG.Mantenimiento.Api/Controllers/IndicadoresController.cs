@@ -61,4 +61,24 @@ public class IndicadoresController : ApiControllerBase
         });
         return resultado.IsFailure ? ProblemaDe(resultado, "No se pudo calcular el presupuesto vs. real") : Ok(resultado.Value);
     }
+
+    /// <summary>
+    /// T-1143 (N6c) · "Descargar Excel" de Presupuesto vs. real: el mismo filtro (desde, hasta, línea; sin fechas, AYER de
+    /// la planta) y el mismo permiso que la página. Siempre por turno: hojas "Turnos" (con la clave del turno y columnas
+    /// por magnitud) y "Detenciones" (las del detalle de cada turno).
+    /// </summary>
+    [HttpGet("produccion/xlsx")]
+    [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [Permiso(Opciones.ProduccionPresupuestoReal, AccionPermiso.Ver)]
+    public async Task<IActionResult> GetProduccionXlsx([FromQuery] DateOnly? desde, [FromQuery] DateOnly? hasta, [FromQuery] int? lineaId)
+    {
+        var ayer = HoraPlanta.Ayer(_zonaPlanta);
+        var filtro = new IndicadoresProduccionFiltro { Desde = desde ?? hasta ?? ayer, Hasta = hasta ?? desde ?? ayer, LineaId = lineaId };
+        var resultado = await _servicio.ExportarProduccionXlsxAsync(filtro);
+        if (resultado.IsFailure)
+            return ProblemaDe(resultado, "No se pudo generar el Excel");
+        return File(resultado.Value!, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            $"presupuesto_vs_real_{filtro.Desde:yyyyMMdd}_{filtro.Hasta:yyyyMMdd}.xlsx");
+    }
 }

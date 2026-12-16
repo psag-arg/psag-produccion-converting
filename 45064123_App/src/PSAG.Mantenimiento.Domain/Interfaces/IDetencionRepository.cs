@@ -42,6 +42,9 @@ public interface IDetencionRepository : IRepository<Detencion>
     /// <summary>Detenciones de un turno de producción (con turno y tipo de falla), por hora de parada.</summary>
     Task<IReadOnlyList<Detencion>> GetPorTurnoProduccionAsync(long turnoProduccionId, CancellationToken cancellationToken = default);
 
+    /// <summary>T-1143 (N6c/N6d): lo mismo para varios turnos de una vez (con turno, tipo, equipo y detalle de falla).</summary>
+    Task<IReadOnlyList<Detencion>> GetPorTurnosProduccionAsync(IReadOnlyCollection<long> turnoProduccionIds, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// T-1143 (2c): detenciones DECLARADAS (estado distinto de PENDIENTE_JUSTIFICACION) de esas líneas, con fecha de producción
     /// en [desde, hasta] y de un turno distinto de <paramref name="excluirTurnoProduccionId"/>; las más nuevas primero, hasta

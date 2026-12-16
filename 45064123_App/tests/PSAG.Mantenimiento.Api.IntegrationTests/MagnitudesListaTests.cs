@@ -1,3 +1,4 @@
+using ClosedXML.Excel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using PSAG.Mantenimiento.Application.DTOs.Produccion;
@@ -50,6 +51,8 @@ public class MagnitudesListaTests : IDisposable
     private readonly ProductoMaestro _sh50;
     private readonly Dictionary<string, Camara> _camarasTango = [];
     private readonly Camara _mangasFutura;
+    private readonly TipoFalla _proceso;
+    private readonly TipoFalla _programada;
 
     public MagnitudesListaTests()
     {
@@ -60,6 +63,9 @@ public class MagnitudesListaTests : IDisposable
         _futura2 = new Linea { Codigo = "F2", Nombre = "Futura 2", Orden = 2, CreadoPorUsuarioId = Admin, ModificadoPorUsuarioId = Admin };
         _sh30 = Producto("HIGIENICO SH 30 MTS X 4", 30, 1);
         _sh50 = Producto("HIGIENICO SH 50 MTS X 4", 50, 2);
+        _proceso = new TipoFalla { Codigo = "FP", Nombre = "FALLA PROCESO", Orden = 1, CuentaParaIndicadores = true, CreadoPorUsuarioId = Admin, ModificadoPorUsuarioId = Admin };
+        _programada = new TipoFalla { Codigo = "PP", Nombre = "PARADA PROGRAMADA", Orden = 2, CuentaParaIndicadores = false, CreadoPorUsuarioId = Admin, ModificadoPorUsuarioId = Admin };
+        _context.AddRange(_proceso, _programada);
         _context.AddRange(_tango2, _futura2, Turno("T1", "Turno 1", 5, 13, 1), Turno("T2", "Turno 2", 13, 21, 2), Turno("T3", "Turno 3", 21, 5, 3), _sh30, _sh50);
         _context.SaveChanges();
 
@@ -318,5 +324,166 @@ public class MagnitudesListaTests : IDisposable
         Assert.Equal(tango2.Eficiencia.Porcentaje, pvr.Total.Eficiencia.Porcentaje);
         Assert.Equal(1200m, pvr.Total.Eficiencia.Real);
         Assert.False(pvr.Total.Eficiencia.SinCamaraOficial);
+    }
+
+    // ===================== T-1143 (N6c): Excel =====================
+
+    /// <summary>Tres detenciones en el T2 de Tango 2: una que cuenta (12 min), una programada (30) y una pendiente.</summary>
+    private void Detenciones(long turno)
+    {
+        _context.Detenciones.AddRange(
+            new Detencion
+            {
+                Codigo = "DET-P3-1", LineaId = _tango2.LineaId, TurnoProduccionId = turno, TipoFallaId = _proceso.TipoFallaId,
+                FechaHoraParada = H(13, 20), FechaHoraArranque = H(13, 32), MinutosDeclarados = 12, MinutosEfectivos = 12,
+                OrigenTiempo = OrigenTiempo.CALCULADO, Descripcion = "Cuchilla rota", EstadoActual = EstadoDetencion.REGISTRADA,
+                CreadoPorUsuarioId = Admin, ModificadoPorUsuarioId = Admin
+            },
+            new Detencion
+            {
+                Codigo = "DET-P3-2", LineaId = _tango2.LineaId, TurnoProduccionId = turno, TipoFallaId = _programada.TipoFallaId,
+                FechaHoraParada = H(13, 40), MinutosDeclarados = 30, MinutosEfectivos = 30, OrigenTiempo = OrigenTiempo.DECLARADO,
+                Descripcion = "Limpieza", EstadoActual = EstadoDetencion.REGISTRADA, CreadoPorUsuarioId = Admin, ModificadoPorUsuarioId = Admin
+            },
+            new Detencion
+            {
+                Codigo = "DET-P3-3", LineaId = _tango2.LineaId, TurnoProduccionId = turno, FechaHoraParada = H(14, 10),
+                FechaHoraArranqueDetectada = H(14, 16), OrigenTiempo = OrigenTiempo.CALCULADO, MinutosEfectivos = 0, Descripcion = string.Empty,
+                EstadoActual = EstadoDetencion.PENDIENTE_JUSTIFICACION, OrigenRegistro = OrigenRegistroDetencion.CAMARA,
+                IdentificadorParadaCamara = "DET-P3-3", CamaraId = _camarasTango[MagnitudProduccion.Mangas].CamaraId,
+                CreadoPorUsuarioId = "SISTEMA", ModificadoPorUsuarioId = "SISTEMA"
+            });
+        _context.SaveChanges();
+        _context.ChangeTracker.Clear();
+    }
+
+    private async Task<XLWorkbook> ExcelAsync(int? lineaId = null)
+    {
+        _context.ChangeTracker.Clear();
+        var r = await _indicadores.ExportarProduccionXlsxAsync(new IndicadoresProduccionFiltro { Desde = Dia, Hasta = Dia, LineaId = lineaId });
+        Assert.True(r.IsSuccess, r.ErrorMessage);
+        return new XLWorkbook(new MemoryStream(r.Value!));
+    }
+
+    private static List<string> Fila(IXLWorksheet hoja, int fila, int columnas) =>
+        Enumerable.Range(1, columnas).Select(c => hoja.Cell(fila, c).GetFormattedString()).ToList();
+
+    /// <summary>Valor numérico de la columna con ese encabezado en esa fila (null si está vacía o es texto).</summary>
+    private static decimal? Numero(IXLWorksheet hoja, int fila, string encabezado)
+    {
+        var col = hoja.Row(PresupuestoRealXlsx.FilaEncabezado).CellsUsed().Single(c => c.GetString() == encabezado).Address.ColumnNumber;
+        var celda = hoja.Cell(fila, col);
+        return celda.DataType == XLDataType.Number ? (decimal)celda.GetDouble() : null;
+    }
+
+    [Fact]
+    public async Task Excel_DosHojas_FiltroEnLaPrimeraFila_EncabezadoCongelado_Autofiltro_YMismosNumerosQueLaPantalla()
+    {
+        var (tango, futura) = await TurnosAsync();
+        Detenciones(tango);
+        var pvr = await PresupuestoAsync();
+        var detalleTango = await DetalleAsync(tango);
+
+        using var libro = await ExcelAsync();
+
+        Assert.Equal([PresupuestoRealXlsx.HojaTurnos, PresupuestoRealXlsx.HojaDetenciones], libro.Worksheets.Select(h => h.Name));
+
+        // ---- Turnos ----
+        var turnos = libro.Worksheet(PresupuestoRealXlsx.HojaTurnos);
+        var filtro = turnos.Cell(1, 1).GetString();
+        Assert.Contains("Desde 23/11/2026", filtro);
+        Assert.Contains("Hasta 23/11/2026", filtro);
+        Assert.Contains("Línea: Todas", filtro);
+        var encabezados = PresupuestoRealXlsx.EncabezadosTurnos(pvr.Magnitudes);
+        Assert.Equal(encabezados, Fila(turnos, 2, encabezados.Count));
+        Assert.Contains("Mangas objetivo", encabezados);
+        Assert.Contains("Bolsones %", encabezados);
+        Assert.Contains("Pallets real", encabezados);
+        Assert.DoesNotContain("Pallets objetivo", encabezados);   // sin presupuesto, sólo el real
+        Assert.DoesNotContain(encabezados, e => e.StartsWith("Paquetes") || e.StartsWith("Rollos"));
+        Assert.Equal(2, turnos.SheetView.SplitRow);                // encabezado congelado
+        Assert.True(turnos.AutoFilter.IsEnabled);
+        Assert.Equal($"A2:{turnos.Cell(2 + pvr.Filas.Count, encabezados.Count).Address}", turnos.AutoFilter.Range.RangeAddress.ToString());
+
+        // Una fila por turno de la grilla, en el mismo orden, con su clave; los números, los de la pantalla.
+        Assert.Equal(2, pvr.Filas.Count);
+        for (var i = 0; i < pvr.Filas.Count; i++)
+        {
+            var f = pvr.Filas[i];
+            var fila = 3 + i;
+            Assert.Equal(f.TurnoProduccionId, (long)turnos.Cell(fila, 1).GetDouble());
+            Assert.Equal("23/11/2026", turnos.Cell(fila, 2).GetFormattedString());
+            Assert.Equal(f.LineaNombre, turnos.Cell(fila, 3).GetString());
+            Assert.Equal("Turno 2", turnos.Cell(fila, 4).GetString());
+            foreach (var m in pvr.Magnitudes)
+                Assert.Equal(f.Produccion.FirstOrDefault(p => p.Magnitud == m)?.Real, Numero(turnos, fila, $"{PresupuestoRealXlsx.Titulo(m)} real"));
+            Assert.Equal(f.Eficiencia.Porcentaje, Numero(turnos, fila, "Eficiencia % (mangas)"));
+            Assert.Equal(f.MinutosParadaQueCuentan, (int?)Numero(turnos, fila, "Minutos de parada que cuentan"));
+            Assert.Equal(f.Indisponibilidad, Numero(turnos, fila, "Indisponibilidad %"));
+        }
+        // Futura 2 no tiene cámara de bolsones ni de pallets: celdas vacías (no 0); PALLETS de Tango 2 sin objetivo.
+        var filaFutura = 3 + pvr.Filas.FindIndex(f => f.TurnoProduccionId == futura);
+        Assert.True(turnos.Cell(filaFutura, encabezados.IndexOf("Pallets real") + 1).IsEmpty());
+        Assert.True(turnos.Cell(filaFutura, encabezados.IndexOf("Bolsones objetivo") + 1).IsEmpty());
+
+        // Total, separado por una fila en blanco y fuera del autofiltro: igual al total de la pantalla.
+        var filaTotal = 3 + pvr.Filas.Count + 1;
+        Assert.True(turnos.Row(filaTotal - 1).IsEmpty());
+        Assert.Equal("Total", turnos.Cell(filaTotal, 1).GetString());
+        Assert.Equal(1800m, Numero(turnos, filaTotal, "Mangas real"));
+        Assert.Equal(300m, Numero(turnos, filaTotal, "Bolsones real"));
+        Assert.Equal(30m, Numero(turnos, filaTotal, "Pallets real"));
+        foreach (var m in pvr.Magnitudes)
+            Assert.Equal(pvr.Total.Produccion.Single(p => p.Magnitud == m).Real, Numero(turnos, filaTotal, $"{PresupuestoRealXlsx.Titulo(m)} real"));
+        Assert.Equal(pvr.Total.Eficiencia.Porcentaje, Numero(turnos, filaTotal, "Eficiencia % (mangas)"));
+        Assert.Equal(3m, Numero(turnos, filaTotal, "Detenciones largas"));
+
+        // ---- Detenciones: las del detalle (N6b), con clave, fecha, línea y turno repetidos ----
+        var det = libro.Worksheet(PresupuestoRealXlsx.HojaDetenciones);
+        Assert.Equal(filtro, det.Cell(1, 1).GetString());
+        Assert.Equal(PresupuestoRealXlsx.EncabezadosDetenciones, Fila(det, 2, PresupuestoRealXlsx.EncabezadosDetenciones.Count));
+        Assert.Equal(2, det.SheetView.SplitRow);
+        Assert.True(det.AutoFilter.IsEnabled);
+        Assert.Equal(detalleTango.Detenciones.Count, det.RangeUsed()!.LastRow().RowNumber() - 2);
+        for (var i = 0; i < detalleTango.Detenciones.Count; i++)
+        {
+            var d = detalleTango.Detenciones[i];
+            var fila = 3 + i;
+            Assert.Equal(tango, (long)det.Cell(fila, 1).GetDouble());
+            Assert.Equal("23/11/2026", det.Cell(fila, 2).GetFormattedString());
+            Assert.Equal("Tango 2", det.Cell(fila, 3).GetString());
+            Assert.Equal("Turno 2", det.Cell(fila, 4).GetString());
+            Assert.Equal(d.Codigo, det.Cell(fila, 5).GetString());
+            Assert.Equal(d.MinutosEfectivos, (int)det.Cell(fila, 8).GetDouble());
+            Assert.Equal(PresupuestoRealXlsx.Estado(d), det.Cell(fila, 14).GetString());
+            Assert.Equal(d.Cuenta ? "Sí" : "No", det.Cell(fila, 15).GetString());
+        }
+        Assert.Equal(["DET-P3-1", "DET-P3-2", "DET-P3-3"], Enumerable.Range(3, 3).Select(r => det.Cell(r, 5).GetString()));
+        Assert.Equal(["13:20", "Cuchilla rota"], [det.Cell(3, 6).GetString(), det.Cell(3, 13).GetString()]);
+        Assert.Equal("Programada (no cuenta)", det.Cell(4, 14).GetString());
+        Assert.Equal("Pendiente de declarar", det.Cell(5, 14).GetString());
+        Assert.Equal(6m, (decimal)det.Cell(5, 9).GetDouble());   // detectado por la cámara: 6 min
+        // Coherencia: Σ minutos de las que cuentan = minutos de parada del turno en la hoja Turnos y en la pantalla.
+        var queCuentan = Enumerable.Range(3, 3).Where(r => det.Cell(r, 15).GetString() == "Sí").Sum(r => (int)det.Cell(r, 8).GetDouble());
+        Assert.Equal(detalleTango.MinutosParadaQueCuentan, queCuentan);
+        Assert.Equal(12, queCuentan);
+    }
+
+    [Fact]
+    public async Task Excel_ConLinea_SoloEsaLinea_YLoDiceElFiltro()
+    {
+        var (_, futura) = await TurnosAsync();
+
+        using var libro = await ExcelAsync(_futura2.LineaId);
+
+        var turnos = libro.Worksheet(PresupuestoRealXlsx.HojaTurnos);
+        Assert.Contains("Línea: Futura 2", turnos.Cell(1, 1).GetString());
+        Assert.Equal(futura, (long)turnos.Cell(3, 1).GetDouble());
+        Assert.True(turnos.Row(4).IsEmpty());
+        Assert.Equal("Total", turnos.Cell(5, 1).GetString());
+        // Sólo la magnitud de Futura 2 (mangas): las columnas salen de la lista del punto 4.
+        Assert.Equal(PresupuestoRealXlsx.EncabezadosTurnos([MagnitudProduccion.Mangas]).Count, turnos.Row(2).CellsUsed().Count());
+        Assert.Equal(600m, Numero(turnos, 3, "Mangas real"));
+        Assert.True(libro.Worksheet(PresupuestoRealXlsx.HojaDetenciones).Row(3).IsEmpty());
     }
 }

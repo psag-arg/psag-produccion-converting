@@ -37,6 +37,26 @@ public class DetencionRepository : RepositoryBase<Detencion>, IDetencionReposito
             .OrderBy(d => d.FechaHoraParada ?? d.FechaHoraCreacion)
             .ToList();
 
+    public async Task<IReadOnlyList<Detencion>> GetPorTurnosProduccionAsync(IReadOnlyCollection<long> turnoProduccionIds, CancellationToken cancellationToken = default)
+    {
+        if (turnoProduccionIds.Count == 0)
+            return [];
+        var resultado = new List<Detencion>();
+        // De a 500 turnos por consulta (un período largo con todas las líneas puede tener miles).
+        foreach (var parte in turnoProduccionIds.Distinct().Chunk(500))
+        {
+            resultado.AddRange(await ConTurnoYTipo()
+                .Include(d => d.Equipo)
+                .Include(d => d.DetalleFalla)
+                .AsNoTracking()
+                .Where(d => parte.Contains(d.TurnoProduccionId))
+                .ToListAsync(cancellationToken));
+        }
+        return resultado
+            .OrderBy(d => d.TurnoProduccionId).ThenBy(d => d.FechaHoraParada ?? d.FechaHoraCreacion)
+            .ToList();
+    }
+
     public async Task<IReadOnlyList<Detencion>> GetDeclaradasDeLineasAsync(IReadOnlyCollection<int> lineaIds, DateOnly desde, DateOnly hasta,
         long? excluirTurnoProduccionId, int limite, CancellationToken cancellationToken = default)
     {

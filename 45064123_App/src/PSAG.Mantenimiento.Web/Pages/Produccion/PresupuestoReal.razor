@@ -6,6 +6,8 @@
 @inject IIndicadoresService IndicadoresService
 @inject ICatalogosService CatalogosService
 @inject IPermisosService PermisosService
+@inject IJSRuntime JS
+@implements IAsyncDisposable
 
 <PageTitle>Presupuesto vs. real - PSAG Produccion</PageTitle>
 
@@ -47,8 +49,18 @@
                 </select>
             </div>
             <button class="btn btn-primary btn-sm" id="pr-ver" @onclick="@(async () => await Cargar())"><i class="bi bi-arrow-clockwise me-1"></i>Ver</button>
+            @* T-1143 (N6c): el Excel de lo que muestra la grilla (el último filtro aplicado), siempre por turno. *@
+            <button class="btn btn-outline-success btn-sm" id="pr-excel" disabled="@(datos == null || descargando)"
+                    title="Libro con dos hojas: Turnos (uno por fila, con su clave) y Detenciones (las del detalle de cada turno)"
+                    @onclick="@(async () => await DescargarExcel())">
+                <i class="bi bi-file-earmark-excel me-1"></i>@(descargando ? "Generando..." : "Descargar Excel")
+            </button>
         </div>
     </div>
+    @if (errorExcel != null)
+    {
+        <div class="alert alert-warning py-2" data-testid="error-excel">@errorExcel</div>
+    }
 
     @if (cargando)
     {
@@ -300,6 +312,51 @@
     }
 
     private void AbrirDetalle(FilaPresupuestoRealDto f) => filaDetalle = f;
+
+    // ===================== T-1143 (N6c): Descargar Excel =====================
+
+    private IJSObjectReference? moduloDescargas;
+    private bool descargando;
+    private string? errorExcel;
+
+    /// <summary>Pide el Excel del filtro que está a la vista (datos.Desde/Hasta/Linea) y lo baja con js/descargas.js.</summary>
+    private async Task DescargarExcel()
+    {
+        if (datos == null)
+            return;
+        errorExcel = null;
+        descargando = true;
+        try
+        {
+            var contenido = await IndicadoresService.DescargarProduccionXlsxAsync(datos.Desde, datos.Hasta, datos.LineaId);
+            moduloDescargas ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/descargas.js");
+            await moduloDescargas.InvokeVoidAsync("descargarArchivo", NombreExcel(datos),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Convert.ToBase64String(contenido));
+        }
+        catch (HttpRequestException ex)
+        {
+            errorExcel = ex.Message;
+        }
+        catch (Exception)
+        {
+            errorExcel = "No se pudo generar el Excel. Intentá de nuevo.";
+        }
+        finally
+        {
+            descargando = false;
+        }
+    }
+
+    /// <summary>"presupuesto_vs_real_20261215_20261215.xlsx".</summary>
+    public static string NombreExcel(PresupuestoRealDto d) => $"presupuesto_vs_real_{d.Desde:yyyyMMdd}_{d.Hasta:yyyyMMdd}.xlsx";
+
+    public async ValueTask DisposeAsync()
+    {
+        if (moduloDescargas != null)
+        {
+            try { await moduloDescargas.DisposeAsync(); } catch (JSDisconnectedException) { }
+        }
+    }
 
     private string TituloGrupo() => agrupar switch
     {

@@ -21,4 +21,9 @@ public interface IIndicadoresService
 
     /// <summary>Presupuesto vs. real en un período (fecha de producción), agrupado por turno, día, producto o línea.</summary>
     Task<Result<PresupuestoRealDto>> ObtenerProduccionAsync(IndicadoresProduccionFiltro filtro, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// T-1143 (N6c) · Excel (.xlsx) de Presupuesto vs. real del filtro, siempre por turno: hojas "Turnos" y "Detenciones".
+    /// </summary>
+    Task<Result<byte[]>> ExportarProduccionXlsxAsync(IndicadoresProduccionFiltro filtro, CancellationToken cancellationToken = default);
 }

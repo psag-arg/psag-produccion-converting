@@ -1,4 +1,5 @@
 using System.Net;
+using ClosedXML.Excel;
 using System.Net.Http.Json;
 using PSAG.Mantenimiento.Application.DTOs.Produccion;
 using PSAG.Mantenimiento.Domain.Common;
@@ -60,5 +61,38 @@ public sealed class PresupuestoRealAyerTests : IDisposable
         Assert.Equal(4, dos.Filas.Count);
         var uno = (await admin.GetFromJsonAsync<PresupuestoRealDto>($"api/indicadores/produccion?agrupar=turno&lineaId={linea}&desde={ayer.AddDays(1):yyyy-MM-dd}"))!;
         Assert.Equal((ayer.AddDays(1), ayer.AddDays(1)), (uno.Desde, uno.Hasta));
+    }
+
+    /// <summary>
+    /// T-1143 · N6c: GET api/indicadores/produccion/xlsx con la API entera: mismo filtro que la página (sin fechas, AYER de
+    /// la planta), devuelve un .xlsx con las hojas Turnos y Detenciones; los turnos son los de la grilla por turno.
+    /// </summary>
+    [Fact]
+    public async Task Excel_SinFechas_EsAyer_DosHojas_YLosTurnosDeLaGrilla()
+    {
+        var zona = TimeZoneInfo.FindSystemTimeZoneById("America/Argentina/Buenos_Aires");
+        var ayer = HoraPlanta.Ayer(zona);
+        int linea;
+        using (var ctx = _api.NuevoContexto())
+        {
+            linea = ctx.Lineas.OrderBy(l => l.Orden).Select(l => l.LineaId).First();
+            foreach (var t in ctx.Turnos.Where(t => t.Codigo == "T1" || t.Codigo == "T2").ToList())
+                ctx.TurnoProduccionId(linea, t.TurnoId, ayer);
+        }
+        var admin = _api.Cliente("admin-n6c", RolesSistema.Administrador);
+        var grilla = (await admin.GetFromJsonAsync<PresupuestoRealDto>($"api/indicadores/produccion?agrupar=turno&lineaId={linea}"))!;
+
+        var r = await admin.GetAsync($"api/indicadores/produccion/xlsx?lineaId={linea}");
+
+        Assert.True(r.StatusCode == HttpStatusCode.OK, await r.Content.ReadAsStringAsync());
+        Assert.Equal("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", r.Content.Headers.ContentType?.MediaType);
+        Assert.Equal($"presupuesto_vs_real_{ayer:yyyyMMdd}_{ayer:yyyyMMdd}.xlsx", r.Content.Headers.ContentDisposition?.FileNameStar ?? r.Content.Headers.ContentDisposition?.FileName);
+        using var libro = new XLWorkbook(await r.Content.ReadAsStreamAsync());
+        Assert.Equal(["Turnos", "Detenciones"], libro.Worksheets.Select(h => h.Name));
+        var hoja = libro.Worksheet("Turnos");
+        Assert.Contains($"Desde {ayer:dd/MM/yyyy} · Hasta {ayer:dd/MM/yyyy}", hoja.Cell(1, 1).GetString());
+        Assert.Equal(grilla.Filas.Select(f => f.TurnoProduccionId!.Value),
+            Enumerable.Range(3, grilla.Filas.Count).Select(fila => (long)hoja.Cell(fila, 1).GetDouble()));
+        Assert.Equal(2, grilla.Filas.Count);
     }
 }

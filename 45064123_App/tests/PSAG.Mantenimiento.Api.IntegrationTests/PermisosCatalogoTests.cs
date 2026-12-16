@@ -254,6 +254,7 @@ public class PermisosCatalogoTests
         { "DetencionesController", "RestaurarDetencion", "A" },
         { "DetencionesController", "UpdateDetencion", "AMSO" },
         { "IndicadoresController", "GetProduccion", "AMSOG" },
+        { "IndicadoresController", "GetProduccionXlsx", "AMSOG" },
         { "IndicadoresController", "GetTurno", "AMSOG" },
         { "InspeccionPlantillaController", "ActualizarItem", "A" },
         { "InspeccionPlantillaController", "ActualizarPlan", "A" },
