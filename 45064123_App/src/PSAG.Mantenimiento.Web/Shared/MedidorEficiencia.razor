@@ -28,7 +28,9 @@
     <circle cx="@GraficosUi.N(Cx)" cy="@GraficosUi.N(Cy)" r="8" style="fill: var(--bs-body-color)" />
 </svg>
 <div class="text-center">
-    <div class="fw-bold lh-1 kpi-numero @TableroUi.ClaseNumero(nivel)" data-testid="eficiencia-valor">
+    @* T-1143 (N4): el tamaño grande de .kpi-numero vive en el CSS aislado de TarjetaKpi y no llegaba al medidor; el
+       del % va en MedidorEficiencia.razor.css (.eficiencia-numero), más grande que el de Indisponibilidad. *@
+    <div class="fw-bold lh-1 kpi-numero eficiencia-numero @TableroUi.ClaseNumero(nivel)" data-testid="eficiencia-valor">
         @GraficosUi.TextoPorcentaje(e.Porcentaje, e.Estado)
     </div>
     <div class="text-body-secondary mt-1">

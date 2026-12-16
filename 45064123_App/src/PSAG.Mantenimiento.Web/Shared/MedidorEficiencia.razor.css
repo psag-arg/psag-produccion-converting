@@ -1,0 +1,7 @@
+/* T-1143 (N4): el % de Eficiencia, grande (el de TarjetaKpi.razor.css es aislado y no llegaba acá). Mayor que el % de
+   Indisponibilidad (.cifra-grande, IndisponibilidadMicrocortes.razor.css); los colores siguen siendo las clases del tema. */
+.eficiencia-numero {
+    font-size: clamp(3rem, 9vw, 5rem);
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+}
