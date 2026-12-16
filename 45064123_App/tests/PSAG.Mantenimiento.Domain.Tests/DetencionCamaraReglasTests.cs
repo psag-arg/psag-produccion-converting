@@ -146,6 +146,15 @@ public class DetencionCamaraReglasTests
         Assert.False(DetencionCamaraReglas.VeTodasLasLineasParaDeclarar([RolesSistema.Supervisor], 1));
     }
 
+    [Theory]
+    [InlineData("oper-a", 1, true)]    // suya (era el operador), en su línea
+    [InlineData("oper-a", 9, true)]    // suya aunque ya no esté en esa línea
+    [InlineData(null, 1, true)]        // sin operador, en su línea
+    [InlineData(null, 9, false)]       // sin operador, en otra línea
+    [InlineData("oper-b", 1, false)]   // de otro operador, aunque sea su línea
+    public void T1143_PendienteDeOtroTurno_LasSuyasYLasSinOperadorDeSusLineas(string? operador, int linea, bool ve) =>
+        Assert.Equal(ve, DetencionCamaraReglas.VePendienteDeOtroTurno(operador, linea, "oper-a", [1, 2]));
+
     [Fact]
     public void EstadoPendiente_SeMuestraComoPendienteDeDeclaracion() =>
         Assert.Equal("Pendiente de declaración", EstadoDetencion.PENDIENTE_JUSTIFICACION.ObtenerDescripcion());

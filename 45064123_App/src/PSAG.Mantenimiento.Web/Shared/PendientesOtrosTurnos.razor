@@ -1,0 +1,81 @@
+@* T-1143 (2a) · "Pendientes de otros turnos" del obligado a turno, SÓLO VER: las suyas (era el operador a la hora de la
+   parada) de cualquier turno o día y las de sus líneas que quedaron sin operador. Lista aparte de las de su turno (que sí
+   declara). No hay botón Declarar: el código abre la detención en el modal de sólo lectura (N1). Si hay que declararla,
+   lo hace el supervisor. *@
+@using PSAG.Mantenimiento.Web.Models
+
+<div class="card mt-4" data-testid="pendientes-otros-turnos">
+    <div class="card-header d-flex flex-wrap align-items-center gap-2">
+        <strong><i class="bi bi-clock-history me-1"></i>Pendientes de otros turnos</strong>
+        <span class="badge bg-secondary">@Items.Count</span>
+        <span class="badge text-bg-secondary ms-auto"><i class="bi bi-eye me-1"></i>Sólo ver</span>
+    </div>
+    <div class="card-body py-2 small text-body-secondary">
+        Las tuyas de turnos anteriores y las de tus líneas que quedaron sin operador. No se declaran desde acá:
+        si falta declarar alguna, avisale al supervisor.
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0" data-testid="tabla-pendientes-otros-turnos">
+            <thead class="table-light">
+                <tr>
+                    <th>Código</th>
+                    <th>Fecha</th>
+                    <th>Línea</th>
+                    <th>Turno</th>
+                    <th>Parada desde</th>
+                    <th>Minutos</th>
+                    <th>Por qué la ves</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var item in Items)
+                {
+                    <tr>
+                        <td>
+                            <button type="button" class="btn btn-link p-0 fw-semibold text-decoration-none" data-testid="codigo-otro-turno"
+                                    title="Ver la detención (sólo lectura)" @onclick="() => resumenId = item.DetencionId">@item.Codigo</button>
+                        </td>
+                        <td>@item.Fecha.ToString("dd/MM/yyyy")</td>
+                        <td>@item.LineaNombre</td>
+                        <td>@item.TurnoNombre</td>
+                        <td>@(item.FechaHoraParada?.ToString("dd/MM HH:mm") ?? "Sin hora")</td>
+                        <td>
+                            @if (item.SegundosDetectados != null)
+                            {
+                                <DuracionDetectada Segundos="item.SegundosDetectados" EnCurso="item.ParadaEnCurso" />
+                            }
+                            else
+                            {
+                                <span class="badge bg-secondary">@item.MinutosEfectivos min</span>
+                            }
+                        </td>
+                        <td>
+                            @if (item.SinOperador)
+                            {
+                                <span class="badge bg-warning-subtle text-warning-emphasis">Turno sin operador</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-info-subtle text-info-emphasis">Tuya</span>
+                            }
+                        </td>
+                    </tr>
+                }
+                @if (Items.Count == 0)
+                {
+                    <tr>
+                        <td colspan="7" class="text-center text-muted py-3">No tenés pendientes de otros turnos.</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<DetencionResumenModal DetencionId="resumenId" AlCerrar="@(() => resumenId = null)" />
+
+@code {
+    [Parameter] public List<PendienteDeclaracionDto> Items { get; set; } = new();
+
+    private long? resumenId;
+}

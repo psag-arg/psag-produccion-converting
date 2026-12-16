@@ -151,9 +151,10 @@ public sealed class TurnoObligadoApiTests : IDisposable
             Assert.Equal(turno.TurnoProduccionId, items[0].GetProperty("turnoProduccionId").GetInt64());
         }
 
-        // Por id: lo de otro turno, no
-        await FueraDelTurno(await op.GetAsync($"api/detenciones/{otraLinea}"));
-        await FueraDelTurno(await op.GetAsync($"api/detenciones/{otroDia}"));
+        // Por id: lo de otro turno, no (T-1143: VER la detención de otro turno de sus líneas, sí: el modal de sólo lectura;
+        // el análisis y cualquier escritura, no)
+        Assert.Equal(HttpStatusCode.OK, (await op.GetAsync($"api/detenciones/{otraLinea}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await op.GetAsync($"api/detenciones/{otroDia}")).StatusCode);
         await FueraDelTurno(await op.GetAsync($"api/analisis/{otroDia}"));
 
         // Combos: sólo la línea del turno
@@ -247,6 +248,67 @@ public sealed class TurnoObligadoApiTests : IDisposable
         }
         await TurnoRequerido(await DeclararAsync(op, propia2));
         Assert.Equal(HttpStatusCode.NoContent, (await op.GetAsync("api/turnos-produccion/mio/tolerancia")).StatusCode);
+    }
+
+    [Fact]
+    public async Task T1143_2a_ElObligadoVeSusPendientesDeOtrosTurnosYLasSinOperadorDeSusLineas_SoloVer()
+    {
+        var turno = (await AbrirAsync(OperA, _linea1)).Turno!;
+        long delTurno, suyaAyer, sinOperador, sinOperadorOtraLinea, deOtro, noAsignada;
+        int linea3;
+        using (var ctx = _api.NuevoContexto())
+        {
+            linea3 = ctx.Lineas.OrderBy(l => l.Orden).Select(l => l.LineaId).Skip(2).First();
+            var turnoId = ctx.TurnosProduccion.Single(t => t.TurnoProduccionId == turno.TurnoProduccionId).TurnoId;
+            var ayer1 = ctx.TurnoProduccionId(_linea1, turnoId, turno.FechaProduccion.AddDays(-1));
+            var ayer2 = ctx.TurnoProduccionId(_linea2, turnoId, turno.FechaProduccion.AddDays(-3));
+            var ayer3 = ctx.TurnoProduccionId(linea3, turnoId, turno.FechaProduccion.AddDays(-1));
+            var p0 = PendienteDeCamara("DET-2A-TURNO", _linea1, turno.TurnoProduccionId);
+            var p1 = PendienteDeCamara("DET-2A-SUYA", _linea1, ayer1);
+            p1.OperadorUsuarioId = OperA;
+            var p2 = PendienteDeCamara("DET-2A-SINOP", _linea1, ayer1);
+            var p3 = PendienteDeCamara("DET-2A-SINOP2", _linea2, ayer2);
+            var p4 = PendienteDeCamara("DET-2A-OTRO", _linea1, ayer1);
+            p4.OperadorUsuarioId = OperB;
+            var p5 = PendienteDeCamara("DET-2A-L3", linea3, ayer3);
+            ctx.Detenciones.AddRange(p0, p1, p2, p3, p4, p5);
+            await ctx.SaveChangesAsync();
+            (delTurno, suyaAyer, sinOperador, sinOperadorOtraLinea, deOtro, noAsignada) =
+                (p0.DetencionId, p1.DetencionId, p2.DetencionId, p3.DetencionId, p4.DetencionId, p5.DetencionId);
+        }
+
+        var op = Operario(OperA);
+        using (var json = JsonDocument.Parse(await op.GetStringAsync("api/analisis/pendientes")))
+        {
+            var raiz = json.RootElement;
+            Assert.True(raiz.GetProperty("obligadoATurno").GetBoolean());
+            // Las de su turno, como siempre (las declara)
+            Assert.Equal([delTurno], raiz.GetProperty("paraDeclarar").EnumerateArray().Select(p => p.GetProperty("detencionId").GetInt64()).ToArray());
+            // Las de otros turnos: las suyas y las sin operador de sus líneas (de la más vieja a la más nueva); ni la de otro
+            // operador ni la de una línea que no es suya
+            var otras = raiz.GetProperty("paraDeclararOtrosTurnos").EnumerateArray().ToList();
+            Assert.Equal([sinOperadorOtraLinea, suyaAyer, sinOperador], otras.Select(p => p.GetProperty("detencionId").GetInt64()).ToArray());
+            Assert.Equal([true, false, true], otras.Select(p => p.GetProperty("sinOperador").GetBoolean()).ToArray());
+        }
+        // El contador sigue siendo el de su turno
+        using (var json = JsonDocument.Parse(await op.GetStringAsync("api/analisis/pendientes/conteo")))
+            Assert.Equal(1, json.RootElement.GetProperty("total").GetInt32());
+
+        // Sólo ver: abre la detención (modal de sólo lectura) pero no la declara
+        Assert.Equal(HttpStatusCode.OK, (await op.GetAsync($"api/detenciones/{suyaAyer}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await op.GetAsync($"api/detenciones/{sinOperador}")).StatusCode);
+        await FueraDelTurno(await DeclararAsync(op, suyaAyer));
+        await FueraDelTurno(await DeclararAsync(op, sinOperador));
+        await FueraDelTurno(await op.GetAsync($"api/detenciones/{noAsignada}"));
+        _ = deOtro;
+
+        // Supervisor: sin cambios (no es obligado; ve todas las de sus líneas en la lista de siempre)
+        using (var json = JsonDocument.Parse(await _api.Cliente("sup-2a", RolesSistema.Supervisor).GetStringAsync("api/analisis/pendientes")))
+        {
+            Assert.False(json.RootElement.GetProperty("obligadoATurno").GetBoolean());
+            Assert.Empty(json.RootElement.GetProperty("paraDeclararOtrosTurnos").EnumerateArray());
+            Assert.Equal(6, json.RootElement.GetProperty("paraDeclarar").GetArrayLength());
+        }
     }
 
     [Fact]

@@ -278,18 +278,45 @@ public class AnalisisService : IAnalisisService
         if (lineasIds is { Length: 0 })
             return new List<PendienteDeclaracionDto>();
 
+        var pendientes = lineasIds == null
+            ? await _unitOfWork.Detenciones.FindAsync(d => d.EstadoActual == EstadoDetencion.PENDIENTE_JUSTIFICACION, cancellationToken)
+            : await _unitOfWork.Detenciones.FindAsync(
+                d => d.EstadoActual == EstadoDetencion.PENDIENTE_JUSTIFICACION && lineasIds.Contains(d.LineaId),
+                cancellationToken);
+
+        return await MapearParaDeclararAsync(pendientes, cancellationToken);
+    }
+
+    /// <summary>
+    /// T-1143 (2a) · Pendientes de declarar de OTROS turnos que ve el obligado a turno (sólo ver): las suyas de cualquier
+    /// turno o día y las de sus líneas sin operador (<see cref="DetencionCamaraReglas.VePendienteDeOtroTurno"/>), sin las del
+    /// turno actual (<paramref name="turnoActualId"/>, esas van en la lista de siempre). De la más vieja a la más nueva.
+    /// </summary>
+    public async Task<List<PendienteDeclaracionDto>> ObtenerPendientesDeOtrosTurnosAsync(
+        string usuarioId,
+        long turnoActualId,
+        CancellationToken cancellationToken = default)
+    {
+        var lineas = await LineasDelUsuarioAsync(usuarioId, cancellationToken);
+        var candidatas = await _unitOfWork.Detenciones.FindAsync(
+            d => d.EstadoActual == EstadoDetencion.PENDIENTE_JUSTIFICACION
+                 && d.TurnoProduccionId != turnoActualId
+                 && (d.OperadorUsuarioId == usuarioId || (d.OperadorUsuarioId == null && lineas.Contains(d.LineaId))),
+            cancellationToken);
+        var visibles = candidatas
+            .Where(d => DetencionCamaraReglas.VePendienteDeOtroTurno(d.OperadorUsuarioId, d.LineaId, usuarioId, lineas))
+            .ToList();
+        return await MapearParaDeclararAsync(visibles, cancellationToken);
+    }
+
+    private async Task<List<PendienteDeclaracionDto>> MapearParaDeclararAsync(IEnumerable<Detencion> pendientes, CancellationToken cancellationToken)
+    {
         var nombresLineas = (await _unitOfWork.Lineas.GetAllAsync(cancellationToken))
             .ToDictionary(l => l.LineaId, l => l.Nombre);
         var nombresTurnos = (await _unitOfWork.Turnos.GetAllAsync(cancellationToken))
             .ToDictionary(t => t.TurnoId, t => t.Nombre);
         var camaras = (await _unitOfWork.Camaras.GetAllAsync(cancellationToken))
             .ToDictionary(c => c.CamaraId, c => c.Codigo);
-
-        var pendientes = lineasIds == null
-            ? await _unitOfWork.Detenciones.FindAsync(d => d.EstadoActual == EstadoDetencion.PENDIENTE_JUSTIFICACION, cancellationToken)
-            : await _unitOfWork.Detenciones.FindAsync(
-                d => d.EstadoActual == EstadoDetencion.PENDIENTE_JUSTIFICACION && lineasIds.Contains(d.LineaId),
-                cancellationToken);
 
         return pendientes
             .OrderBy(d => d.TurnoProduccion.FechaProduccion)
@@ -310,7 +337,8 @@ public class AnalisisService : IAnalisisService
                 EstadoActualDescripcion = d.EstadoActual.ObtenerDescripcion(),
                 SegundosDetectados = DetencionCamaraReglas.SegundosDetectados(d, d.TurnoProduccion, DateTimeOffset.UtcNow),
                 ParadaEnCurso = d.FechaHoraArranqueDetectada == null && d.TurnoProduccion is not { EstaCerrado: true },
-                VieneDelTurnoAnterior = d.VieneDelTurnoAnterior
+                VieneDelTurnoAnterior = d.VieneDelTurnoAnterior,
+                SinOperador = d.OperadorUsuarioId == null
             })
             .ToList();
     }

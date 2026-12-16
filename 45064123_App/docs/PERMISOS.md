@@ -98,6 +98,12 @@ en la matriz migrada, sólo OPERARIO) trabaja siempre dentro de un turno de prod
      de otro turno de producción → 403;
    - *Mis pendientes* (y su contador) muestra sólo las detenciones de su turno; `api/catalogos/lineas` y `turnos` devuelven
      sólo la línea y el turno del turno (los combos de la Web quedan fijos).
+   - **T-1143 (2a)** · Además, *Mis pendientes* le trae aparte (`paraDeclararOtrosTurnos`, **sólo ver**) sus pendientes de
+     declarar de otros turnos o días (era el operador a la hora de la parada) y las de sus líneas asignadas que quedaron
+     **sin operador**. No las declara (`[DelTurno]` sigue en 403); el contador sigue siendo el de su turno.
+   - **T-1143** · `GET api/detenciones/{id}` (sólo esa lectura, `[DelTurno(..., LecturaEnSusLineas = true)]`): puede VER
+     una detención de otro turno si es de una de sus líneas asignadas (el modal de sólo lectura de "otros turnos", de las
+     declaraciones de la línea y del tablero gerencial). El análisis, las notas y toda escritura siguen atados a su turno.
 4. **Al terminar su turno** ("Terminar mi turno") o si lo relevan, vuelve a quedar bloqueado: la Web vuelve a *Inicio de
    turno* (al terminar desde la barra, o con el 409 de la siguiente llamada).
 5. **Turno automático (script 44): el turno es de la MÁQUINA**; lo abre y lo cierra el sistema a sus horas (ver

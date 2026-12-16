@@ -70,6 +70,11 @@
             @* T-610: detenciones automáticas de la cámara (componente aparte, para no tocar las solapas de análisis). *@
             <PSAG.Mantenimiento.Web.Shared.PendientesDeclaracion Items="pendientes.ParaDeclarar"
                                                                  AlDeclarar="@(async () => await CargarPendientes(silencioso: true))" />
+            @* T-1143 (2a): el obligado ve también (sólo ver) sus pendientes de otros turnos y las de sus líneas sin operador. *@
+            @if (pendientes.ObligadoATurno)
+            {
+                <PSAG.Mantenimiento.Web.Shared.PendientesOtrosTurnos Items="pendientes.ParaDeclararOtrosTurnos" />
+            }
         }
         else
         {

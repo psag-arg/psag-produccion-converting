@@ -92,6 +92,12 @@ public class MisPendientesDto
     public List<PendienteAnalisisDto> EnAnalisis { get; set; } = new();
     public List<PendienteAnalisisDto> CerradasPorMi { get; set; } = new();
     public List<PendienteDeclaracionDto> ParaDeclarar { get; set; } = new();
+
+    /// <summary>T-1143 (2a): obligado a turno, pendientes de otros turnos (las suyas y las de sus líneas sin operador). Sólo ver.</summary>
+    public List<PendienteDeclaracionDto> ParaDeclararOtrosTurnos { get; set; } = new();
+
+    /// <summary>T-1143: el usuario es obligado a turno.</summary>
+    public bool ObligadoATurno { get; set; }
     public int CerradasEsteMes { get; set; }
     public double? DemoraPromedioDias { get; set; }
     public List<ResponsableOpcionDto> Responsables { get; set; } = new();
@@ -137,6 +143,9 @@ public class PendienteDeclaracionDto
     public int? SegundosDetectados { get; set; }
     public bool ParadaEnCurso { get; set; }
     public bool VieneDelTurnoAnterior { get; set; }
+
+    /// <summary>T-1143 (2a): nadie era operador del turno a la hora de la parada.</summary>
+    public bool SinOperador { get; set; }
 }
 
 public class ResponsableOpcionDto

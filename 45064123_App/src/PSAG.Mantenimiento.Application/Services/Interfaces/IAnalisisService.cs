@@ -36,6 +36,12 @@ public interface IAnalisisService
         string? responsableUsuarioId = null,
         CancellationToken cancellationToken = default);
 
+    /// <summary>T-1143 (2a): pendientes de declarar de otros turnos que ve el obligado a turno (sólo ver).</summary>
+    Task<List<PendienteDeclaracionDto>> ObtenerPendientesDeOtrosTurnosAsync(
+        string usuarioId,
+        long turnoActualId,
+        CancellationToken cancellationToken = default);
+
     Task<int> ContarPendientesAsync(
         string usuarioId,
         IReadOnlyCollection<string> roles,

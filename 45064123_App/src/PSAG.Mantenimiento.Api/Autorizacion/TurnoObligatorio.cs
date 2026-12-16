@@ -46,6 +46,13 @@ public sealed class DelTurnoAttribute(RecursoDelTurno recurso, string parametro)
 {
     public RecursoDelTurno Recurso { get; } = recurso;
     public string Parametro { get; } = parametro;
+
+    /// <summary>
+    /// T-1143 (2a, 2c, 2d) · Sólo en LECTURAS (GET) de una detención: la de otro turno también se puede ver si es de una de
+    /// sus líneas asignadas (el modal de sólo lectura de "otros turnos", de las declaraciones de la línea y del tablero
+    /// gerencial). Las escrituras siguen atadas a su turno.
+    /// </summary>
+    public bool LecturaEnSusLineas { get; init; }
 }
 
 /// <summary>Turno abierto del usuario obligado a turno (en el que es el operador vigente).</summary>
@@ -217,13 +224,24 @@ public sealed class TurnoObligatorioFilter : IAsyncActionFilter
         {
             if (!context.ActionArguments.TryGetValue(del.Parametro, out var id) || id == null)
                 continue;
-            var turnoDelRecurso = del.Recurso switch
+            if (del.Recurso == RecursoDelTurno.TurnoProduccion)
             {
-                RecursoDelTurno.TurnoProduccion => Convert.ToInt64(id),
-                _ => (await _unitOfWork.Detenciones.GetByIdAsync(Convert.ToInt64(id), context.HttpContext.RequestAborted))?.TurnoProduccionId
-            };
-            if (turnoDelRecurso != null && turnoDelRecurso != turno.TurnoProduccionId)
-                return false;
+                if (Convert.ToInt64(id) != turno.TurnoProduccionId)
+                    return false;
+                continue;
+            }
+            var detencion = await _unitOfWork.Detenciones.GetByIdAsync(Convert.ToInt64(id), context.HttpContext.RequestAborted);
+            if (detencion == null || detencion.TurnoProduccionId == turno.TurnoProduccionId)
+                continue;
+            // T-1143: ver (no tocar) una detención de otro turno de sus líneas.
+            if (lectura && del.LecturaEnSusLineas)
+            {
+                var usuarioId = context.HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+                var lineas = await _unitOfWork.OperadoresLinea.GetLineaIdsAsync(usuarioId, context.HttpContext.RequestAborted);
+                if (lineas.Contains(detencion.LineaId))
+                    continue;
+            }
+            return false;
         }
         return true;
     }

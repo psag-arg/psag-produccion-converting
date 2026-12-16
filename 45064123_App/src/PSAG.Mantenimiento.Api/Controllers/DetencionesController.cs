@@ -113,7 +113,7 @@ public class DetencionesController : ApiControllerBase
     [ProducesResponseType(typeof(DetencionDetalleDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [Permiso(Opciones.DetencionesListado, AccionPermiso.Ver)]
-    [DelTurno(RecursoDelTurno.Detencion, "id")]
+    [DelTurno(RecursoDelTurno.Detencion, "id", LecturaEnSusLineas = true)]
     [PermitidoEnTolerancia]
     public async Task<IActionResult> GetDetencion(long id)
     {

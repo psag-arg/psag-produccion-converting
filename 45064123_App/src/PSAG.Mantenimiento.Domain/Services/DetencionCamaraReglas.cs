@@ -213,6 +213,14 @@ public static class DetencionCamaraReglas
     public static bool VeTodasLasLineasParaDeclarar(IEnumerable<string> roles, int lineasAsignadas) =>
         lineasAsignadas == 0 && roles.Any(r => r is Common.RolesSistema.Administrador or Common.RolesSistema.Supervisor);
 
+    /// <summary>
+    /// T-1143 (2a) · Pendiente de declarar de OTRO turno que el obligado a turno ve (SÓLO VER, no la declara): las suyas
+    /// (era el operador vigente a la hora de la parada: <c>Detencion.OperadorUsuarioId</c>) de cualquier turno o día, y las
+    /// de sus líneas asignadas que quedaron SIN OPERADOR (nadie estaba en el turno a esa hora). Las de otro operador, no.
+    /// </summary>
+    public static bool VePendienteDeOtroTurno(string? operadorUsuarioId, int lineaId, string usuarioId, IReadOnlyCollection<int> lineasAsignadas) =>
+        operadorUsuarioId == usuarioId || (operadorUsuarioId == null && lineasAsignadas.Contains(lineaId));
+
     /// <summary>Identificador único de la alerta: cámara + tipo + inicio (UTC), como las paradas.</summary>
     public static string IdentificadorAlerta(string codigoCamara, TipoAlertaCamara tipo, DateTimeOffset inicio) =>
         $"{codigoCamara}-{tipo}-{inicio.ToUniversalTime():yyyyMMdd'T'HHmmss'Z'}";

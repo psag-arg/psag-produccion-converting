@@ -166,6 +166,15 @@ public class MisPendientesDto
     public List<PendienteAnalisisDto> CerradasPorMi { get; set; } = new();
     public List<PendienteDeclaracionDto> ParaDeclarar { get; set; } = new();
 
+    /// <summary>
+    /// T-1143 (2a) · Sólo el obligado a turno: pendientes de declarar de OTROS turnos (las suyas de cualquier turno o día y
+    /// las de sus líneas sin operador). SÓLO VER: desde esta lista no se declara (la API lo bloquea con [DelTurno]).
+    /// </summary>
+    public List<PendienteDeclaracionDto> ParaDeclararOtrosTurnos { get; set; } = new();
+
+    /// <summary>T-1143: el usuario es obligado a turno (la Web muestra "Pendientes de otros turnos").</summary>
+    public bool ObligadoATurno { get; set; }
+
     public int CerradasEsteMes { get; set; }
 
     /// <summary>
@@ -234,6 +243,9 @@ public class PendienteDeclaracionDto
 
     /// <summary>Turno automático (D.12): continuación de una parada que empezó en el turno anterior.</summary>
     public bool VieneDelTurnoAnterior { get; set; }
+
+    /// <summary>T-1143 (2a): nadie era operador del turno a la hora de la parada (en "otros turnos": la ve por su línea).</summary>
+    public bool SinOperador { get; set; }
 }
 
 /// <summary>

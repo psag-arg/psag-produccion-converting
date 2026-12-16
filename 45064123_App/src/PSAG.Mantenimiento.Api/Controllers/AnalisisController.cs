@@ -215,6 +215,14 @@ public class AnalisisController : ApiControllerBase
 
         var dto = resultado.Value!;
         await FiltrarAlTurnoAsync(dto);
+        // T-1143 (2a): el obligado ve SIEMPRE (sólo ver) sus pendientes de otros turnos y las de sus líneas sin operador,
+        // aparte de las de su turno (que sí declara). El turno es el abierto o el de la tolerancia.
+        if (TurnoObligado is { } turno)
+        {
+            dto.VeDeclaracion = true;
+            dto.ObligadoATurno = true;
+            dto.ParaDeclararOtrosTurnos = await _analisisService.ObtenerPendientesDeOtrosTurnosAsync(CurrentUserId, turno.TurnoProduccionId);
+        }
         var usuarios = dto.ParaAnalizar.Concat(dto.EnAnalisis).Concat(dto.CerradasPorMi)
             .SelectMany(p => new[] { p.ResponsableUsuarioId, p.AnalisisPorUsuarioId })
             .Concat(dto.Responsables.Select(r => r.UsuarioId))
