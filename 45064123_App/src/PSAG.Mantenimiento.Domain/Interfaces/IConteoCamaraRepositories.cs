@@ -14,7 +14,10 @@ public interface ICamaraRepository : IRepository<Camara>
     /// <summary>Activas y habilitadas (lo que corre el servicio), con la línea. Sólo lectura.</summary>
     Task<IReadOnlyList<Camara>> GetHabilitadasAsync(CancellationToken cancellationToken = default);
 
-    /// <summary>Cámaras activas que cuentan la producción oficial de su línea y magnitud, con la línea. Sólo lectura.</summary>
+    /// <summary>
+    /// Cámaras oficiales de producción de su línea y magnitud (T-1143: Activo + Habilitada + Cuenta +
+    /// CuentaProduccionOficial, <see cref="Services.CamaraReglas.EsOficialDeProduccionExpr"/>), con la línea. Sólo lectura.
+    /// </summary>
     Task<IReadOnlyList<Camara>> GetOficialesAsync(CancellationToken cancellationToken = default);
 
     /// <summary>Otra cámara (activa o no) que ya es la oficial de esa línea y magnitud, o null.</summary>

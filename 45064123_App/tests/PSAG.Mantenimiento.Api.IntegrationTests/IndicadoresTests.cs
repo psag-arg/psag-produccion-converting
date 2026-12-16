@@ -216,19 +216,22 @@ public class IndicadoresTests : IDisposable
 
         var ind = await IndicadoresAsync(t2);
 
-        Assert.Equal(8400m, ind.Mangas.Objetivo);
-        Assert.Equal(7750m, ind.Mangas.Real);
+        var mangas = Assert.Single(ind.Produccion);   // T-1143 (punto 4): sólo la magnitud con cámara oficial
+        Assert.Equal(8400m, mangas.Objetivo);
+        Assert.Equal(7750m, mangas.Real);
         Assert.Equal(92.3m, ind.Eficiencia.Porcentaje);
         Assert.True(ind.Eficiencia.Provisorio);   // pendientes de validar
         Assert.Equal([92.9m, 91.7m], ind.Tramos.Select(t => t.Eficiencia.Porcentaje!.Value));
-        Assert.Equal([4200m, 4200m], ind.Tramos.Select(t => t.Mangas.Objetivo!.Value));
+        Assert.Equal([4200m, 4200m], ind.Tramos.Select(t => Assert.Single(t.Magnitudes).Objetivo!.Value));
         Assert.Equal(480, ind.MinutosProgramados);
-        // Bolsones sin cámara: "sin datos", no 0 %; el objetivo prorrateado igual se informa.
+        // T-1143 (punto 4): bolsones sin cámara oficial ya no se muestra (antes: "sin datos" con el objetivo prorrateado).
+        Assert.DoesNotContain(ind.Produccion, p => p.Magnitud == MagnitudProduccion.Bolsones);
+#pragma warning disable CS0618 // el campo obsoleto se sigue llenando durante una versión
+        Assert.True(ind.Bolsones.SinCamaraOficial);
         Assert.Equal(EstadoIndicador.SinDatos, ind.Bolsones.Estado);
-        Assert.Null(ind.Bolsones.Real);
-        Assert.Null(ind.Bolsones.Porcentaje);
-        Assert.Equal(5375m, ind.Bolsones.Objetivo);   // 6.500 × 180/480 + 4.700 × 300/480
+        Assert.Null(ind.Bolsones.Objetivo);
         Assert.All(ind.Tramos, t => Assert.False(t.Bolsones.TieneCamaraOficial));
+#pragma warning restore CS0618
     }
 
     [Fact]
@@ -370,12 +373,25 @@ public class IndicadoresTests : IDisposable
         Assert.Equal("Contador de la máquina", delT2.Single(f => f.Origen == OrigenProduccionTurno.CAMARA_CORREGIDA).Motivo);
 
         var ind = await IndicadoresAsync(t2);
-        Assert.Equal(7700m, ind.Mangas.Real);
+        Assert.Equal(7700m, ind.Eficiencia.Real);
         Assert.Equal(91.7m, ind.Eficiencia.Porcentaje);
         Assert.False(ind.Eficiencia.Provisorio);
-        Assert.Equal(2400m, ind.Bolsones.Real);
-        Assert.Equal(98.5m, ind.Bolsones.Porcentaje);   // 2.400 / 2.437,5; el tramo SH 50 sin bolsones no entra en el %
-        Assert.Equal(1, ind.Bolsones.TramosSinDatos);
+        // T-1143 (punto 4): la línea no tiene cámara oficial de bolsones → BOLSONES no se muestra (la fila MANUAL queda
+        // grabada); con la cámara oficial de bolsones, la carga manual cuenta.
+        Assert.Equal([MagnitudProduccion.Mangas], ind.Produccion.Select(p => p.Magnitud));
+        _context.Camaras.Add(new Camara
+        {
+            LineaId = _tango2.LineaId, Codigo = "TEST-CAM-08", Nombre = "Cámara 8 bolsones", Cuenta = true,
+            Magnitud = MagnitudProduccion.Bolsones, MetodoDeteccion = MetodoDeteccionCamara.Pasos, CantidadCarriles = 1,
+            CuentaProduccionOficial = true, Habilitada = true, CreadoPorUsuarioId = Admin, ModificadoPorUsuarioId = Admin
+        });
+        _context.SaveChanges();
+        _context.ChangeTracker.Clear();
+        ind = await IndicadoresAsync(t2);
+        var bolsones = ind.Produccion.Single(p => p.Magnitud == MagnitudProduccion.Bolsones);
+        Assert.Equal(2400m, bolsones.Real);
+        Assert.Equal(98.5m, bolsones.Porcentaje);   // 2.400 / 2.437,5; el tramo SH 50 sin bolsones no entra en el %
+        Assert.Equal(1, bolsones.TramosSinDatos);
     }
 
     [Fact]

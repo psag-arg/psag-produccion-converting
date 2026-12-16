@@ -31,6 +31,11 @@ namespace PSAG.Mantenimiento.Application.Services.Implementations;
 /// detenciones); "Sin producto (a completar)" lleva los de los turnos sin tramos. Null (no 0) si ninguna línea de la fila
 /// tiene cámara de conteo. Turno automático (D.14): la clasificación es por la duración total de la parada; la que cruza el
 /// cambio de turno reparte sus segundos entre los dos turnos y cuenta 1 sólo en el turno donde empezó.</item>
+/// <item>T-1143 (punto 4 / N5) · Producción por LISTA de magnitudes: las de las cámaras oficiales de la línea (Activo +
+/// Habilitada + Cuenta + CuentaProduccionOficial), igual para todas (sin cámara oficial de mangas, MANGAS no aparece). El
+/// objetivo es sólo de MANGAS y BOLSONES (<see cref="IndicadoresProduccionCalculador.ObjetivoTurnoMagnitud"/>). Una fila
+/// que junta varias líneas suma cada magnitud sólo con los turnos de las líneas que la tienen. La eficiencia sigue siendo
+/// de MANGAS: sin cámara oficial de mangas, SIN_DATOS con SinCamaraOficial.</item>
 /// </list>
 /// </summary>
 public class IndicadoresService : IIndicadoresService
@@ -68,9 +73,10 @@ public class IndicadoresService : IIndicadoresService
     }
 
     /// <summary>Microcortes: inicio y duración de cada parada de cámara del turno que no llegó al umbral.</summary>
+    /// <summary>T-1143 (punto 4): <c>Magnitudes</c> = las de las cámaras oficiales de la línea, en orden.</summary>
     private sealed record TurnoCalculado(
         TurnoProduccion Turno, int MinutosProgramados, int MinutosParada, IReadOnlyList<TramoCalculado> Tramos,
-        bool ConCamara, IReadOnlyList<ParadaEnTurno> Microcortes);
+        bool ConCamara, IReadOnlyList<ParadaEnTurno> Microcortes, IReadOnlyList<string> Magnitudes);
 
     private async Task<List<TurnoCalculado>> CalcularAsync(IReadOnlyList<TurnoProduccion> turnos, DateTimeOffset ahora, CancellationToken cancellationToken)
     {
@@ -81,6 +87,9 @@ public class IndicadoresService : IIndicadoresService
             .Where(c => lineas.Contains(c.LineaId) && c.Magnitud != null)
             .GroupBy(c => (c.LineaId, c.Magnitud!))
             .ToDictionary(g => g.Key, g => g.First());
+        // T-1143 (punto 4): las magnitudes de cada línea son las de sus cámaras oficiales (la misma regla para todas).
+        var magnitudesPorLinea = lineas.ToDictionary(l => l, l => IndicadoresProduccionCalculador.MagnitudesVisibles(
+            camaras.Keys.Where(k => k.LineaId == l).Select(k => k.Item2)));
 
         var tramosVivos = turnos.SelectMany(t => t.Productos.Where(p => !p.Anulado).Select(p => (Turno: t, Tramo: p))).ToList();
         IReadOnlyList<MinutoConteo> minutos = [];
@@ -137,9 +146,10 @@ public class IndicadoresService : IIndicadoresService
                 var abierto = tramo.Hasta == null;
                 var fin = FinTramo(tp, tramo, ahora);
                 var magnitudes = new Dictionary<string, MagnitudCalculada>();
-                foreach (var magnitud in IndicadoresProduccionCalculador.MagnitudesConPresupuesto)
+                foreach (var magnitud in magnitudesPorLinea[tp.LineaId])
                 {
-                    var objetivoTurno = magnitud == MagnitudProduccion.Mangas ? tramo.MangasObjetivoTurno : tramo.BolsonesObjetivoTurno;
+                    // T-1143 (punto 4): MANGAS y BOLSONES con su objetivo; cualquier otra, sin (antes tomaba el de bolsones).
+                    var objetivoTurno = IndicadoresProduccionCalculador.ObjetivoTurnoMagnitud(magnitud, tramo.MangasObjetivoTurno, tramo.BolsonesObjetivoTurno);
                     var objetivo = IndicadoresProduccionCalculador.ObjetivoTramo(objetivoTurno, tramo.MinutosTurnoReferencia, reparticion.MinutosHasta(i, corte));
                     var objetivoDelTurno = IndicadoresProduccionCalculador.ObjetivoTramo(objetivoTurno, tramo.MinutosTurnoReferencia, reparticion.MinutosTurno(i));
                     var camara = camaras.GetValueOrDefault((tp.LineaId, magnitud));
@@ -174,7 +184,7 @@ public class IndicadoresService : IIndicadoresService
                 tramos.Add(new TramoCalculado(tramo, abierto, duraciones[i], reparticion.MinutosHasta(i, corte), reparticion.MinutosTurno(i), magnitudes, velocidad, fin));
             }
             resultado.Add(new TurnoCalculado(tp, minutosProgramados, paradas.GetValueOrDefault(tp.TurnoProduccionId), tramos,
-                lineasConCamara.Contains(tp.LineaId), microcortes.GetValueOrDefault(tp.TurnoProduccionId) ?? []));
+                lineasConCamara.Contains(tp.LineaId), microcortes.GetValueOrDefault(tp.TurnoProduccionId) ?? [], magnitudesPorLinea[tp.LineaId]));
         }
         return resultado;
     }
@@ -269,19 +279,41 @@ public class IndicadoresService : IIndicadoresService
         IReadOnlyCollection<TurnoCalculado> turnos, string magnitud, Func<TramoCalculado, bool> tramoIncluido, bool incluirSinTramos) =>
         Dto(magnitud, Comparar(turnos, magnitud, tramoIncluido, incluirSinTramos), ObjetivoTurno(turnos, magnitud, tramoIncluido));
 
+    /// <summary>T-1143 (punto 4): magnitudes de un grupo de turnos (las de sus líneas, sin repetir, en orden).</summary>
+    private static IReadOnlyList<string> MagnitudesDe(IEnumerable<TurnoCalculado> turnos) =>
+        IndicadoresProduccionCalculador.MagnitudesVisibles(turnos.SelectMany(t => t.Magnitudes));
+
+    /// <summary>
+    /// T-1143 (punto 4): producción por magnitud del grupo; cada magnitud, sólo con los turnos de las líneas que tienen su
+    /// cámara oficial (una línea sin esa cámara no suma objetivo ni "sin datos").
+    /// </summary>
+    private static List<ComparacionProduccionDto> Produccion(
+        IReadOnlyCollection<TurnoCalculado> turnos, Func<TramoCalculado, bool> tramoIncluido, bool incluirSinTramos) =>
+        MagnitudesDe(turnos)
+            .Select(m => Comparacion(turnos.Where(t => t.Magnitudes.Contains(m)).ToList(), m, tramoIncluido, incluirSinTramos))
+            .ToList();
+
+    /// <summary>La de MANGAS de la lista, o SIN_DATOS "sin cámara oficial" (T-1143).</summary>
+    private static ComparacionProduccionDto DeLaLista(List<ComparacionProduccionDto> produccion, string magnitud) =>
+        produccion.FirstOrDefault(p => p.Magnitud == magnitud) ?? ComparacionProduccionDto.SinCamara(magnitud);
+
     private static FilaPresupuestoRealDto Fila(
         string clave, string etiqueta, IReadOnlyCollection<TurnoCalculado> turnos, Func<TramoCalculado, bool> tramoIncluido,
         bool incluirSinTramos, bool incluirParadas)
     {
-        var mangas = Comparacion(turnos, MagnitudProduccion.Mangas, tramoIncluido, incluirSinTramos);
+        var produccion = Produccion(turnos, tramoIncluido, incluirSinTramos);
+        var mangas = DeLaLista(produccion, MagnitudProduccion.Mangas);
         var fila = new FilaPresupuestoRealDto
         {
             Clave = clave,
             Etiqueta = etiqueta,
             Turnos = turnos.Count,
             IncluyeAbiertos = turnos.Any(t => t.Turno.EstaAbierto),
+            Produccion = produccion,
+#pragma warning disable CS0618 // T-1143: los campos obsoletos se siguen llenando durante una versión
             Mangas = mangas,
-            Bolsones = Comparacion(turnos, MagnitudProduccion.Bolsones, tramoIncluido, incluirSinTramos),
+            Bolsones = DeLaLista(produccion, MagnitudProduccion.Bolsones),
+#pragma warning restore CS0618
             Eficiencia = mangas,
             VelocidadMetrosMinuto = IndicadoresProduccionCalculador.Velocidad(
                 turnos.SelectMany(t => t.Tramos.Where(tramoIncluido)).Where(x => x.Velocidad != null).Select(x => x.Velocidad!))
@@ -321,6 +353,15 @@ public class IndicadoresService : IIndicadoresService
             return Result<IndicadoresTurnoDto>.Failure("NOT_FOUND", "El turno de producción no existe.");
 
         var calculado = (await CalcularAsync([tp], momento, cancellationToken)).Single();
+        // T-1143 (N6b): las detenciones largas del turno (las de DET_Detenciones; los microcortes no están ahí).
+        var detenciones = await _unitOfWork.Detenciones.GetPorTurnoProduccionAsync(tp.TurnoProduccionId, cancellationToken);
+        return Result<IndicadoresTurnoDto>.Success(ArmarTurno(calculado, detenciones, momento));
+    }
+
+    /// <summary>Arma el DTO del detalle de un turno ya calculado (un solo armado para el detalle, la impresión y el Excel).</summary>
+    private IndicadoresTurnoDto ArmarTurno(TurnoCalculado calculado, IReadOnlyList<Detencion> detenciones, DateTimeOffset momento)
+    {
+        var tp = calculado.Turno;
         var fila = Fila(tp.TurnoProduccionId.ToString(), string.Empty, [calculado], _ => true, incluirSinTramos: true, incluirParadas: true);
 
         var dto = new IndicadoresTurnoDto
@@ -341,8 +382,11 @@ public class IndicadoresService : IIndicadoresService
             MinutosParadaQueCuentan = calculado.MinutosParada,
             Indisponibilidad = fila.Indisponibilidad,
             ACompletar = calculado.Tramos.Count == 0,
+            Produccion = fila.Produccion,
+#pragma warning disable CS0618 // T-1143: los campos obsoletos se siguen llenando durante una versión
             Mangas = fila.Mangas,
             Bolsones = fila.Bolsones,
+#pragma warning restore CS0618
             Eficiencia = fila.Eficiencia,
             VelocidadMetrosMinuto = fila.VelocidadMetrosMinuto,
             // T-1143 (N3): antes se calculaban en la fila y no se copiaban.
@@ -354,6 +398,8 @@ public class IndicadoresService : IIndicadoresService
         foreach (var t in calculado.Tramos)
         {
             var tramo = t.Tramo;
+            var mangas = t.Magnitudes.GetValueOrDefault(MagnitudProduccion.Mangas);
+            var magnitudes = calculado.Magnitudes.Select(m => MagnitudDto(t.Magnitudes[m])).ToList();
             dto.Tramos.Add(new TramoIndicadorDto
             {
                 TurnoProduccionProductoId = tramo.TurnoProduccionProductoId,
@@ -370,11 +416,14 @@ public class IndicadoresService : IIndicadoresService
                 BolsonesObjetivoTurno = tramo.BolsonesObjetivoTurno,
                 MinutosTurnoReferencia = tramo.MinutosTurnoReferencia,
                 MetrosPorManga = tramo.MetrosPorManga,
-                Mangas = MagnitudDto(t.Magnitudes[MagnitudProduccion.Mangas]),
-                Bolsones = MagnitudDto(t.Magnitudes[MagnitudProduccion.Bolsones]),
-                Eficiencia = Dto(MagnitudProduccion.Mangas, IndicadoresProduccionCalculador.Comparar(
-                    [(t.Magnitudes[MagnitudProduccion.Mangas].Objetivo, t.Magnitudes[MagnitudProduccion.Mangas].Real)]),
-                    Redondear1(t.Magnitudes[MagnitudProduccion.Mangas].ObjetivoTurno)),
+                Magnitudes = magnitudes,
+#pragma warning disable CS0618 // T-1143: los campos obsoletos se siguen llenando durante una versión
+                Mangas = magnitudes.FirstOrDefault(m => m.Magnitud == MagnitudProduccion.Mangas) ?? MagnitudSinCamara(MagnitudProduccion.Mangas),
+                Bolsones = magnitudes.FirstOrDefault(m => m.Magnitud == MagnitudProduccion.Bolsones) ?? MagnitudSinCamara(MagnitudProduccion.Bolsones),
+#pragma warning restore CS0618
+                Eficiencia = mangas == null
+                    ? ComparacionProduccionDto.SinCamara(MagnitudProduccion.Mangas)
+                    : Dto(MagnitudProduccion.Mangas, IndicadoresProduccionCalculador.Comparar([(mangas.Objetivo, mangas.Real)]), Redondear1(mangas.ObjetivoTurno)),
                 VelocidadMetrosMinuto = t.Velocidad?.MetrosPorMinuto,
                 MinutosMarcha = (int)Math.Round(t.Velocidad?.MinutosCorrida ?? 0, MidpointRounding.AwayFromZero),
                 MinutosCorrida = Math.Round(t.Velocidad?.MinutosCorrida ?? 0, 1, MidpointRounding.AwayFromZero),
@@ -384,34 +433,46 @@ public class IndicadoresService : IIndicadoresService
                     .ToList()
             });
         }
-        // T-1143 (N6b): las detenciones largas del turno (las de DET_Detenciones; los microcortes no están ahí).
-        var detenciones = await _unitOfWork.Detenciones.GetPorTurnoProduccionAsync(tp.TurnoProduccionId, cancellationToken);
-        dto.Detenciones = detenciones.Select(d =>
-        {
-            var cuenta = DetencionIndicadores.Cuenta(d);
-            return new DetencionTurnoDto
-            {
-                DetencionId = d.DetencionId,
-                Codigo = d.Codigo,
-                FechaHoraParada = HoraPlanta.En(d.FechaHoraParada, _zonaPlanta),
-                FechaHoraArranque = HoraPlanta.En(d.FechaHoraArranque ?? d.FechaHoraArranqueDetectada, _zonaPlanta),
-                MinutosEfectivos = d.MinutosEfectivos,
-                SegundosDetectados = DetencionCamaraReglas.SegundosDetectados(d, tp, momento),
-                TipoFallaNombre = d.TipoFalla?.Nombre,
-                EquipoNombre = d.Equipo?.Nombre,
-                DetalleFallaNombre = d.DetalleFalla?.Nombre,
-                Descripcion = d.Descripcion,
-                EstadoActual = d.EstadoActual.ToString(),
-                EstadoActualDescripcion = d.EstadoActual.ObtenerDescripcion(),
-                OrigenRegistro = d.OrigenRegistro.ToString(),
-                PendienteDeclaracion = d.EsPendienteDeclaracion,
-                Cuenta = cuenta,
-                Programada = !cuenta && !d.EsPendienteDeclaracion,
-                VieneDelTurnoAnterior = d.VieneDelTurnoAnterior
-            };
-        }).ToList();
-        return Result<IndicadoresTurnoDto>.Success(dto);
+        // T-1143 (N6b): las detenciones largas del turno, por hora de parada.
+        dto.Detenciones = detenciones
+            .OrderBy(d => d.FechaHoraParada ?? d.FechaHoraCreacion)
+            .Select(d => DetencionDto(d, tp, momento))
+            .ToList();
+        return dto;
     }
+
+    private DetencionTurnoDto DetencionDto(Detencion d, TurnoProduccion tp, DateTimeOffset momento)
+    {
+        var cuenta = DetencionIndicadores.Cuenta(d);
+        return new DetencionTurnoDto
+        {
+            DetencionId = d.DetencionId,
+            Codigo = d.Codigo,
+            FechaHoraParada = HoraPlanta.En(d.FechaHoraParada, _zonaPlanta),
+            FechaHoraArranque = HoraPlanta.En(d.FechaHoraArranque ?? d.FechaHoraArranqueDetectada, _zonaPlanta),
+            MinutosEfectivos = d.MinutosEfectivos,
+            SegundosDetectados = DetencionCamaraReglas.SegundosDetectados(d, tp, momento),
+            TipoFallaNombre = d.TipoFalla?.Nombre,
+            EquipoNombre = d.Equipo?.Nombre,
+            DetalleFallaNombre = d.DetalleFalla?.Nombre,
+            Descripcion = d.Descripcion,
+            EstadoActual = d.EstadoActual.ToString(),
+            EstadoActualDescripcion = d.EstadoActual.ObtenerDescripcion(),
+            OrigenRegistro = d.OrigenRegistro.ToString(),
+            PendienteDeclaracion = d.EsPendienteDeclaracion,
+            Cuenta = cuenta,
+            Programada = !cuenta && !d.EsPendienteDeclaracion,
+            VieneDelTurnoAnterior = d.VieneDelTurnoAnterior
+        };
+    }
+
+    /// <summary>T-1143 (punto 4): campo obsoleto de una magnitud que la línea no tiene (sin cámara oficial).</summary>
+    private static MagnitudTramoDto MagnitudSinCamara(string magnitud) => new()
+    {
+        Magnitud = magnitud,
+        EstadoReal = EstadoIndicador.SinDatos,
+        TieneCamaraOficial = false
+    };
 
     private MagnitudTramoDto MagnitudDto(MagnitudCalculada m) => new()
     {
@@ -434,22 +495,11 @@ public class IndicadoresService : IIndicadoresService
         var agrupar = string.IsNullOrWhiteSpace(filtro.Agrupar) ? AgrupacionIndicadores.Turno : filtro.Agrupar.Trim().ToLowerInvariant();
         if (!AgrupacionIndicadores.Todas.Contains(agrupar))
             return Result<PresupuestoRealDto>.Failure("VALIDATION", "agrupar tiene que ser turno, dia, producto o linea.");
-        if (filtro.Desde == default || filtro.Hasta == default)
-            return Result<PresupuestoRealDto>.Failure("VALIDATION", "Indicá desde y hasta (fecha de producción).");
-        if (filtro.Hasta < filtro.Desde)
-            return Result<PresupuestoRealDto>.Failure("VALIDATION", "La fecha hasta no puede ser anterior a la fecha desde.");
-        if (filtro.Hasta.DayNumber - filtro.Desde.DayNumber + 1 > DiasMaximos)
-            return Result<PresupuestoRealDto>.Failure("VALIDATION", $"El período no puede pasar de {DiasMaximos} días.");
+        if (ValidarPeriodo(filtro) is { } error)
+            return Result<PresupuestoRealDto>.Failure("VALIDATION", error);
 
-        var turnos = await _unitOfWork.TurnosProduccion.GetPorFechasAsync(
-            filtro.Desde, filtro.Hasta, filtro.LineaId is { } l ? [l] : null, cancellationToken);
         var productoId = filtro.ProductoMaestroId;
-        if (productoId != null)
-            turnos = turnos.Where(t => t.Productos.Any(p => !p.Anulado && p.ProductoMaestroId == productoId)).ToList();
-        var ordenados = turnos
-            .OrderBy(t => t.FechaProduccion).ThenBy(t => t.Linea?.Orden).ThenBy(t => t.Linea?.Nombre)
-            .ThenBy(t => t.Turno?.Orden).ThenBy(t => t.Turno?.HoraInicio)
-            .ToList();
+        var ordenados = await TurnosDelFiltroAsync(filtro, cancellationToken);
         var ahora = _ahora();
         var calculados = await CalcularAsync(ordenados, ahora, cancellationToken);
 
@@ -464,7 +514,8 @@ public class IndicadoresService : IIndicadoresService
             LineaId = filtro.LineaId,
             ProductoMaestroId = productoId,
             Agrupar = agrupar,
-            CalculadoEn = HoraPlanta.En(ahora, _zonaPlanta)!.Value
+            CalculadoEn = HoraPlanta.En(ahora, _zonaPlanta)!.Value,
+            Magnitudes = MagnitudesDe(calculados).ToList()
         };
 
         switch (agrupar)
@@ -528,5 +579,31 @@ public class IndicadoresService : IIndicadoresService
 
         dto.Total = Fila("total", "Total", calculados, delProducto, sinProducto, productoId == null);
         return Result<PresupuestoRealDto>.Success(dto);
+    }
+
+    /// <summary>Motivo por el que el período no sirve (o null).</summary>
+    private static string? ValidarPeriodo(IndicadoresProduccionFiltro filtro)
+    {
+        if (filtro.Desde == default || filtro.Hasta == default)
+            return "Indicá desde y hasta (fecha de producción).";
+        if (filtro.Hasta < filtro.Desde)
+            return "La fecha hasta no puede ser anterior a la fecha desde.";
+        if (filtro.Hasta.DayNumber - filtro.Desde.DayNumber + 1 > DiasMaximos)
+            return $"El período no puede pasar de {DiasMaximos} días.";
+        return null;
+    }
+
+    /// <summary>Los turnos del filtro (con su producto, si se pide), en el orden de la grilla: fecha, línea, turno.</summary>
+    private async Task<List<TurnoProduccion>> TurnosDelFiltroAsync(IndicadoresProduccionFiltro filtro, CancellationToken cancellationToken)
+    {
+        var turnos = await _unitOfWork.TurnosProduccion.GetPorFechasAsync(
+            filtro.Desde, filtro.Hasta, filtro.LineaId is { } l ? [l] : null, cancellationToken);
+        var productoId = filtro.ProductoMaestroId;
+        if (productoId != null)
+            turnos = turnos.Where(t => t.Productos.Any(p => !p.Anulado && p.ProductoMaestroId == productoId)).ToList();
+        return turnos
+            .OrderBy(t => t.FechaProduccion).ThenBy(t => t.Linea?.Orden).ThenBy(t => t.Linea?.Nombre)
+            .ThenBy(t => t.Turno?.Orden).ThenBy(t => t.Turno?.HoraInicio)
+            .ToList();
     }
 }

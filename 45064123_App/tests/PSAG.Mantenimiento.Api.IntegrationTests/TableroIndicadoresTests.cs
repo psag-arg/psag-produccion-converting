@@ -209,20 +209,24 @@ public class TableroIndicadoresTests : IDisposable
         Assert.Equal(_sh50.Nombre, p.ProductoNombre);
         Assert.Equal([_sh30.Nombre, _sh50.Nombre], p.Productos);
 
-        Assert.Equal("MANGAS", p.Mangas.Magnitud);
-        Assert.Equal(8400m, p.Mangas.ObjetivoTurno);
-        Assert.Equal(5040m, p.Mangas.ObjetivoALaHora);
-        Assert.Equal("OK", p.Mangas.Estado);
-        Assert.NotNull(p.Mangas.Real);
-        Assert.Equal(TableroIndicadoresReglas.Porcentaje(p.Mangas.Real, 8400m), p.Mangas.PorcentajeTurno);
-        Assert.Equal("AMARILLO", p.Mangas.Nivel);
+        // T-1143 (punto 4): una barra por magnitud con cámara oficial; la línea sólo tiene la de mangas.
+        var mangas = Assert.Single(p.Barras);
+        Assert.Equal("MANGAS", mangas.Magnitud);
+        Assert.Equal(8400m, mangas.ObjetivoTurno);
+        Assert.Equal(5040m, mangas.ObjetivoALaHora);
+        Assert.Equal("OK", mangas.Estado);
+        Assert.NotNull(mangas.Real);
+        Assert.Equal(TableroIndicadoresReglas.Porcentaje(mangas.Real, 8400m), mangas.PorcentajeTurno);
+        Assert.Equal("AMARILLO", mangas.Nivel);
 
-        // Bolsones: objetivo 6.500 × 3/8 + 4.700 × 5/8 = 5.375; sin cámara ni carga manual: "Sin datos", nunca 0 %
-        Assert.Equal(5375m, p.Bolsones.ObjetivoTurno);
+        // Bolsones sin cámara oficial: no hay barra (antes: objetivo 5.375 y "Sin datos"). El campo obsoleto, sin datos.
+#pragma warning disable CS0618
+        Assert.Null(p.Bolsones.ObjetivoTurno);
         Assert.Null(p.Bolsones.Real);
-        Assert.Null(p.Bolsones.PorcentajeTurno);
         Assert.Equal("SIN_DATOS", p.Bolsones.Estado);
         Assert.Equal("SIN_DATO", p.Bolsones.Nivel);
+        Assert.Equal(8400m, p.Mangas.ObjetivoTurno);
+#pragma warning restore CS0618
     }
 
     [Fact]

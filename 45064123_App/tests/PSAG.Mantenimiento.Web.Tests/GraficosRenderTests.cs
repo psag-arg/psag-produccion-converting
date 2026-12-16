@@ -46,8 +46,11 @@ public class GraficosRenderTests
             {
                 ProductoNombre = "HIGIÉNICO SH 30 mts x 4 – PH1 20",
                 Productos = ["HIGIÉNICO SH 30 mts x 4 – PH1 20"],
-                Mangas = new BarraProduccionDto { Magnitud = "MANGAS", Real = 5000, ObjetivoTurno = 11200, ObjetivoALaHora = 6000, PorcentajeTurno = 44.6m, Estado = "OK", Nivel = "VERDE" },
-                Bolsones = new BarraProduccionDto { Magnitud = "BOLSONES", ObjetivoTurno = 6500, Estado = "SIN_DATOS", Nivel = "SIN_DATO" }
+                Barras =
+                [
+                    new BarraProduccionDto { Magnitud = "MANGAS", Real = 5000, ObjetivoTurno = 11200, ObjetivoALaHora = 6000, PorcentajeTurno = 44.6m, Estado = "OK", Nivel = "VERDE" },
+                    new BarraProduccionDto { Magnitud = "BOLSONES", ObjetivoTurno = 6500, Estado = "SIN_DATOS", Nivel = "SIN_DATO" }
+                ]
             }
         });
         Assert.Contains("Obj: 11.200 mangas", html.Replace(",", "."));

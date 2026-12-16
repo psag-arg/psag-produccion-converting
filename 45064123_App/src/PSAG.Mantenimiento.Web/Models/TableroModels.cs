@@ -121,14 +121,18 @@ public class EficienciaTableroDto
     public decimal? PorcentajeTurno { get; set; }
     public decimal UmbralRojo { get; set; }
     public decimal UmbralVerde { get; set; }
+
+    /// <summary>T-1143 (punto 4): la línea no tiene cámara oficial de mangas (eficiencia sin datos).</summary>
+    public bool SinCamaraOficial { get; set; }
 }
 
 public class ProduccionTableroDto
 {
     public string? ProductoNombre { get; set; }
     public List<string> Productos { get; set; } = [];
-    public BarraProduccionDto Mangas { get; set; } = new();
-    public BarraProduccionDto Bolsones { get; set; } = new();
+
+    /// <summary>T-1143 (punto 4 / N5): una barra por magnitud con cámara oficial de la línea, en orden.</summary>
+    public List<BarraProduccionDto> Barras { get; set; } = [];
 }
 
 public class BarraProduccionDto

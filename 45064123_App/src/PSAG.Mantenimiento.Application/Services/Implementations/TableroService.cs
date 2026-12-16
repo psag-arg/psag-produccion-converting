@@ -240,22 +240,27 @@ public class TableroService : ITableroService
         return Result<TableroTurnoDto>.Success(dto);
     }
 
-    /// <summary>T-805: el objetivo del turno y el de a la hora salen de los indicadores (una sola regla, mismo "ahora").</summary>
+    /// <summary>
+    /// T-805: el objetivo del turno y el de a la hora salen de los indicadores (una sola regla, mismo "ahora").
+    /// T-1143 (punto 4): la eficiencia es la de MANGAS (<see cref="IndicadoresTurnoDto.Eficiencia"/>); sin cámara oficial de
+    /// mangas queda sin datos y lo dice (<see cref="EficienciaTableroDto.SinCamaraOficial"/>).
+    /// </summary>
     private static EficienciaTableroDto Eficiencia(IndicadoresTurnoDto ind)
     {
-        var objetivoTurno = ind.Mangas.ObjetivoTurno;
+        var e = ind.Eficiencia;
         return new EficienciaTableroDto
         {
-            Porcentaje = ind.Eficiencia.Porcentaje,
-            Estado = ind.Eficiencia.Estado,
-            Nivel = TableroIndicadoresReglas.NivelEficiencia(ind.Eficiencia.Estado == EstadoIndicador.Ok ? ind.Eficiencia.Porcentaje : null),
-            Provisorio = ind.Eficiencia.Provisorio,
-            Real = ind.Mangas.Real,
-            ObjetivoALaHora = ind.Mangas.Objetivo,
-            ObjetivoTurno = objetivoTurno,
-            PorcentajeTurno = TableroIndicadoresReglas.Porcentaje(ind.Mangas.Real, objetivoTurno),
+            Porcentaje = e.Porcentaje,
+            Estado = e.Estado,
+            Nivel = TableroIndicadoresReglas.NivelEficiencia(e.Estado == EstadoIndicador.Ok ? e.Porcentaje : null),
+            Provisorio = e.Provisorio,
+            Real = e.Real,
+            ObjetivoALaHora = e.Objetivo,
+            ObjetivoTurno = e.ObjetivoTurno,
+            PorcentajeTurno = TableroIndicadoresReglas.Porcentaje(e.Real, e.ObjetivoTurno),
             UmbralRojo = TableroIndicadoresReglas.EficienciaRojoDebajoDe,
-            UmbralVerde = TableroIndicadoresReglas.EficienciaVerdeArribaDe
+            UmbralVerde = TableroIndicadoresReglas.EficienciaVerdeArribaDe,
+            SinCamaraOficial = e.SinCamaraOficial
         };
     }
 
@@ -280,13 +285,20 @@ public class TableroService : ITableroService
         }
 
         var vigente = ind.Tramos.LastOrDefault(t => t.Abierto) ?? ind.Tramos.LastOrDefault();
+        // T-1143 (punto 4 / N5): una barra por magnitud de la lista (las de las cámaras oficiales de la línea).
+        var barras = ind.Produccion.Select(Barra).ToList();
+        BarraProduccionDto Obsoleta(string magnitud) =>
+            barras.FirstOrDefault(b => b.Magnitud == magnitud) ?? Barra(ComparacionProduccionDto.SinCamara(magnitud));
         return new ProduccionTableroDto
         {
             ProductoNombre = vigente?.ProductoNombre,
             Productos = ind.Tramos.Select(t => t.ProductoNombre).Where(n => !string.IsNullOrEmpty(n))
                 .Aggregate(new List<string>(), (l, n) => { if (l.Count == 0 || l[^1] != n) l.Add(n); return l; }),
-            Mangas = Barra(ind.Mangas),
-            Bolsones = Barra(ind.Bolsones)
+            Barras = barras,
+#pragma warning disable CS0618 // T-1143: los campos obsoletos se siguen llenando durante una versión
+            Mangas = Obsoleta(MagnitudProduccion.Mangas),
+            Bolsones = Obsoleta(MagnitudProduccion.Bolsones)
+#pragma warning restore CS0618
         };
     }
 

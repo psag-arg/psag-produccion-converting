@@ -131,7 +131,10 @@ public static class ProduccionUi
         if (!abierto)
             partes.Add(TextoEstado(t.Estado));
         if (ind != null)
-            partes.Add($"{TextoEficienciaBarra(ind.Eficiencia, abierto)} {TextoMangasBarra(ind.Mangas, abierto)}");
+            // T-1143 (punto 4): la eficiencia es la de mangas; sin cámara oficial de mangas, lo dice.
+            partes.Add(ind.Eficiencia.SinCamaraOficial
+                ? $"{TextoEficienciaBarra(ind.Eficiencia, abierto)} (sin cámara oficial de mangas)"
+                : $"{TextoEficienciaBarra(ind.Eficiencia, abierto)} {TextoMangasBarra(ind.Eficiencia, abierto)}");
         return partes;
     }
 

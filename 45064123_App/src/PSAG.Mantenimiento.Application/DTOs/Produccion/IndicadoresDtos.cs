@@ -101,6 +101,21 @@ public class ComparacionProduccionDto
 
     /// <summary>Tramos (o turnos sin producto) sin objetivo.</summary>
     public int TramosSinObjetivo { get; set; }
+
+    /// <summary>
+    /// T-1143 (punto 4) · Ninguna línea de la fila tiene cámara oficial de esta magnitud (Activo + Habilitada + Cuenta +
+    /// CuentaProduccionOficial). Pasa en la Eficiencia (MANGAS) de una línea sin cámara oficial de mangas: SIN_DATOS, y la
+    /// pantalla lo dice; y en los campos obsoletos Mangas/Bolsones cuando la magnitud no está en la lista.
+    /// </summary>
+    public bool SinCamaraOficial { get; set; }
+
+    /// <summary>T-1143 (punto 4): la magnitud sin cámara oficial (SIN_DATOS, sin objetivo ni real).</summary>
+    public static ComparacionProduccionDto SinCamara(string magnitud) => new()
+    {
+        Magnitud = magnitud,
+        Estado = EstadoIndicador.SinDatos,
+        SinCamaraOficial = true
+    };
 }
 
 /// <summary>Una magnitud de un tramo: objetivo prorrateado, real y de dónde sale.</summary>
@@ -148,10 +163,21 @@ public class TramoIndicadorDto
     public int MinutosTurnoReferencia { get; set; }
     public decimal? MetrosPorManga { get; set; }
 
+    /// <summary>
+    /// T-1143 (punto 4 / N5) · Una por magnitud con cámara oficial de la línea (Activo + Habilitada + Cuenta +
+    /// CuentaProduccionOficial), en el orden de MagnitudProduccion.Todas. MANGAS y BOLSONES con su objetivo; las demás, sin.
+    /// </summary>
+    public List<MagnitudTramoDto> Magnitudes { get; set; } = [];
+
+    /// <summary>OBSOLETO (T-1143, una versión): usar <see cref="Magnitudes"/>. Sin cámara oficial de mangas, vacío (SIN_DATOS).</summary>
+    [Obsolete("T-1143: usar Magnitudes (lista por magnitud). Se quita en la versión siguiente.")]
     public MagnitudTramoDto Mangas { get; set; } = new();
+
+    /// <summary>OBSOLETO (T-1143, una versión): usar <see cref="Magnitudes"/>.</summary>
+    [Obsolete("T-1143: usar Magnitudes (lista por magnitud). Se quita en la versión siguiente.")]
     public MagnitudTramoDto Bolsones { get; set; } = new();
 
-    /// <summary>Eficiencia del tramo (mangas).</summary>
+    /// <summary>Eficiencia del tramo (mangas). Sin cámara oficial de mangas: SIN_DATOS con SinCamaraOficial.</summary>
     public ComparacionProduccionDto Eficiencia { get; set; } = new();
 
     /// <summary>m/min de corrida del tramo (cámara oficial de mangas, rangos de 3 min de corrida, T-1115).</summary>
@@ -198,10 +224,24 @@ public class IndicadoresTurnoDto
     /// <summary>Turno sin tramos de producto: "sin objetivo".</summary>
     public bool ACompletar { get; set; }
 
+    /// <summary>
+    /// T-1143 (punto 4 / N5) · Producción por magnitud: una por cada cámara oficial de la línea (Activo + Habilitada +
+    /// Cuenta + CuentaProduccionOficial), en el orden de MagnitudProduccion.Todas. Objetivo sólo MANGAS y BOLSONES.
+    /// </summary>
+    public List<ComparacionProduccionDto> Produccion { get; set; } = [];
+
+    /// <summary>OBSOLETO (T-1143, una versión): usar <see cref="Produccion"/>. Sin cámara oficial, SIN_DATOS con SinCamaraOficial.</summary>
+    [Obsolete("T-1143: usar Produccion (lista por magnitud). Se quita en la versión siguiente.")]
     public ComparacionProduccionDto Mangas { get; set; } = new();
+
+    /// <summary>OBSOLETO (T-1143, una versión): usar <see cref="Produccion"/>.</summary>
+    [Obsolete("T-1143: usar Produccion (lista por magnitud). Se quita en la versión siguiente.")]
     public ComparacionProduccionDto Bolsones { get; set; } = new();
 
-    /// <summary>= Mangas (Σ real ÷ Σ objetivo prorrateado).</summary>
+    /// <summary>
+    /// = la de MANGAS (Σ real ÷ Σ objetivo prorrateado). T-1143: sin cámara oficial de mangas, SIN_DATOS con
+    /// SinCamaraOficial (la pantalla dice por qué).
+    /// </summary>
     public ComparacionProduccionDto Eficiencia { get; set; } = new();
 
     public decimal? VelocidadMetrosMinuto { get; set; }
@@ -307,8 +347,21 @@ public class FilaPresupuestoRealDto
     public int? MinutosParadaQueCuentan { get; set; }
     public decimal? Indisponibilidad { get; set; }
 
+    /// <summary>
+    /// T-1143 (punto 4 / N5) · Producción por magnitud: las magnitudes con cámara oficial en alguna línea de la fila (cada
+    /// una suma sólo los turnos de las líneas que la tienen), en el orden de MagnitudProduccion.Todas.
+    /// </summary>
+    public List<ComparacionProduccionDto> Produccion { get; set; } = [];
+
+    /// <summary>OBSOLETO (T-1143, una versión): usar <see cref="Produccion"/>.</summary>
+    [Obsolete("T-1143: usar Produccion (lista por magnitud). Se quita en la versión siguiente.")]
     public ComparacionProduccionDto Mangas { get; set; } = new();
+
+    /// <summary>OBSOLETO (T-1143, una versión): usar <see cref="Produccion"/>.</summary>
+    [Obsolete("T-1143: usar Produccion (lista por magnitud). Se quita en la versión siguiente.")]
     public ComparacionProduccionDto Bolsones { get; set; } = new();
+
+    /// <summary>MANGAS de la fila; sin cámara oficial de mangas en ninguna línea, SIN_DATOS con SinCamaraOficial.</summary>
     public ComparacionProduccionDto Eficiencia { get; set; } = new();
     public decimal? VelocidadMetrosMinuto { get; set; }
 
@@ -332,6 +385,10 @@ public class PresupuestoRealDto
     public int? LineaId { get; set; }
     public int? ProductoMaestroId { get; set; }
     public string Agrupar { get; set; } = AgrupacionIndicadores.Turno;
+
+    /// <summary>T-1143 (punto 4 / N5) · Las columnas de producción: magnitudes de todas las filas, en orden.</summary>
+    public List<string> Magnitudes { get; set; } = [];
+
     public List<FilaPresupuestoRealDto> Filas { get; set; } = [];
     public FilaPresupuestoRealDto Total { get; set; } = new();
 }

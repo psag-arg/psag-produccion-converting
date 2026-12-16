@@ -134,6 +134,9 @@ public class EficienciaTableroDto
     public decimal? PorcentajeTurno { get; set; }
     public decimal UmbralRojo { get; set; }
     public decimal UmbralVerde { get; set; }
+
+    /// <summary>T-1143 (punto 4): la línea no tiene cámara oficial de mangas; la eficiencia queda sin datos y se dice por qué.</summary>
+    public bool SinCamaraOficial { get; set; }
 }
 
 public class ProduccionTableroDto
@@ -144,7 +147,18 @@ public class ProduccionTableroDto
     /// <summary>Todos los productos del turno, en orden (más de uno = hubo cambio de producto).</summary>
     public List<string> Productos { get; set; } = [];
 
+    /// <summary>
+    /// T-1143 (punto 4 / N5) · Una barra por magnitud con cámara oficial de la línea (Activo + Habilitada + Cuenta +
+    /// CuentaProduccionOficial), en el orden de MagnitudProduccion.Todas. Las que no son MANGAS ni BOLSONES, sin objetivo.
+    /// </summary>
+    public List<BarraProduccionDto> Barras { get; set; } = [];
+
+    /// <summary>OBSOLETO (T-1143, una versión): usar <see cref="Barras"/>.</summary>
+    [Obsolete("T-1143: usar Barras (lista por magnitud). Se quita en la versión siguiente.")]
     public BarraProduccionDto Mangas { get; set; } = new();
+
+    /// <summary>OBSOLETO (T-1143, una versión): usar <see cref="Barras"/>.</summary>
+    [Obsolete("T-1143: usar Barras (lista por magnitud). Se quita en la versión siguiente.")]
     public BarraProduccionDto Bolsones { get; set; } = new();
 }
 

@@ -52,8 +52,40 @@ public sealed record VelocidadTramo(decimal Mangas, decimal MinutosCorrida, deci
 /// </summary>
 public static class IndicadoresProduccionCalculador
 {
-    /// <summary>Magnitudes con presupuesto (PRD_ParametrosLineaProducto): mangas y bolsones.</summary>
+    /// <summary>
+    /// Magnitudes con presupuesto (PRD_ParametrosLineaProducto): mangas y bolsones. T-1143 (punto 4): sólo dicen cuáles
+    /// TIENEN objetivo; qué magnitudes se muestran lo deciden las cámaras oficiales (<see cref="MagnitudesVisibles"/>).
+    /// </summary>
     public static readonly IReadOnlyList<string> MagnitudesConPresupuesto = [MagnitudProduccion.Mangas, MagnitudProduccion.Bolsones];
+
+    /// <summary>
+    /// T-1143 (punto 4 / N5) · Objetivo por turno (snapshot del tramo) de una magnitud: MANGAS y BOLSONES, el suyo;
+    /// cualquier otra (ROLLOS, PAQUETES, PALLETS o una nueva), null = SIN_OBJETIVO. Corrige el ternario viejo que le daba
+    /// el objetivo de bolsones a cualquier magnitud que no fuera mangas.
+    /// </summary>
+    public static int? ObjetivoTurnoMagnitud(string magnitud, int? mangasObjetivoTurno, int? bolsonesObjetivoTurno) => magnitud switch
+    {
+        MagnitudProduccion.Mangas => mangasObjetivoTurno,
+        MagnitudProduccion.Bolsones => bolsonesObjetivoTurno,
+        _ => null
+    };
+
+    /// <summary>
+    /// T-1143 (punto 4 / N5) · Magnitudes que se muestran: las de las cámaras oficiales de producción
+    /// (<see cref="CamaraReglas.EsOficialDeProduccion"/>), sin repetir, en el orden de <see cref="MagnitudProduccion.Todas"/>
+    /// (MANGAS, ROLLOS, PAQUETES, BOLSONES, PALLETS) y después cualquier otra por nombre. La regla es igual para todas:
+    /// sin cámara oficial de mangas, MANGAS no se muestra.
+    /// </summary>
+    public static IReadOnlyList<string> MagnitudesVisibles(IEnumerable<string?> magnitudesConCamaraOficial)
+    {
+        var presentes = magnitudesConCamaraOficial
+            .Where(m => !string.IsNullOrWhiteSpace(m))
+            .Select(m => m!.Trim().ToUpperInvariant())
+            .ToHashSet();
+        return MagnitudProduccion.Todas.Where(presentes.Contains)
+            .Concat(presentes.Where(m => !MagnitudProduccion.Todas.Contains(m)).OrderBy(m => m, StringComparer.Ordinal))
+            .ToList();
+    }
 
     /// <summary>Objetivo prorrateado del tramo; null si el parámetro no tiene objetivo para la magnitud (o referencia inválida).</summary>
     public static decimal? ObjetivoTramo(int? objetivoTurno, int minutosTurnoReferencia, decimal minutosTramo)

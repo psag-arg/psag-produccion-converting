@@ -33,16 +33,27 @@
     <div class="fw-bold lh-1 kpi-numero eficiencia-numero @TableroUi.ClaseNumero(nivel)" data-testid="eficiencia-valor">
         @GraficosUi.TextoPorcentaje(e.Porcentaje, e.Estado)
     </div>
-    <div class="text-body-secondary mt-1">
-        Real @TableroUi.TextoReal(e.Real) · Obj. a la hora @TableroUi.TextoObjetivo(e.ObjetivoALaHora)
-    </div>
+    @if (e.SinCamaraOficial)
+    {
+        @* T-1143 (punto 4): la eficiencia es de mangas; sin cámara oficial de mangas no hay con qué medirla. *@
+        <div class="text-body-secondary mt-1" data-testid="eficiencia-sin-camara">@EficienciaUi.TextoSinCamaraMangas</div>
+    }
+    else
+    {
+        <div class="text-body-secondary mt-1">
+            Real @TableroUi.TextoReal(e.Real) · Obj. a la hora @TableroUi.TextoObjetivo(e.ObjetivoALaHora)
+        </div>
+    }
     @if (e.Provisorio && e.Estado == "OK")
     {
         <div class="small text-body-secondary" data-testid="eficiencia-provisoria">Provisoria (turno en curso)</div>
     }
-    <div class="small text-body-secondary" data-testid="eficiencia-turno">
-        Obj. del turno: @TableroUi.TextoObjetivo(e.ObjetivoTurno) mangas@(e.PorcentajeTurno is { } pt ? $" · avance {GraficosUi.TextoPorcentaje(pt)}" : "")
-    </div>
+    @if (!e.SinCamaraOficial)
+    {
+        <div class="small text-body-secondary" data-testid="eficiencia-turno">
+            Obj. del turno: @TableroUi.TextoObjetivo(e.ObjetivoTurno) mangas@(e.PorcentajeTurno is { } pt ? $" · avance {GraficosUi.TextoPorcentaje(pt)}" : "")
+        </div>
+    }
 </div>
 
 @code {

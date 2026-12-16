@@ -1,16 +1,20 @@
-@* T-770 · Detalle del tablero: presupuesto vs. real por tramo de producto del turno (lo calcula la API). *@
+@* T-770 · Detalle del tablero: presupuesto vs. real por tramo de producto del turno (lo calcula la API).
+   T-1143 (punto 4 / N5): una columna por magnitud con cámara oficial de la línea (la lista de la API); las que no tienen
+   presupuesto, sólo el real. La eficiencia sigue siendo de mangas (sin cámara oficial de mangas, "Sin datos"). *@
 @using PSAG.Mantenimiento.Web.Models
 
 <h5 class="mt-3">Por producto</h5>
 <div class="table-responsive">
-    <table class="table align-middle">
+    <table class="table align-middle" data-testid="tabla-tramos">
         <thead>
             <tr>
                 <th>Producto</th>
                 <th>Desde–hasta</th>
-                <th class="text-end">Mangas real / obj.</th>
+                @foreach (var m in Magnitudes)
+                {
+                    <th class="text-end">@EficienciaUi.Titulo(m) @(EficienciaUi.TienePresupuesto(m) ? "real / obj." : "real")</th>
+                }
                 <th class="text-end">Eficiencia</th>
-                <th class="text-end">Bolsones real / obj.</th>
                 <th class="text-end">Velocidad</th>
             </tr>
         </thead>
@@ -20,15 +24,17 @@
                 <tr class="@(t.Abierto ? "table-active" : "")">
                     <td>@t.ProductoNombre</td>
                     <td>@t.Desde.ToString("HH:mm")–@(t.Hasta?.ToString("HH:mm") ?? "ahora")</td>
-                    <td class="text-end">@TableroUi.TextoReal(t.Mangas.Real) / @TableroUi.TextoObjetivo(t.Mangas.Objetivo)</td>
+                    @foreach (var m in Magnitudes)
+                    {
+                        <td class="text-end" data-testid="tramo-@m">@TextoMagnitud(t, m)</td>
+                    }
                     <td class="text-end fw-bold @TableroUi.ClaseNumero(TableroUi.NivelEficiencia(t.Eficiencia))">@TableroUi.TextoEficiencia(t.Eficiencia)</td>
-                    <td class="text-end">@(t.Bolsones.Real == null && t.Bolsones.Objetivo == null ? EficienciaUi.TextoSinDatos : $"{TableroUi.TextoReal(t.Bolsones.Real)} / {TableroUi.TextoObjetivo(t.Bolsones.Objetivo)}")</td>
                     <td class="text-end">@EficienciaUi.TextoVelocidad(t.VelocidadMetrosMinuto)</td>
                 </tr>
             }
             @if (Tramos.Count == 0)
             {
-                <tr><td colspan="6" class="text-center text-muted">Turno sin producto: elegilo desde la barra (Cambiar producto).</td></tr>
+                <tr><td colspan="@(4 + Magnitudes.Count)" class="text-center text-muted">Turno sin producto: elegilo desde la barra (Cambiar producto).</td></tr>
             }
         </tbody>
     </table>
@@ -36,4 +42,17 @@
 
 @code {
     [Parameter, EditorRequired] public List<TramoIndicadorDto> Tramos { get; set; } = [];
+
+    /// <summary>Las magnitudes de los tramos (todas las del turno son las mismas: las de la línea), en el orden de la API.</summary>
+    private List<string> Magnitudes => Tramos.SelectMany(t => t.Magnitudes.Select(m => m.Magnitud)).Distinct().ToList();
+
+    private static string TextoMagnitud(TramoIndicadorDto t, string magnitud)
+    {
+        var m = t.Magnitudes.FirstOrDefault(x => x.Magnitud == magnitud);
+        if (m == null)
+            return "-";
+        return EficienciaUi.TienePresupuesto(magnitud)
+            ? $"{TableroUi.TextoReal(m.Real)} / {TableroUi.TextoObjetivo(m.Objetivo)}"
+            : TableroUi.TextoReal(m.Real);
+    }
 }

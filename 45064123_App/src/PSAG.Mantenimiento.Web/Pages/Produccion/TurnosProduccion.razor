@@ -485,8 +485,15 @@
             {
                 <div class="d-flex flex-wrap gap-3 my-1">
                     <span>Eficiencia: <strong class="@EficienciaUi.ClasePorcentaje(d.Eficiencia)">@EficienciaUi.TextoPorcentaje(d.Eficiencia)</strong></span>
-                    <span>Mangas: @EficienciaUi.TextoReal(d.Mangas) de @EficienciaUi.TextoObjetivo(d.Mangas)</span>
-                    <span>Bolsones: @EficienciaUi.TextoReal(d.Bolsones) de @EficienciaUi.TextoObjetivo(d.Bolsones)</span>
+                    @if (d.Eficiencia.SinCamaraOficial)
+                    {
+                        <span class="text-muted">(@EficienciaUi.TextoSinCamaraMangas)</span>
+                    }
+                    @* T-1143 (punto 4 / N5): una por magnitud con cámara oficial de la línea; sin presupuesto, sólo el real. *@
+                    @foreach (var c in d.Produccion)
+                    {
+                        <span>@EficienciaUi.Titulo(c.Magnitud): @EficienciaUi.TextoReal(c)@(EficienciaUi.TienePresupuesto(c.Magnitud) ? $" de {EficienciaUi.TextoObjetivo(c)}" : "")</span>
+                    }
                     <span>Velocidad: @EficienciaUi.TextoVelocidad(d.VelocidadMetrosMinuto)</span>
                     <span title="Detenciones que cuentan ÷ minutos programados">
                         Indisponibilidad: @(d.Indisponibilidad is { } i ? $"{i:N1} %" : "-") (@EficienciaUi.Minutos(d.MinutosParadaQueCuentan) de parada)
@@ -509,12 +516,12 @@
                             <tbody>
                                 @foreach (var tramo in d.Tramos)
                                 {
-                                    @foreach (var m in new[] { tramo.Mangas, tramo.Bolsones })
+                                    @foreach (var m in tramo.Magnitudes)
                                     {
                                         var acciones = ProduccionUi.AccionesProduccion(tramo.Abierto, m);
                                         <tr>
                                             <td>@tramo.ProductoNombre <span class="text-muted">@tramo.Desde.ToString("HH:mm")–@(tramo.Hasta?.ToString("HH:mm") ?? "…")</span></td>
-                                            <td>@CamarasUi.Unidad(m.Magnitud) @if (!m.TieneCamaraOficial) { <span class="text-muted" title="La línea no tiene cámara oficial de esta magnitud">(sin cámara)</span> }</td>
+                                            <td>@CamarasUi.Unidad(m.Magnitud)</td>
                                             <td class="text-end">@(m.Objetivo is { } o ? EficienciaUi.Numero(o) : EficienciaUi.TextoSinObjetivo)</td>
                                             <td class="text-end">@(tramo.Abierto ? ProduccionUi.TextoCantidad(m.Real) : ProduccionUi.TextoCantidad(m.Vigente?.CantidadCamara))</td>
                                             <td class="text-end">

@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using System.Text.RegularExpressions;
 using PSAG.Mantenimiento.Domain.Entities;
 using PSAG.Mantenimiento.Domain.Enums;
@@ -20,6 +21,19 @@ public static partial class CamaraReglas
     /// <summary>Último dato recibido: verde hasta 5 min, amarillo hasta 30 min, rojo después (o nunca).</summary>
     public const int MinutosUltimoDatoVerde = 5;
     public const int MinutosUltimoDatoAmarillo = 30;
+
+    /// <summary>
+    /// T-1143 (punto 4 / N5) · Cámara oficial de producción: Activo + Habilitada + Cuenta + CuentaProduccionOficial. Es la
+    /// regla de qué magnitudes se muestran (indicadores, tablero, Presupuesto vs. real, Excel) y de qué cámaras graban la
+    /// producción oficial de los tramos (antes no miraba Habilitada). Cuenta = 1 ya lo exige un CHECK de la base.
+    /// </summary>
+    public static readonly Expression<Func<Camara, bool>> EsOficialDeProduccionExpr =
+        c => c.Activo && c.Habilitada && c.Cuenta && c.CuentaProduccionOficial;
+
+    private static readonly Func<Camara, bool> EsOficialDeProduccionFn = EsOficialDeProduccionExpr.Compile();
+
+    /// <summary>Ver <see cref="EsOficialDeProduccionExpr"/>.</summary>
+    public static bool EsOficialDeProduccion(Camara c) => EsOficialDeProduccionFn(c);
 
     /// <summary>Normaliza un texto de catálogo (mayúsculas, sin espacios al borde; vacío = null).</summary>
     public static string? Normalizar(string? valor) =>

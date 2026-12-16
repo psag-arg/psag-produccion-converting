@@ -49,6 +49,34 @@ public static class EficienciaUi
         _ => "text-muted"
     };
 
+    // ===================== T-1143 (punto 4 / N5): producción por lista de magnitudes =====================
+
+    /// <summary>"La eficiencia es de mangas": la línea (o ninguna línea de la fila) no tiene cámara oficial de mangas.</summary>
+    public const string TextoSinCamaraMangas = "La línea no tiene cámara oficial de mangas";
+
+    /// <summary>
+    /// Magnitudes con presupuesto (las únicas con columna de objetivo y %): espejo de
+    /// IndicadoresProduccionCalculador.MagnitudesConPresupuesto de la API. Las demás van sin objetivo.
+    /// </summary>
+    public static readonly IReadOnlyList<string> MagnitudesConPresupuesto = ["MANGAS", "BOLSONES"];
+
+    public static bool TienePresupuesto(string magnitud) => MagnitudesConPresupuesto.Contains(magnitud);
+
+    /// <summary>"Mangas", "Bolsones", "Pallets"... (la unidad con mayúscula inicial).</summary>
+    public static string Titulo(string magnitud)
+    {
+        var unidad = CamarasUi.Unidad(magnitud);
+        return unidad == "-" ? magnitud : char.ToUpperInvariant(unidad[0]) + unidad[1..];
+    }
+
+    /// <summary>La de esa magnitud, o null si la fila no la tiene (ninguna de sus líneas tiene esa cámara oficial).</summary>
+    public static ComparacionProduccionDto? DeMagnitud(IEnumerable<ComparacionProduccionDto> produccion, string magnitud) =>
+        produccion.FirstOrDefault(p => p.Magnitud == magnitud);
+
+    /// <summary>Real de la magnitud de una fila: "-" si la fila no la tiene.</summary>
+    public static string TextoRealDe(IEnumerable<ComparacionProduccionDto> produccion, string magnitud) =>
+        DeMagnitud(produccion, magnitud) is { } c ? TextoReal(c) : "-";
+
     public static string TextoVelocidad(decimal? metrosMinuto) =>
         metrosMinuto is { } v ? v.ToString("N0", CultureInfo.CurrentCulture) + " m/min" : "-";
 

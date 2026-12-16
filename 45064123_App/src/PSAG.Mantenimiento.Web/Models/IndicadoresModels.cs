@@ -19,6 +19,9 @@ public class ComparacionProduccionDto
     public bool Provisorio { get; set; }
     public int TramosSinDatos { get; set; }
     public int TramosSinObjetivo { get; set; }
+
+    /// <summary>T-1143 (punto 4): ninguna línea de la fila tiene cámara oficial de esta magnitud (eficiencia sin cámara de mangas).</summary>
+    public bool SinCamaraOficial { get; set; }
 }
 
 public class FilaPresupuestoRealDto
@@ -38,8 +41,9 @@ public class FilaPresupuestoRealDto
     public int? MinutosProgramados { get; set; }
     public int? MinutosParadaQueCuentan { get; set; }
     public decimal? Indisponibilidad { get; set; }
-    public ComparacionProduccionDto Mangas { get; set; } = new();
-    public ComparacionProduccionDto Bolsones { get; set; } = new();
+
+    /// <summary>T-1143 (punto 4 / N5): producción por magnitud (las de las cámaras oficiales de las líneas de la fila).</summary>
+    public List<ComparacionProduccionDto> Produccion { get; set; } = [];
     public ComparacionProduccionDto Eficiencia { get; set; } = new();
     public decimal? VelocidadMetrosMinuto { get; set; }
 
@@ -58,6 +62,9 @@ public class PresupuestoRealDto
     public int? ProductoMaestroId { get; set; }
     public string Agrupar { get; set; } = "turno";
     public DateTimeOffset CalculadoEn { get; set; }
+
+    /// <summary>T-1143 (punto 4 / N5): las magnitudes (columnas) de todas las filas, en orden.</summary>
+    public List<string> Magnitudes { get; set; } = [];
     public List<FilaPresupuestoRealDto> Filas { get; set; } = [];
     public FilaPresupuestoRealDto Total { get; set; } = new();
 }
@@ -116,8 +123,9 @@ public class TramoIndicadorDto
     public int? BolsonesObjetivoTurno { get; set; }
     public int MinutosTurnoReferencia { get; set; }
     public decimal? MetrosPorManga { get; set; }
-    public MagnitudTramoDto Mangas { get; set; } = new();
-    public MagnitudTramoDto Bolsones { get; set; } = new();
+
+    /// <summary>T-1143 (punto 4 / N5): una por magnitud con cámara oficial de la línea, en orden.</summary>
+    public List<MagnitudTramoDto> Magnitudes { get; set; } = [];
     public ComparacionProduccionDto Eficiencia { get; set; } = new();
     public decimal? VelocidadMetrosMinuto { get; set; }
     public int MinutosMarcha { get; set; }
@@ -144,8 +152,9 @@ public class IndicadoresTurnoDto
     public int MinutosParadaQueCuentan { get; set; }
     public decimal? Indisponibilidad { get; set; }
     public bool ACompletar { get; set; }
-    public ComparacionProduccionDto Mangas { get; set; } = new();
-    public ComparacionProduccionDto Bolsones { get; set; } = new();
+
+    /// <summary>T-1143 (punto 4 / N5): producción por magnitud (las de las cámaras oficiales de la línea).</summary>
+    public List<ComparacionProduccionDto> Produccion { get; set; } = [];
     public ComparacionProduccionDto Eficiencia { get; set; } = new();
     public decimal? VelocidadMetrosMinuto { get; set; }
     public int? Microcortes { get; set; }

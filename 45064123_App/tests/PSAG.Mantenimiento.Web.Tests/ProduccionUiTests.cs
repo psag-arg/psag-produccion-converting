@@ -74,8 +74,8 @@ public class ProduccionUiTests
         };
         var ind = new IndicadoresTurnoDto
         {
-            Eficiencia = new ComparacionProduccionDto { Porcentaje = 81.0m, Estado = "OK", Provisorio = true },
-            Mangas = new ComparacionProduccionDto { Objetivo = 5060, Real = 4100, Estado = "OK" }
+            // T-1143 (punto 4): la eficiencia ES la comparación de mangas (mismo objeto en la API).
+            Eficiencia = new ComparacionProduccionDto { Magnitud = "MANGAS", Porcentaje = 81.0m, Objetivo = 5060, Real = 4100, Estado = "OK", Provisorio = true }
         };
 
         var partes = ProduccionUi.PartesBarra(turno, ind);

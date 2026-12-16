@@ -32,7 +32,7 @@ public class CamaraRepository : RepositoryBase<Camara>, ICamaraRepository
             .Where(c => c.Activo && c.Habilitada).ToListAsync(cancellationToken));
 
     public async Task<IReadOnlyList<Camara>> GetOficialesAsync(CancellationToken cancellationToken = default) =>
-        Ordenar(await _dbSet.AsNoTracking().Include(c => c.Linea).Where(c => c.Activo && c.CuentaProduccionOficial).ToListAsync(cancellationToken));
+        Ordenar(await _dbSet.AsNoTracking().Include(c => c.Linea).Where(CamaraReglas.EsOficialDeProduccionExpr).ToListAsync(cancellationToken));
 
     public async Task<Camara?> GetOficialAsync(int lineaId, string magnitud, int? excluirCamaraId, CancellationToken cancellationToken = default) =>
         await _dbSet.AsNoTracking().FirstOrDefaultAsync(

@@ -153,15 +153,21 @@ public class CoherenciaIndicadoresTests : IDisposable
     }
 
     /// <summary>Todos los números repetidos entre pantallas son iguales.</summary>
-    private static void TodoIgual(FilaPresupuestoRealDto fila, IndicadoresTurnoDto turno, params TableroTurnoDto[] tableros)
+    internal static void TodoIgual(FilaPresupuestoRealDto fila, IndicadoresTurnoDto turno, params TableroTurnoDto[] tableros)
     {
-        Assert.Equal(fila.Mangas.Objetivo, turno.Mangas.Objetivo);
-        Assert.Equal(fila.Mangas.ObjetivoTurno, turno.Mangas.ObjetivoTurno);
-        Assert.Equal(fila.Mangas.Real, turno.Mangas.Real);
-        Assert.Equal(fila.Bolsones.Objetivo, turno.Bolsones.Objetivo);
-        Assert.Equal(fila.Bolsones.ObjetivoTurno, turno.Bolsones.ObjetivoTurno);
-        Assert.Equal(fila.Bolsones.Real, turno.Bolsones.Real);
+        // T-1143 (punto 4): la producción por magnitud (lista) es la misma en la fila, el detalle y los tableros.
+        Assert.Equal(fila.Produccion.Select(p => p.Magnitud), turno.Produccion.Select(p => p.Magnitud));
+        foreach (var (f, d) in fila.Produccion.Zip(turno.Produccion))
+        {
+            Assert.Equal(f.Objetivo, d.Objetivo);
+            Assert.Equal(f.ObjetivoTurno, d.ObjetivoTurno);
+            Assert.Equal(f.Real, d.Real);
+            Assert.Equal(f.Porcentaje, d.Porcentaje);
+            Assert.Equal(f.Estado, d.Estado);
+        }
         Assert.Equal(fila.Eficiencia.Porcentaje, turno.Eficiencia.Porcentaje);
+        Assert.Equal(fila.Eficiencia.Estado, turno.Eficiencia.Estado);
+        Assert.Equal(fila.Eficiencia.SinCamaraOficial, turno.Eficiencia.SinCamaraOficial);
         Assert.Equal(fila.VelocidadMetrosMinuto, turno.VelocidadMetrosMinuto);
         Assert.Equal(fila.Indisponibilidad, turno.Indisponibilidad);
         Assert.Equal(fila.MinutosParadaQueCuentan, turno.MinutosParadaQueCuentan);
@@ -169,16 +175,18 @@ public class CoherenciaIndicadoresTests : IDisposable
         {
             Assert.Equal(turno.CalculadoEn, t.Indicadores.CalculadoEn);
             Assert.Equal(turno.CalculadoEn, t.GeneradoEn);
-            Assert.Equal(turno.Mangas.ObjetivoTurno, t.Eficiencia.ObjetivoTurno);
-            Assert.Equal(turno.Mangas.ObjetivoTurno, t.Produccion.Mangas.ObjetivoTurno);
-            Assert.Equal(turno.Bolsones.ObjetivoTurno, t.Produccion.Bolsones.ObjetivoTurno);
-            Assert.Equal(turno.Mangas.Objetivo, t.Eficiencia.ObjetivoALaHora);
-            Assert.Equal(turno.Mangas.Objetivo, t.Produccion.Mangas.ObjetivoALaHora);
-            Assert.Equal(turno.Bolsones.Objetivo, t.Produccion.Bolsones.ObjetivoALaHora);
+            Assert.Equal(turno.Eficiencia.ObjetivoTurno, t.Eficiencia.ObjetivoTurno);
+            Assert.Equal(turno.Eficiencia.Objetivo, t.Eficiencia.ObjetivoALaHora);
             Assert.Equal(turno.Eficiencia.Porcentaje, t.Eficiencia.Porcentaje);
-            Assert.Equal(turno.Mangas.Real, t.Eficiencia.Real);
-            Assert.Equal(turno.Mangas.Real, t.Produccion.Mangas.Real);
-            Assert.Equal(turno.Bolsones.Real, t.Produccion.Bolsones.Real);
+            Assert.Equal(turno.Eficiencia.Real, t.Eficiencia.Real);
+            Assert.Equal(turno.Eficiencia.SinCamaraOficial, t.Eficiencia.SinCamaraOficial);
+            Assert.Equal(turno.Produccion.Select(p => p.Magnitud), t.Produccion.Barras.Select(b => b.Magnitud));
+            foreach (var (d, b) in turno.Produccion.Zip(t.Produccion.Barras))
+            {
+                Assert.Equal(d.ObjetivoTurno, b.ObjetivoTurno);
+                Assert.Equal(d.Objetivo, b.ObjetivoALaHora);
+                Assert.Equal(d.Real, b.Real);
+            }
             Assert.Equal(turno.VelocidadMetrosMinuto, t.Velocidad.Promedio);
             Assert.Equal(turno.Indisponibilidad, t.Indicadores.Indisponibilidad);
             Assert.Equal(fila.Microcortes, t.CifrasDetenciones.Microcortes.Cantidad);
@@ -203,13 +211,14 @@ public class CoherenciaIndicadoresTests : IDisposable
         var (fila, detalle, operador, gerencial) = await PantallasAsync(turno);
         TodoIgual(fila, detalle, operador, gerencial);
 
-        // Objetivo del turno: 11.200 / 6.500 aunque el producto se declaró a las 13:05 (antes: 11.083 / 6.432)
-        Assert.Equal(11200m, detalle.Mangas.ObjetivoTurno);
-        Assert.Equal(6500m, detalle.Bolsones.ObjetivoTurno);
+        // T-1143 (punto 4): la línea sólo tiene cámara oficial de mangas: BOLSONES no se muestra.
+        var mangas = Assert.Single(detalle.Produccion);
+        Assert.Equal("MANGAS", mangas.Magnitud);
+        // Objetivo del turno: 11.200 aunque el producto se declaró a las 13:05 (antes: 11.083)
+        Assert.Equal(11200m, mangas.ObjetivoTurno);
         // A la hora 14:09:32: 69 min 32 s del turno → 11.200 × 69,53 / 480
-        Assert.Equal(1622.4m, detalle.Mangas.Objetivo);
-        Assert.Equal(941.6m, detalle.Bolsones.Objetivo);
-        Assert.Equal(1216m, detalle.Mangas.Real);                       // 64 min × 19
+        Assert.Equal(1622.4m, mangas.Objetivo);
+        Assert.Equal(1216m, mangas.Real);                               // 64 min × 19
         Assert.Equal(74.9m, detalle.Eficiencia.Porcentaje);             // 1.216 ÷ 1.622,44
         Assert.Equal("AMARILLO", operador.Eficiencia.Nivel);
         Assert.Equal(570m, detalle.VelocidadMetrosMinuto);              // 19 × 30
@@ -221,7 +230,7 @@ public class CoherenciaIndicadoresTests : IDisposable
 
         // Barra de turno (lee api/indicadores/turno o lo que publica el tablero): mismo % y mismo objetivo a la hora
         Assert.Equal(operador.Eficiencia.Porcentaje, detalle.Eficiencia.Porcentaje);
-        Assert.Equal(operador.Eficiencia.ObjetivoALaHora, detalle.Mangas.Objetivo);
+        Assert.Equal(operador.Eficiencia.ObjetivoALaHora, mangas.Objetivo);
     }
 
     [Fact]
@@ -235,9 +244,14 @@ public class CoherenciaIndicadoresTests : IDisposable
 
         var (fila, detalle, operador, gerencial) = await PantallasAsync(turno);
         TodoIgual(fila, detalle, operador, gerencial);
-        Assert.Equal(11200m, fila.Mangas.Objetivo);
-        Assert.Equal(11200m, fila.Mangas.ObjetivoTurno);
-        Assert.Equal(6500m, fila.Bolsones.Objetivo);
+        var mangas = Assert.Single(fila.Produccion);
+        Assert.Equal(11200m, mangas.Objetivo);
+        Assert.Equal(11200m, mangas.ObjetivoTurno);
+#pragma warning disable CS0618 // T-1143: el campo obsoleto se sigue llenando (sin cámara oficial de bolsones: sin datos)
+        Assert.True(fila.Bolsones.SinCamaraOficial);
+        Assert.Null(fila.Bolsones.Objetivo);
+        Assert.Same(fila.Eficiencia, fila.Mangas);
+#pragma warning restore CS0618
     }
 
     [Fact]
@@ -260,10 +274,10 @@ public class CoherenciaIndicadoresTests : IDisposable
 
         // SH 30: 13:00–15:50 (5 min del principio + 155 propios + 10 del hueco) = 170 min; SH 50: 15:50–21:00 = 310 min
         Assert.Equal([170m, 310m], detalle.Tramos.Select(t => t.MinutosObjetivoTurno));
-        Assert.Equal(8306.7m, detalle.Mangas.ObjetivoTurno);            // 11.200 × 170/480 + 6.720 × 310/480
+        Assert.Equal(8306.7m, detalle.Eficiencia.ObjetivoTurno);        // 11.200 × 170/480 + 6.720 × 310/480
         // A las 17: SH 30 entero (170) + SH 50 de 15:50 a 17:00 (70) = 3.966,7 + 980
         Assert.Equal([170m, 70m], detalle.Tramos.Select(t => t.MinutosObjetivo));
-        Assert.Equal(4946.7m, detalle.Mangas.Objetivo);
+        Assert.Equal(4946.7m, detalle.Eficiencia.Objetivo);
     }
 
     /// <summary>
