@@ -40,6 +40,9 @@ public class CamaraDto
     /// <summary>Calibración de Maestros (null = la del appsettings del servicio).</summary>
     public CalibracionCamaraDto? Calibracion { get; set; }
 
+    /// <summary>T-1143: aviso de la API sobre la calibración guardada (no impidió guardar), o null.</summary>
+    public string? AvisoCalibracion { get; set; }
+
     public bool Habilitada { get; set; }
     public bool Activo { get; set; } = true;
     public DateTimeOffset? UltimoDatoRecibido { get; set; }

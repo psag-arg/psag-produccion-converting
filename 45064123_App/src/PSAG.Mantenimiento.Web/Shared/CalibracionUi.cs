@@ -60,6 +60,70 @@ public static class CalibracionUi
             }
         };
 
+    /// <summary>Rodillo validado de la cámara 10 (19/11), en px de una imagen de 2560 x 1440.</summary>
+    private static readonly CalibracionRectanguloDto RodilloValidado = new() { X = 240, Y = 80, Ancho = 320, Alto = 480 };
+
+    /// <summary>
+    /// Rodillo que se propone al tildarlo (T-1143): el validado, llevado al tamaño de imagen de la calibración. Así no
+    /// queda en px de 2560 x 1440 cuando la cámara manda otro tamaño (con el viewBox de otro tamaño cae en otro lugar).
+    /// </summary>
+    public static CalibracionRectanguloDto RodilloInicial(int? anchoImagen, int? altoImagen) =>
+        Escalar(RodilloValidado, AnchoImagenPasos, AltoImagenPasos, anchoImagen ?? AnchoImagenPasos, altoImagen ?? AltoImagenPasos);
+
+    /// <summary>
+    /// Cambia el tamaño de la imagen de la calibración y escala las zonas al nuevo tamaño (T-1143): las zonas están en
+    /// px de la imagen (viewBox = AnchoImagen x AltoImagen; el servicio escala con x · AnchoDecodificado / AnchoImagen).
+    /// Cambiar sólo el tamaño las dejaría en px del tamaño anterior, en otro lugar de la imagen (p. ej. la plantilla de
+    /// 2560 x 1440 con un video de 960 x 540: el rodillo y la mesa quedan corridos). Sin tamaño cargado, las zonas están
+    /// en el tamaño por defecto del servicio (2560 x 1440 pasos, 2560 x 1920 carriles).
+    /// </summary>
+    public static void CambiarTamanoImagen(CalibracionCamaraDto? c, string? metodo, int ancho, int alto)
+    {
+        if (c == null || ancho < 1 || alto < 1) return;
+        if (metodo == Pasos && c.Mangas is { } m)
+        {
+            var (a0, h0) = (m.AnchoImagen ?? AnchoImagenPasos, m.AltoImagen ?? AltoImagenPasos);
+            if (m.Mesa != null) m.Mesa = Escalar(m.Mesa, a0, h0, ancho, alto);
+            if (m.Rodillo != null) m.Rodillo = Escalar(m.Rodillo, a0, h0, ancho, alto);
+            m.AnchoImagen = ancho;
+            m.AltoImagen = alto;
+        }
+        if (metodo == Carriles && c.Zonas is { } z)
+        {
+            var (a0, h0) = (z.AnchoImagen ?? AnchoImagenCarriles, z.AltoImagen ?? AltoImagenCarriles);
+            if (a0 > 0 && h0 > 0)
+                foreach (var k in z.Carriles ?? [])
+                {
+                    k.X = (int)Math.Round(k.X * (double)ancho / a0);
+                    k.Y = (int)Math.Round(k.Y * (double)alto / h0);
+                    k.Lado = Math.Max(4, (int)Math.Round(k.Lado * Math.Min((double)ancho / a0, (double)alto / h0)));
+                }
+            z.AnchoImagen = ancho;
+            z.AltoImagen = alto;
+        }
+    }
+
+    private static CalibracionRectanguloDto Escalar(CalibracionRectanguloDto r, int a0, int h0, int a1, int h1)
+    {
+        if (a0 <= 0 || h0 <= 0 || (a0 == a1 && h0 == h1))
+            return new CalibracionRectanguloDto { X = r.X, Y = r.Y, Ancho = r.Ancho, Alto = r.Alto };
+        double ex = (double)a1 / a0, ey = (double)h1 / h0;
+        var x0 = (int)Math.Round(r.X * ex);
+        var y0 = (int)Math.Round(r.Y * ey);
+        var x1 = (int)Math.Round((r.X + r.Ancho) * ex);
+        var y1 = (int)Math.Round((r.Y + r.Alto) * ey);
+        return new CalibracionRectanguloDto { X = x0, Y = y0, Ancho = Math.Max(1, x1 - x0), Alto = Math.Max(1, y1 - y0) };
+    }
+
+    /// <summary>
+    /// Aviso (no bloquea) de una cámara que detecta paradas por pasos sin rodillo (T-1143): sin rodillo no hay paradas
+    /// tipo PARADA ni regla E; todas salen SIN_MANGAS.
+    /// </summary>
+    public static string? AvisoSinRodillo(CalibracionCamaraDto? c, string? metodo, bool detectaParadas) =>
+        detectaParadas && metodo == Pasos && c?.Mangas?.UsarRodillo == false
+            ? "Sin rodillo, la cámara no distingue una parada de la máquina (rodillo quieto) de una falta de pasos: todas las paradas salen SIN_MANGAS y no aplica la regla E."
+            : null;
+
     /// <summary>
     /// Lo que se manda a la API: sin secciones vacías ni la sección del otro método. Null si no queda nada (= usa la
     /// calibración del appsettings del servicio).
