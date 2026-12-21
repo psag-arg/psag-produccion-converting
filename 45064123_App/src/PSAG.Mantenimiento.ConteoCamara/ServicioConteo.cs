@@ -282,6 +282,10 @@ public sealed class ServicioConteo : BackgroundService
             opciones.EsMangas && opciones.DetectaParadas != false ? $" (paradas: {opciones.Mangas.DetectorParadas.Trim().ToUpperInvariant()})" : "",
             credenciales.Host, opciones.Fuente.RutaEfectiva,
             opciones.Fuente.Fps, opciones.Fuente.AnchoDecodificado, opciones.Fuente.AltoDecodificado);
+        // T-1143: la configuración efectiva (appsettings + Maestros) y lo que no va a andar como se espera.
+        _logger.LogInformation("Cámara {Camara}, configuración efectiva: {Configuracion}", opciones.Camara, ConfiguracionEfectiva.Texto(opciones));
+        foreach (var aviso in ConfiguracionEfectiva.Advertencias(opciones))
+            _logger.LogWarning("Cámara {Camara}: {Aviso}", opciones.Camara, aviso);
 
         using var envios = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
         var tareaEnvios = BucleEnviosAsync(opciones, publicador, envios.Token);
