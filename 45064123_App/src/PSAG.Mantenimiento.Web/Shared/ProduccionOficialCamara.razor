@@ -1,0 +1,40 @@
+@* T-1143 (punto 3): aviso de magnitud no validada y tilde "Cuenta la producción oficial" de Maestros → Cámaras.
+   Qué combinación de método y magnitud está validada lo decide la API (GET api/camaras/combinaciones): acá no se repite. *@
+
+@if (Estado.Aviso is { } aviso)
+{
+    <div class="alert alert-warning small py-2 px-2 mt-2 mb-0" role="alert" data-testid="aviso-magnitud">
+        <i class="bi bi-exclamation-triangle me-1"></i>@aviso
+    </div>
+}
+<div class="form-check mt-2">
+    <input type="checkbox" class="form-check-input" id="camOficial" checked="@Camara.CuentaProduccionOficial"
+           disabled="@Estado.Deshabilitado" @onchange="AlCambiar" />
+    <label class="form-check-label" for="camOficial">Cuenta la producción oficial (una sola por línea y magnitud)</label>
+    @if (Estado.Motivo is { } motivo)
+    {
+        <div class="form-text text-danger" data-testid="motivo-no-oficial">@motivo</div>
+    }
+</div>
+
+@code {
+    /// <summary>La cámara en edición (se le cambia <see cref="CamaraDto.CuentaProduccionOficial"/>).</summary>
+    [Parameter, EditorRequired] public CamaraDto Camara { get; set; } = null!;
+
+    /// <summary>Las combinaciones de la API. Vacía (no se pudo cargar): no avisa ni deshabilita; la API valida igual.</summary>
+    [Parameter] public IReadOnlyList<CombinacionMagnitudDto> Combinaciones { get; set; } = [];
+
+    /// <summary>Cómo estaba guardada la cámara (null si es nueva): si ya era oficial con la misma combinación, se conserva.</summary>
+    [Parameter] public CamaraDto? Original { get; set; }
+
+    private ProduccionOficialUi.Estado Estado => ProduccionOficialUi.Calcular(Camara, Original, Combinaciones);
+
+    protected override void OnParametersSet()
+    {
+        // Si cambió a una combinación que no puede ser oficial, el tilde se saca (no queda tildado y deshabilitado).
+        if (Estado.Deshabilitado && Camara.CuentaProduccionOficial)
+            Camara.CuentaProduccionOficial = false;
+    }
+
+    private void AlCambiar(ChangeEventArgs e) => Camara.CuentaProduccionOficial = e.Value is true;
+}

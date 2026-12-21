@@ -28,22 +28,29 @@ public class CamaraService : ICamaraService
     /// <summary>Cifra las claves de los grabadores (script 48). Null = no se pueden cargar claves (error claro al guardar).</summary>
     private readonly IProtectorClavesGrabador? _protector;
 
+    /// <summary>
+    /// T-1143 (punto 3): combinaciones de método y magnitud validadas (las de video más Camaras:CombinacionesValidadas).
+    /// Sólo con una de éstas la cámara puede ser la producción oficial.
+    /// </summary>
+    private readonly IReadOnlySet<string> _validadas;
+
     public CamaraService(IUnitOfWork unitOfWork, TimeZoneInfo zonaPlanta, ILogger<CamaraService> logger, IPermisosUsuarioActual? permisos = null,
-        IProtectorClavesGrabador? protector = null)
-        : this(unitOfWork, zonaPlanta, logger, () => DateTimeOffset.UtcNow, protector)
+        IProtectorClavesGrabador? protector = null, CamarasOpciones? opciones = null)
+        : this(unitOfWork, zonaPlanta, logger, () => DateTimeOffset.UtcNow, protector, opciones)
     {
         _permisos = permisos;
     }
 
     /// <summary>Con reloj inyectable, para los tests.</summary>
     public CamaraService(IUnitOfWork unitOfWork, TimeZoneInfo zonaPlanta, ILogger<CamaraService> logger, Func<DateTimeOffset> ahora,
-        IProtectorClavesGrabador? protector = null)
+        IProtectorClavesGrabador? protector = null, CamarasOpciones? opciones = null)
     {
         _unitOfWork = unitOfWork;
         _zonaPlanta = zonaPlanta;
         _logger = logger;
         _ahora = ahora;
         _protector = protector;
+        _validadas = DeteccionMagnitudReglas.Combinaciones(opciones?.CombinacionesValidadas).Validadas;
     }
 
     public async Task<IReadOnlyList<CamaraDto>> ObtenerAsync(int? lineaId, bool incluirInactivas, CancellationToken cancellationToken = default)
@@ -68,7 +75,8 @@ public class CamaraService : ICamaraService
 
         var camara = new Camara { CreadoPorUsuarioId = usuarioId };
         Aplicar(camara, request, usuarioId);
-        var motivo = await MotivoInvalidaAsync(camara, null, cancellationToken);
+        var motivo = await MotivoInvalidaAsync(camara, null, cancellationToken)
+                     ?? MotivoNoOficial(camara, eraOficial: false, metodoAnterior: null, magnitudAnterior: null);
         if (motivo != null)
             return Result<CamaraDto>.Failure("VALIDATION", motivo);
         if (await MotivoCodigoDuplicadoAsync(camara, null, cancellationToken) is { } duplicado)
@@ -92,8 +100,10 @@ public class CamaraService : ICamaraService
 
         var lineaAnterior = camara.LineaId;
         var calibracionAnterior = camara.CalibracionJson;
+        var (eraOficial, metodoAnterior, magnitudAnterior) = (camara.CuentaProduccionOficial, camara.MetodoDeteccion, camara.Magnitud);
         Aplicar(camara, request, usuarioId);
-        var motivo = await MotivoInvalidaAsync(camara, camaraId, cancellationToken);
+        var motivo = await MotivoInvalidaAsync(camara, camaraId, cancellationToken)
+                     ?? MotivoNoOficial(camara, eraOficial, metodoAnterior, magnitudAnterior);
         if (motivo == null && camara.LineaId != lineaAnterior && await TieneDatosAsync(camaraId, cancellationToken))
             motivo = "La cámara ya tiene conteos o paradas en su línea (la línea de esos datos sale de la cámara). " +
                      "Para otra línea, dá de alta otra cámara.";
@@ -128,6 +138,20 @@ public class CamaraService : ICamaraService
         _logger.LogInformation("Cámara {Codigo} desactivada por usuario {UsuarioId}", camara.Codigo, usuarioId);
         return Result<CamaraDto>.Success((await ObtenerPorIdAsync(camaraId, cancellationToken))!);
     }
+
+    public IReadOnlyList<CombinacionMagnitudDto> ObtenerCombinaciones() =>
+        (from metodo in MetodoDeteccionCamara.Todos
+         from magnitud in MagnitudProduccion.Todas
+         select new CombinacionMagnitudDto
+         {
+             MetodoDeteccion = metodo,
+             Magnitud = magnitud,
+             Algoritmo = DeteccionMagnitudReglas.Algoritmo(metodo),
+             Validada = DeteccionMagnitudReglas.EsValidada(metodo, magnitud, _validadas),
+             Aviso = DeteccionMagnitudReglas.Aviso(metodo, magnitud, _validadas),
+             MotivoNoOficial = DeteccionMagnitudReglas.MotivoNoOficial(metodo, magnitud, _validadas),
+             AvisoOficialExistente = DeteccionMagnitudReglas.AvisoOficialExistente(metodo, magnitud, _validadas)
+         }).ToList();
 
     public async Task<IReadOnlyList<CamaraConfiguracionDto>> ObtenerConfiguracionAsync(CancellationToken cancellationToken = default)
     {
@@ -383,6 +407,16 @@ public class CamaraService : ICamaraService
         return null;
     }
 
+    /// <summary>
+    /// T-1143 (punto 3): la producción oficial sólo con una combinación de método y magnitud validada. Una cámara que ya era
+    /// oficial con la misma combinación se sigue pudiendo guardar (dato de antes de la regla: no se rompe, avisa).
+    /// </summary>
+    private string? MotivoNoOficial(Camara c, bool eraOficial, string? metodoAnterior, string? magnitudAnterior) =>
+        c.CuentaProduccionOficial
+        && !DeteccionMagnitudReglas.PuedeSerOficial(c.MetodoDeteccion, c.Magnitud, _validadas, eraOficial, metodoAnterior, magnitudAnterior)
+            ? DeteccionMagnitudReglas.MotivoNoOficial(c.MetodoDeteccion, c.Magnitud, _validadas)
+            : null;
+
     /// <summary>Código que ya usa otra cámara (409). Sin código no hay nada que comparar: se genera al guardar (T-1118).</summary>
     private async Task<string?> MotivoCodigoDuplicadoAsync(Camara c, int? idActual, CancellationToken ct)
     {
@@ -461,6 +495,9 @@ public class CamaraService : ICamaraService
             Funcion = FuncionCompatible(c),
             Calibracion = calibracion,
             AvisoCalibracion = CalibracionCamaraReglas.AvisoSinRodillo(calibracion, c.MetodoDeteccion, c.DetectaParadas),
+            AvisoMagnitud = !c.Cuenta ? null
+                : c.CuentaProduccionOficial ? DeteccionMagnitudReglas.AvisoOficialExistente(c.MetodoDeteccion, c.Magnitud, _validadas)
+                : DeteccionMagnitudReglas.Aviso(c.MetodoDeteccion, c.Magnitud, _validadas),
             Habilitada = c.Habilitada,
             Activo = c.Activo,
             UltimoDatoRecibido = HoraPlanta.En(c.UltimoDatoRecibido, _zonaPlanta),

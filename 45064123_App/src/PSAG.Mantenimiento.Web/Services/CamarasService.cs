@@ -14,6 +14,9 @@ public interface ICamarasService
     Task<(GrabadorDto? Grabador, string? Error)> GuardarGrabadorAsync(GrabadorDto grabador);
     Task<List<ModeloCalidadDto>> GetModelosCalidadAsync();
 
+    /// <summary>T-1143 (punto 3): combinaciones de método y magnitud validadas (las decide la API).</summary>
+    Task<List<CombinacionMagnitudDto>> GetCombinacionesAsync();
+
     // Clip de calibración (script 47)
     Task<(ClipCalibracionDto? Clip, string? Error)> PedirClipAsync(int camaraId, DateTimeOffset? desde, int segundos);
     Task<ClipCalibracionDto?> GetClipEstadoAsync(int camaraId);
@@ -89,6 +92,13 @@ public class CamarasService : ICamarasService
         var response = await _httpClient.GetAsync($"{Base}/modelos-calidad");
         await ApiErrores.AsegurarExitoAsync(response);
         return await response.Content.ReadFromJsonAsync<List<ModeloCalidadDto>>() ?? [];
+    }
+
+    public async Task<List<CombinacionMagnitudDto>> GetCombinacionesAsync()
+    {
+        var response = await _httpClient.GetAsync($"{Base}/combinaciones");
+        await ApiErrores.AsegurarExitoAsync(response);
+        return await response.Content.ReadFromJsonAsync<List<CombinacionMagnitudDto>>() ?? [];
     }
 
     public async Task<(ClipCalibracionDto? Clip, string? Error)> PedirClipAsync(int camaraId, DateTimeOffset? desde, int segundos) =>

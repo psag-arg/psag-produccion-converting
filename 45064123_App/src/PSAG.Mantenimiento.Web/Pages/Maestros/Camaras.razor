@@ -84,6 +84,10 @@
                                         {
                                             <span class="badge text-bg-primary me-1" title="Alimenta la producción oficial de su magnitud en la línea">Producción oficial</span>
                                         }
+                                        @if (c.AvisoMagnitud is { } avisoMagnitud)
+                                        {
+                                            <span class="badge text-bg-warning me-1" title="@avisoMagnitud" data-testid="sin-validar">Sin validar</span>
+                                        }
                                     }
                                     @if (c.ControlaCalidad)
                                     {
@@ -337,10 +341,7 @@
                                         <option value="BOLSONES">Bolsones</option>
                                         <option value="PALLETS">Pallets</option>
                                     </select>
-                                    <div class="form-check mt-2">
-                                        <input type="checkbox" class="form-check-input" id="camOficial" @bind="actual.CuentaProduccionOficial" />
-                                        <label class="form-check-label" for="camOficial">Cuenta la producción oficial (una sola por línea y magnitud)</label>
-                                    </div>
+                                    <ProduccionOficialCamara Camara="actual" Original="original" Combinaciones="combinaciones" />
                                 }
                                 else
                                 {
@@ -758,6 +759,10 @@
     private List<EquipoDto> equipos = new();
     private List<GrabadorDto> grabadores = new();
     private List<ModeloCalidadDto> modelos = new();
+    /// <summary>T-1143 (punto 3): combinaciones de método y magnitud (validada o no), de la API.</summary>
+    private List<CombinacionMagnitudDto> combinaciones = new();
+    /// <summary>Cómo estaba guardada la cámara en edición (null si es nueva).</summary>
+    private CamaraDto? original;
     private bool mostrarInactivas;
     private bool guardando;
     private string? errorCarga;
@@ -793,6 +798,14 @@
         {
             Console.WriteLine($"Error cargando modelos de calidad: {ex.Message}");
         }
+        try
+        {
+            combinaciones = await CamarasService.GetCombinacionesAsync();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error cargando las combinaciones de método y magnitud: {ex.Message}");
+        }
         await Cargar();
     }
 
@@ -821,6 +834,7 @@
     private void Nueva()
     {
         errorModal = null;
+        original = null;
         actual = new CamaraDto { Activo = true, DetectaParadas = true, Cuenta = true, MetodoDeteccion = CalibracionUi.Pasos, LineaId = lineas.Count == 1 ? lineas[0].LineaId : 0 };
         cal = null;
         (umbralValor, umbralUnidad) = UmbralDetencionUi.Leer(actual);
@@ -830,6 +844,7 @@
     private void Editar(CamaraDto c)
     {
         errorModal = null;
+        original = c;
         actual = new CamaraDto
         {
             CamaraId = c.CamaraId, Codigo = c.Codigo, Nombre = c.Nombre, LineaId = c.LineaId, EquipoId = c.EquipoId,
@@ -1193,7 +1208,8 @@
             }
             await CerrarModal();
             await Cargar();
-            avisoGuardado = camara.AvisoCalibracion is { } aviso ? $"{camara.Codigo}: {aviso}" : null;
+            var avisos = new[] { camara.AvisoCalibracion, camara.AvisoMagnitud }.Where(a => a != null).ToList();
+            avisoGuardado = avisos.Count > 0 ? $"{camara.Codigo}: {string.Join(" ", avisos)}" : null;
         }
         finally
         {

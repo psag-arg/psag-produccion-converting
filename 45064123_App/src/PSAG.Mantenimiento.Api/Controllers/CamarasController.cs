@@ -36,6 +36,15 @@ public class CamarasController : ApiControllerBase
     public async Task<IActionResult> GetPorId(int id) =>
         await _servicio.ObtenerPorIdAsync(id) is { } camara ? Ok(camara) : NotFound();
 
+    /// <summary>
+    /// T-1143 (punto 3): cada combinación de método y magnitud con el algoritmo que usa el servicio de conteo y si está
+    /// validada contra un conteo manual (Camaras:CombinacionesValidadas). Sin validar no puede ser la producción oficial.
+    /// </summary>
+    [HttpGet("combinaciones")]
+    [ProducesResponseType(typeof(IEnumerable<CombinacionMagnitudDto>), StatusCodes.Status200OK)]
+    [Permiso(AccionPermiso.Ver, Opciones.MaestrosCamaras)]
+    public IActionResult GetCombinaciones() => Ok(_servicio.ObtenerCombinaciones());
+
     [HttpPost]
     [ProducesResponseType(typeof(CamaraDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

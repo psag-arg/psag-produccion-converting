@@ -5,6 +5,7 @@ using Microsoft.OpenApi.Models;
 using PSAG.Mantenimiento.Api.Configuration;
 using PSAG.Mantenimiento.Api.Jobs;
 using PSAG.Mantenimiento.Api.Middleware;
+using PSAG.Mantenimiento.Application.DTOs.Camaras;
 using PSAG.Mantenimiento.Application.DTOs.Produccion;
 using PSAG.Mantenimiento.Application;
 using PSAG.Mantenimiento.Infrastructure;
@@ -44,6 +45,10 @@ builder.Services.AddSingleton(zonaPlanta);
 // Turnos de producción (T-798 etapa 2; turno automático): job que abre y cierra el turno de máquina a sus horas y vence la tolerancia del operario.
 builder.Services.AddSingleton(configuration.GetSection(TurnosProduccionOpciones.Seccion).Get<TurnosProduccionOpciones>() ?? new TurnosProduccionOpciones());
 builder.Services.AddHostedService<TurnosProduccionJob>();
+
+// T-1143 (punto 3): combinaciones de método y magnitud validadas además de las de video (sólo ésas pueden ser producción oficial).
+var opcionesCamaras = configuration.GetSection(CamarasOpciones.Seccion).Get<CamarasOpciones>() ?? new CamarasOpciones();
+builder.Services.AddSingleton(opcionesCamaras);
 
 // Configurar Identity
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
@@ -260,6 +265,13 @@ app.MapGet("/", () => Results.Ok(new
 
 // Logging de inicio
 Log.Information("PSAG Mantenimiento API iniciando en {Environment}", app.Environment.EnvironmentName);
+{
+    var (validadas, invalidas) = PSAG.Mantenimiento.Domain.Services.DeteccionMagnitudReglas.Combinaciones(opcionesCamaras.CombinacionesValidadas);
+    Log.Information("Cámaras: combinaciones de método y magnitud validadas (pueden ser producción oficial): {Combinaciones}",
+        string.Join(", ", validadas.Order(StringComparer.Ordinal)));
+    foreach (var invalida in invalidas)
+        Log.Warning("Camaras:CombinacionesValidadas: '{Valor}' no es MÉTODO:MAGNITUD (ej. PASOS:BOLSONES); se ignora", invalida);
+}
 
 // Inicializar base de datos (para SQLite o primera ejecucion)
 try

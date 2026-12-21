@@ -438,7 +438,9 @@ Desde `C:\PSAG\ConteoCamara`, con la versión nueva instalada y el usuario del N
 5. Si hay video grabado de la 8: `procesar --camara T2-CAM08 --archivo c08.mp4 --inicio <hora> --eco` repite la prueba sin la cámara en vivo.
 6. Con el conteo bien:
    - (T-798) en Maestros → Cámaras, dar de alta o editar la `T2-CAM08`: línea Tango 2, canal 8, función CONTEO,
-     magnitud BOLSONES, método PASOS, sin paradas, *Habilitada*; producción oficial de BOLSONES si corresponde;
+     magnitud BOLSONES, método PASOS, sin paradas, *Habilitada*; producción oficial de BOLSONES si corresponde (desde
+     T-1143 sólo después de validarla contra un conteo manual y agregar `PASOS:BOLSONES` en `Camaras:CombinacionesValidadas`
+     de la API: sección 13);
    - sacarle a la 09 la producción oficial (o deshabilitarla);
    - reiniciar `PSAG_ConteoCamara`.
    (El script 33 viejo de T-785 y el alta en Maestros → Calidad ya no aplican: ver la sección 11.)
@@ -688,3 +690,80 @@ no fuera ése. La red respondía (RTSP 554 abierto en los tres), pero no andaban
 - API en DEV (Linux): `DataProtection__CarpetaLlaves=/workspace/dev-psag/app_data/dataprotection` (variable de
   entorno; sin DPAPI). Sin esa variable, en Linux no se pueden cargar claves (error claro).
 - Tests: carpeta temporal por test (`ProtectorClavesGrabador` con `Path.GetTempPath()`).
+
+## 13. Magnitudes y métodos: qué algoritmo cuenta cada cosa (T-1143, punto 3)
+
+**El servicio elige el algoritmo por el MÉTODO de detección, no por la magnitud.** La magnitud (MANGAS, ROLLOS,
+PAQUETES, BOLSONES, PALLETS) es sólo la etiqueta del conteo: el servicio la recibe (`CamaraRemota.Magnitud`,
+`ConfiguracionCamaras.cs:27`) pero no la usa para decidir nada.
+
+- `ConfiguracionCamaras.cs:240-245` (`PlanCamaras.AplicarMetodo`): `CARRILES` → `MetodosConteo.Carriles`; `PASOS` →
+  `MetodosConteo.Mangas`, o `Bolsones` sólo si la calibración LOCAL (`appsettings`) dice `BOLSONES` y la cámara no detecta paradas.
+- `ServicioConteo.cs:59-66` (`Analizadores.Crear`): Mangas y Bolsones → `ProcesadorMangas` (Bolsones sin detector de
+  paradas); el resto → `ProcesadorConteo` (carriles).
+
+### 13.1 Tabla magnitud × método
+
+| Magnitud | PASOS (pulsos en una zona) | CARRILES (brillo por carril) |
+|---|---|---|
+| **MANGAS** | `ProcesadorMangas` · **validada** con video (cámara 10, 19/11/2026, 0 % con PasoAlto 15 y 2,0 s) | `ProcesadorConteo` · sin validar |
+| **ROLLOS** | `ProcesadorMangas` · sin validar | `ProcesadorConteo` · **validada** (cámara 09, prueba de factibilidad T-610) |
+| **BOLSONES** | `ProcesadorMangas` (método `BOLSONES` si la calibración local lo dice, sin paradas) · **sin validar** (cámara 08: no hay conteo manual) | `ProcesadorConteo` · sin validar |
+| **PAQUETES** | `ProcesadorMangas` · sin detección propia ni validación | `ProcesadorConteo` · sin validar |
+| **PALLETS** | `ProcesadorMangas` · sin detección propia ni validación | `ProcesadorConteo` · sin validar |
+
+**Parámetros que usa cada algoritmo** (los mismos para cualquier magnitud; se calibran por cámara en Maestros o en el appsettings):
+
+- **Pasos** (`Mangas:*`): zona `Mesa`; histéresis `UmbralPasoAlto` **15** / `UmbralPasoBajo` **4** (movimiento medio
+  0-255) y `SegundosMinimosEntrePasos` **2,0** (dos pulsos más juntos son el mismo objeto). Con paradas: `Rodillo`,
+  `UmbralRodilloGira` 6 y el detector `VENTANAS` (sección 8.1). Los valores por defecto son los de las **mangas** de la 10:
+  un bolsón, un paquete o un pallet puede necesitar otra zona y otros umbrales.
+- **Carriles** (`Zonas:*`, `Analisis:*`): un cuadrado por carril; ventana de 10 s, `AmplitudMinima` 8,
+  `FrecuenciaNominalHz` **2,78** (rollos/s de la cortadora) y `FraccionMinimaNominal` 0,8. Están calibrados para **rollos**.
+
+**CAM08 (BOLSONES, PASOS):** el 21/12 contó ~14/min (842/h) en producción. No es el ritmo de mangas (la 10: ~21/min) y
+coincide con el objetivo de bolsones de SH 30 (6.500/turno = 13,5/min), pero **sin un conteo manual no se puede decir
+que esté bien ni mal**. Contar "cada bolsón terminado" con otra lógica necesita un clip de la embolsadora y un conteo manual:
+no se construyó nada para eso.
+
+### 13.2 Protección: sólo una combinación validada puede ser la producción oficial
+
+Lista de combinaciones validadas (`DeteccionMagnitudReglas`, Domain):
+
+- **Siempre** (validadas con video, no se pueden sacar por configuración): `PASOS:MANGAS` y `CARRILES:ROLLOS`.
+- **Más** las de `Camaras:CombinacionesValidadas` del appsettings de la API (formato `MÉTODO:MAGNITUD`, sin distinguir
+  mayúsculas). **Por defecto no hay ninguna más: `PASOS:BOLSONES` NO está** (no se validó). Un valor que no es un método
+  y una magnitud conocidos se ignora y se loguea al arrancar (la API loguea también la lista efectiva).
+
+Qué pasa:
+
+| Dónde | Combinación no validada |
+|---|---|
+| **API** `POST/PUT api/camaras` con `cuentaProduccionOficial = true` | **400** "La cámara cuenta PALLETS con el método de mangas (PASOS): esa combinación no está validada; no se puede marcar como producción oficial hasta validarla contra un conteo manual (…)". Sin el tilde de oficial se guarda igual (y la respuesta trae `avisoMagnitud`). |
+| **Cámara que YA era oficial** con esa combinación (dato existente) | **No se rompe**: se puede seguir editando con el tilde y la misma magnitud y método; la pantalla y `avisoMagnitud` avisan que hay que validarla. Si se le saca el tilde, o se le cambia la magnitud o el método, no se le puede volver a poner hasta validarla. |
+| **Web** Maestros → Cámaras | Bajo "Qué cuenta": aviso "Con este método, <magnitud> se cuenta con el algoritmo de mangas (pulsos en una zona). No está validado: probalo contra un conteo manual antes de usarla como producción oficial." y el tilde *Cuenta la producción oficial* **deshabilitado con el motivo**. En la lista, la insignia *Sin validar*. El criterio sale de la API (`GET api/camaras/combinaciones`), no está repetido en la Web. |
+| **Servicio de conteo** (`GET api/camaras/configuracion`) | **Sin cambios**: sigue recibiendo y contando todas las cámaras habilitadas, validadas o no. |
+
+### 13.3 Cómo validar una cámara nueva (o la 08)
+
+1. Calibrar la zona (sección 12.3/12.6) mirando un clip de la cámara.
+2. Contar **a mano** un período representativo (mínimo 15-30 min en marcha normal, mejor en dos turnos distintos) y, en
+   paralelo, el conteo de la cámara del mismo período (`vivo --camara X --segundos N`, o `procesar` sobre el clip grabado,
+   o los minutos de *Paradas y producción (cámara)*).
+3. Diferencia **±2 %** o menos: validada. Si no, ajustar umbrales (sección 10.1, paso 4) y repetir.
+4. Dejar el resultado escrito (fecha, cámara, minutos, conteo manual vs cámara) en la tarea.
+5. **Habilitarla** en el appsettings de la API del servidor (`C:\PSAG\Mantenimiento\Api\appsettings.Production.json`),
+   escribiendo la lista completa:
+
+   ```json
+   { "Camaras": { "CombinacionesValidadas": [ "PASOS:MANGAS", "CARRILES:ROLLOS", "PASOS:BOLSONES" ] } }
+   ```
+
+   (Las de video quedan aunque no se escriban: el appsettings se combina por posición y la API las suma siempre.)
+   Reiniciar el servicio `PSAG_Mantenimiento_API` (el log de arranque muestra la lista efectiva). Recién ahí se le puede
+   poner el tilde de producción oficial en Maestros → Cámaras.
+
+**Paso de instalación de esta versión:** en producción `T2-CAM08` está como BOLSONES/PASOS y **ya le sacaron el tilde de
+oficial**. Con esta versión **no se le puede volver a poner** hasta validarla (pasos 1-5). Si hubiera que volver a usarla
+como oficial antes de validarla, la decisión es de Emiliano: agregar `PASOS:BOLSONES` en el appsettings (paso 5)
+sabiendo que no está validada.

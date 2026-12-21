@@ -20,6 +20,12 @@ public interface ICamaraService
     /// <summary>Borrado lógico: Activo = 0, deja de estar habilitada y de contar la producción oficial.</summary>
     Task<Result<CamaraDto>> DesactivarAsync(int camaraId, string usuarioId, IReadOnlyCollection<string> roles, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// T-1143 (punto 3): cada combinación de método y magnitud, con el algoritmo que usa el servicio y si está validada
+    /// (Camaras:CombinacionesValidadas). La pantalla de Maestros → Cámaras avisa y deshabilita la producción oficial con esto.
+    /// </summary>
+    IReadOnlyList<CombinacionMagnitudDto> ObtenerCombinaciones();
+
     /// <summary>Cámaras activas y habilitadas, para el servicio de conteo (GET api/camaras/configuracion).</summary>
     Task<IReadOnlyList<CamaraConfiguracionDto>> ObtenerConfiguracionAsync(CancellationToken cancellationToken = default);
 

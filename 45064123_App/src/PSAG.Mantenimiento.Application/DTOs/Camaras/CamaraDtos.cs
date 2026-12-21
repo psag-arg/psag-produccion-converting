@@ -66,6 +66,12 @@ public class CamaraDto
     /// <summary>T-1143: aviso de la calibración que no impide guardar (p. ej. paradas por pasos sin rodillo), o null.</summary>
     public string? AvisoCalibracion { get; set; }
 
+    /// <summary>
+    /// T-1143 (punto 3): si cuenta con una combinación de método y magnitud no validada contra un conteo manual, el aviso
+    /// (si ya es la producción oficial, que se conserva pero hay que validarla); null si está validada o no cuenta.
+    /// </summary>
+    public string? AvisoMagnitud { get; set; }
+
     public bool Habilitada { get; set; }
     public bool Activo { get; set; }
 
@@ -77,6 +83,45 @@ public class CamaraDto
 
     /// <summary>VERDE (≤ 5 min), AMARILLO (≤ 30 min), ROJO o SIN_DATOS (nunca mandó).</summary>
     public string EstadoUltimoDato { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// T-1143 (punto 3) · Configuración del maestro de cámaras (appsettings de la API → sección Camaras).
+/// </summary>
+public class CamarasOpciones
+{
+    public const string Seccion = "Camaras";
+
+    /// <summary>
+    /// Combinaciones "MÉTODO:MAGNITUD" validadas contra un conteo manual que se suman a las validadas con video
+    /// (PASOS:MANGAS y CARRILES:ROLLOS, que están siempre). Ej.: "PASOS:BOLSONES" cuando se valide la cámara 8.
+    /// Sólo con una combinación validada la cámara puede ser la producción oficial.
+    /// </summary>
+    public List<string> CombinacionesValidadas { get; set; } = [];
+}
+
+/// <summary>
+/// T-1143 (punto 3) · Una combinación de método y magnitud para Maestros → Cámaras (GET api/camaras/combinaciones):
+/// qué algoritmo usa el servicio, si está validada y, si no, el aviso y por qué no puede ser la producción oficial.
+/// </summary>
+public class CombinacionMagnitudDto
+{
+    public string MetodoDeteccion { get; set; } = string.Empty;
+    public string Magnitud { get; set; } = string.Empty;
+
+    /// <summary>"mangas" (pulsos en una zona) o "carriles" (brillo por carril).</summary>
+    public string Algoritmo { get; set; } = string.Empty;
+
+    public bool Validada { get; set; }
+
+    /// <summary>Aviso para mostrar bajo el selector (null si está validada).</summary>
+    public string? Aviso { get; set; }
+
+    /// <summary>Por qué no se puede marcar como producción oficial (null si se puede).</summary>
+    public string? MotivoNoOficial { get; set; }
+
+    /// <summary>Aviso para una cámara que YA era oficial con esta combinación (se conserva); null si está validada.</summary>
+    public string? AvisoOficialExistente { get; set; }
 }
 
 /// <summary>Alta y edición de una cámara.</summary>

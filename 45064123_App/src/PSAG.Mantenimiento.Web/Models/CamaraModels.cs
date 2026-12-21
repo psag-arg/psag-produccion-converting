@@ -43,6 +43,9 @@ public class CamaraDto
     /// <summary>T-1143: aviso de la API sobre la calibración guardada (no impidió guardar), o null.</summary>
     public string? AvisoCalibracion { get; set; }
 
+    /// <summary>T-1143 (punto 3): aviso de la API si cuenta con una combinación de método y magnitud no validada, o null.</summary>
+    public string? AvisoMagnitud { get; set; }
+
     public bool Habilitada { get; set; }
     public bool Activo { get; set; } = true;
     public DateTimeOffset? UltimoDatoRecibido { get; set; }
@@ -53,6 +56,21 @@ public class CamaraDto
 
     /// <summary>La analiza el servicio de conteo (cuenta o detecta paradas): tiene método y calibración.</summary>
     public bool LaAnalizaElServicio => Cuenta || DetectaParadas;
+}
+
+/// <summary>
+/// T-1143 (punto 3) · Combinación de método y magnitud (GET api/camaras/combinaciones): algoritmo que usa el servicio,
+/// si está validada y, si no, el aviso y el motivo por el que no puede ser la producción oficial. Lo decide la API.
+/// </summary>
+public class CombinacionMagnitudDto
+{
+    public string MetodoDeteccion { get; set; } = string.Empty;
+    public string Magnitud { get; set; } = string.Empty;
+    public string Algoritmo { get; set; } = string.Empty;
+    public bool Validada { get; set; }
+    public string? Aviso { get; set; }
+    public string? MotivoNoOficial { get; set; }
+    public string? AvisoOficialExistente { get; set; }
 }
 
 /// <summary>
