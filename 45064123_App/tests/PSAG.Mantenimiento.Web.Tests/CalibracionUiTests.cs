@@ -89,4 +89,60 @@ public class CalibracionUiTests
         c.RutaRtsp = " /propia/1 ";
         Assert.Equal("/propia/1", CalibracionUi.RutaEfectiva(c));
     }
+
+    // ---- T-1143: zonas y tamaño de la imagen en el mismo espacio ----
+
+    [Fact]
+    public void CambiarTamanoImagen_VideoDe960_EscalaMesaYRodilloDeLaPlantilla()
+    {
+        // "Calibrar desde acá" + rodillo con la plantilla (px de 2560 x 1440) y llega un video de 960 x 540.
+        var c = CalibracionUi.Inicial(CalibracionUi.Pasos, null);
+        c.Mangas!.UsarRodillo = true;
+        c.Mangas.Rodillo = CalibracionUi.RodilloInicial(c.Mangas.AnchoImagen, c.Mangas.AltoImagen);
+
+        CalibracionUi.CambiarTamanoImagen(c, CalibracionUi.Pasos, 960, 540);
+
+        Assert.Equal((960, 540), (c.Mangas.AnchoImagen, c.Mangas.AltoImagen));
+        // Mismo lugar de la imagen: 1120,160 960x560 de 2560x1440 → 420,60 360x210; rodillo 240,80 320x480 → 90,30 120x180.
+        Assert.Equal((420, 60, 360, 210), (c.Mangas.Mesa!.X, c.Mangas.Mesa.Y, c.Mangas.Mesa.Ancho, c.Mangas.Mesa.Alto));
+        Assert.Equal((90, 30, 120, 180), (c.Mangas.Rodillo!.X, c.Mangas.Rodillo.Y, c.Mangas.Rodillo.Ancho, c.Mangas.Rodillo.Alto));
+    }
+
+    [Fact]
+    public void CambiarTamanoImagen_SinTamanoCargado_PartaDelDelServicio_YElMismoTamanoNoCambiaNada()
+    {
+        var c = new CalibracionCamaraDto { Mangas = new CalibracionPasosDto { Mesa = new CalibracionRectanguloDto { X = 1280, Y = 720, Ancho = 256, Alto = 144 } } };
+        CalibracionUi.CambiarTamanoImagen(c, CalibracionUi.Pasos, 1280, 720);
+        Assert.Equal((640, 360, 128, 72), (c.Mangas.Mesa!.X, c.Mangas.Mesa.Y, c.Mangas.Mesa.Ancho, c.Mangas.Mesa.Alto));
+        CalibracionUi.CambiarTamanoImagen(c, CalibracionUi.Pasos, 1280, 720);
+        Assert.Equal((640, 360, 128, 72), (c.Mangas.Mesa!.X, c.Mangas.Mesa.Y, c.Mangas.Mesa.Ancho, c.Mangas.Mesa.Alto));
+    }
+
+    [Fact]
+    public void CambiarTamanoImagen_Carriles_EscalaPuntosYLado()
+    {
+        var c = CalibracionUi.Inicial(CalibracionUi.Carriles, 4);   // 2560 x 1920
+        CalibracionUi.CambiarTamanoImagen(c, CalibracionUi.Carriles, 1280, 960);
+        Assert.Equal([160, 480, 800, 1120], c.Zonas!.Carriles!.Select(k => k.X));
+        Assert.All(c.Zonas.Carriles!, k => Assert.Equal((480, 16), (k.Y, k.Lado)));
+    }
+
+    [Fact]
+    public void RodilloInicial_EnElTamanoDeLaCalibracion()
+    {
+        var r = CalibracionUi.RodilloInicial(null, null);
+        Assert.Equal((240, 80, 320, 480), (r.X, r.Y, r.Ancho, r.Alto));
+        r = CalibracionUi.RodilloInicial(1280, 720);
+        Assert.Equal((120, 40, 160, 240), (r.X, r.Y, r.Ancho, r.Alto));
+    }
+
+    [Fact]
+    public void AvisoSinRodillo_SoloSiDetectaParadasPorPasosSinRodillo()
+    {
+        var c = CalibracionUi.Inicial(CalibracionUi.Pasos, null);   // UsarRodillo = false
+        Assert.NotNull(CalibracionUi.AvisoSinRodillo(c, CalibracionUi.Pasos, detectaParadas: true));
+        Assert.Null(CalibracionUi.AvisoSinRodillo(c, CalibracionUi.Pasos, detectaParadas: false));
+        c.Mangas!.UsarRodillo = true;
+        Assert.Null(CalibracionUi.AvisoSinRodillo(c, CalibracionUi.Pasos, detectaParadas: true));
+    }
 }

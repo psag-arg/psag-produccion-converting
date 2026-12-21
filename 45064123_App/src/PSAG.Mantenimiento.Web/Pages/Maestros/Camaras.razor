@@ -503,8 +503,8 @@
                             <div class="row g-3 mt-1">
                                 <div class="col-12">
                                     <div class="row g-2">
-                                        <div class="col-6 col-md-3"><label class="form-label small">Ancho imagen</label><input type="number" class="form-control form-control-sm" @bind="p.AnchoImagen" /></div>
-                                        <div class="col-6 col-md-3"><label class="form-label small">Alto imagen</label><input type="number" class="form-control form-control-sm" @bind="p.AltoImagen" /></div>
+                                        <div class="col-6 col-md-3"><label class="form-label small">Ancho imagen</label><input type="number" class="form-control form-control-sm" value="@p.AnchoImagen" @onchange="@(e => CambiarTamanoManual(e, ancho: true))" /></div>
+                                        <div class="col-6 col-md-3"><label class="form-label small">Alto imagen</label><input type="number" class="form-control form-control-sm" value="@p.AltoImagen" @onchange="@(e => CambiarTamanoManual(e, ancho: false))" /></div>
                                         <div class="col-12 small text-muted">Px de la imagen original de la cámara (2560 x 1440 en las Hikvision de la planta).</div>
                                     </div>
                                     <div class="fw-semibold small mt-2">Zona por donde pasan <span class="badge" style="background:#0d6efd">azul</span></div>
@@ -526,6 +526,10 @@
                                             <div class="col-3"><input type="number" class="form-control form-control-sm" aria-label="Rodillo ancho" @bind="r.Ancho" /></div>
                                             <div class="col-3"><input type="number" class="form-control form-control-sm" aria-label="Rodillo alto" @bind="r.Alto" /></div>
                                         </div>
+                                    }
+                                    @if (CalibracionUi.AvisoSinRodillo(cal, actual.MetodoDeteccion, actual.DetectaParadas) is { } avisoRodillo)
+                                    {
+                                        <div class="alert alert-warning small py-1 px-2 mt-1 mb-0" data-testid="aviso-sin-rodillo">@avisoRodillo</div>
                                     }
                                     <div class="row g-2 mt-1">
                                         <div class="col-6 col-md-3"><label class="form-label small" title="Movimiento (0-255) que marca que empieza a pasar algo">Umbral alto</label><input type="number" step="0.5" class="form-control form-control-sm" @bind="p.UmbralPasoAlto" /></div>
@@ -570,8 +574,8 @@
                             <div class="row g-3 mt-1">
                                 <div class="col-12">
                                     <div class="row g-2">
-                                        <div class="col-6 col-md-3"><label class="form-label small">Ancho imagen</label><input type="number" class="form-control form-control-sm" @bind="z.AnchoImagen" /></div>
-                                        <div class="col-6 col-md-3"><label class="form-label small">Alto imagen</label><input type="number" class="form-control form-control-sm" @bind="z.AltoImagen" /></div>
+                                        <div class="col-6 col-md-3"><label class="form-label small">Ancho imagen</label><input type="number" class="form-control form-control-sm" value="@z.AnchoImagen" @onchange="@(e => CambiarTamanoManual(e, ancho: true))" /></div>
+                                        <div class="col-6 col-md-3"><label class="form-label small">Alto imagen</label><input type="number" class="form-control form-control-sm" value="@z.AltoImagen" @onchange="@(e => CambiarTamanoManual(e, ancho: false))" /></div>
                                         <div class="col-6 col-md-3"><label class="form-label small">Cuadros por segundo</label><input type="number" min="1" max="30" class="form-control form-control-sm" @bind="cal.Fuente!.Fps" /></div>
                                         <div class="col-6 col-md-3"><label class="form-label small" title="Rollos por segundo por carril a velocidad normal">Frecuencia normal</label><input type="number" step="0.01" class="form-control form-control-sm" @bind="cal.Analisis!.FrecuenciaNominalHz" /></div>
                                     </div>
@@ -850,23 +854,32 @@
         {
             c.Mangas ??= inicial.Mangas;
             c.Mangas!.Mesa ??= inicial.Mangas!.Mesa;
-            if (c.Mangas.UsarRodillo == true) c.Mangas.Rodillo ??= RodilloInicial();
+            if (c.Mangas.UsarRodillo == true) c.Mangas.Rodillo ??= CalibracionUi.RodilloInicial(c.Mangas.AnchoImagen, c.Mangas.AltoImagen);
         }
         return c;
     }
 
-    private static CalibracionRectanguloDto RodilloInicial() => new() { X = 240, Y = 80, Ancho = 320, Alto = 480 };
+    /// <summary>
+    /// El usuario corrigió el tamaño de la imagen (T-1143): las zonas se escalan al tamaño nuevo, así siguen en el mismo
+    /// lugar de la imagen (si no, quedarían en px del tamaño anterior).
+    /// </summary>
+    private void CambiarTamanoManual(ChangeEventArgs e, bool ancho)
+    {
+        if (actual == null || cal == null || !int.TryParse(e.Value?.ToString(), out var v) || v < 1) return;
+        var (a, h) = actual.MetodoDeteccion == CalibracionUi.Carriles
+            ? (cal.Zonas?.AnchoImagen ?? CalibracionUi.AnchoImagenCarriles, cal.Zonas?.AltoImagen ?? CalibracionUi.AltoImagenCarriles)
+            : (cal.Mangas?.AnchoImagen ?? CalibracionUi.AnchoImagenPasos, cal.Mangas?.AltoImagen ?? CalibracionUi.AltoImagenPasos);
+        CalibracionUi.CambiarTamanoImagen(cal, actual.MetodoDeteccion, ancho ? v : a, ancho ? h : v);
+    }
 
     private void AlternarCalibracion(ChangeEventArgs e)
     {
         if (actual == null) return;
         cal = e.Value is true ? Completar(new CalibracionCamaraDto(), actual.MetodoDeteccion, actual.CantidadCarriles) : null;
         // Calibración nueva con un video ya traído: el tamaño de la imagen es el de la cámara, no el de las Hikvision.
+        // T-1143: las zonas de la plantilla (px de 2560) se escalan a ese tamaño.
         if (cal != null && clip is { AnchoOriginal: { } a, AltoOriginal: { } h })
-        {
-            if (cal.Zonas != null) { cal.Zonas.AnchoImagen = a; cal.Zonas.AltoImagen = h; }
-            if (cal.Mangas != null) { cal.Mangas.AnchoImagen = a; cal.Mangas.AltoImagen = h; }
-        }
+            CalibracionUi.CambiarTamanoImagen(cal, actual.MetodoDeteccion, a, h);
     }
 
     private void AlCambiarMetodo()
@@ -890,7 +903,7 @@
         {
             if (cal?.Mangas == null) return;
             cal.Mangas.UsarRodillo = value;
-            if (value) cal.Mangas.Rodillo ??= RodilloInicial();
+            if (value) cal.Mangas.Rodillo ??= CalibracionUi.RodilloInicial(cal.Mangas.AnchoImagen, cal.Mangas.AltoImagen);
         }
     }
 
@@ -1034,8 +1047,11 @@
         // Primera calibración: el tamaño de la imagen sale del video.
         if (clip is { AnchoOriginal: { } a, AltoOriginal: { } h } && cal != null)
         {
-            if (actual?.MetodoDeteccion == CalibracionUi.Carriles && cal.Zonas is { AnchoImagen: null } z) { z.AnchoImagen = a; z.AltoImagen = h; }
-            if (actual?.MetodoDeteccion == CalibracionUi.Pasos && cal.Mangas is { AnchoImagen: null } m) { m.AnchoImagen = a; m.AltoImagen = h; }
+            // T-1143: las zonas estaban en el tamaño por defecto: se escalan al del video.
+            if (actual?.MetodoDeteccion == CalibracionUi.Carriles && cal.Zonas is { AnchoImagen: null })
+                CalibracionUi.CambiarTamanoImagen(cal, CalibracionUi.Carriles, a, h);
+            if (actual?.MetodoDeteccion == CalibracionUi.Pasos && cal.Mangas is { AnchoImagen: null })
+                CalibracionUi.CambiarTamanoImagen(cal, CalibracionUi.Pasos, a, h);
         }
     }
 
