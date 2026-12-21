@@ -162,7 +162,7 @@
                                 AlVerDetalle="@(() => Abrir(Detalle.Tramos))">
                     <BarrasProduccion Produccion="t.Produccion" />
                 </TarjetaGrafico>
-                <TarjetaGrafico Titulo="Velocidad" Tema="TableroUi.Tema.Velocidad" Icono="bi-graph-up" TestId="ind-velocidad" Subtitulo="m/min por minuto (cámara de mangas)"
+                <TarjetaGrafico Titulo="Velocidad" Tema="TableroUi.Tema.Velocidad" Icono="bi-graph-up" TestId="ind-velocidad" Subtitulo="@($"{t.Velocidad.Unidad} por minuto (cámara de mangas)")"
                                 AlVerDetalle="@(() => Abrir(Detalle.Velocidad))">
                     <LineaVelocidad Velocidad="t.Velocidad" />
                 </TarjetaGrafico>
