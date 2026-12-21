@@ -25,6 +25,10 @@
     <SwitchInactivos @bind-Mostrar="mostrarInactivas" @bind-Mostrar:after="Cargar"
                      Ayuda="Las desactivadas no corren ni reciben datos. Para reactivar una, mostrala y editala." />
 
+    @if (!string.IsNullOrEmpty(avisoGuardado))
+    {
+        <div class="alert alert-warning" data-testid="aviso-calibracion">@avisoGuardado</div>
+    }
     @if (!string.IsNullOrEmpty(errorCarga))
     {
         <div class="alert alert-danger">@errorCarga</div>
@@ -757,6 +761,8 @@
     private bool mostrarInactivas;
     private bool guardando;
     private string? errorCarga;
+    /// <summary>T-1143: aviso de la API sobre la última cámara guardada (no impidió guardar).</summary>
+    private string? avisoGuardado;
     private string? errorModal;
     private string? errorGrabador;
     private CamaraDto? actual;
@@ -1187,6 +1193,7 @@
             }
             await CerrarModal();
             await Cargar();
+            avisoGuardado = camara.AvisoCalibracion is { } aviso ? $"{camara.Codigo}: {aviso}" : null;
         }
         finally
         {

@@ -63,6 +63,9 @@ public class CamaraDto
     /// <summary>Calibración cargada en Maestros (null = la usa la del appsettings del servicio).</summary>
     public CalibracionCamara? Calibracion { get; set; }
 
+    /// <summary>T-1143: aviso de la calibración que no impide guardar (p. ej. paradas por pasos sin rodillo), o null.</summary>
+    public string? AvisoCalibracion { get; set; }
+
     public bool Habilitada { get; set; }
     public bool Activo { get; set; }
 

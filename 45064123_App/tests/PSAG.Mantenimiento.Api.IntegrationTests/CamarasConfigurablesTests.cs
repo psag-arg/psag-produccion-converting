@@ -103,6 +103,57 @@ public class CamarasConfigurablesTests : CalidadTestBase
         Assert.Null(vieja.CalibracionJson);
     }
 
+    /// <summary>
+    /// T-1143: la plantilla de la pantalla (px de 2560 x 1440) con el tamaño de un video de 960 x 540 sin escalar las
+    /// zonas: el rodillo y la mesa quedan fuera de la imagen y no se guarda (400 con el motivo).
+    /// </summary>
+    [Fact]
+    public async Task Calibracion_ZonasSinEscalarAlTamanoDeLaImagen_NoSeGuarda()
+    {
+        var request = Bolsones();
+        request.DetectaParadas = true;
+        request.Calibracion!.Mangas = new CalibracionPasos
+        {
+            AnchoImagen = 960, AltoImagen = 540,
+            Mesa = new CalibracionRectangulo { X = 420, Y = 60, Ancho = 360, Alto = 210 },
+            Rodillo = new CalibracionRectangulo { X = 240, Y = 80, Ancho = 320, Alto = 480 },
+            UsarRodillo = true
+        };
+        var r = await Camaras.CrearAsync(request, Admin, SoloAdmin);
+        Assert.True(r.IsFailure);
+        Assert.Equal("VALIDATION", r.ErrorCode);
+        Assert.Contains("La zona del rodillo queda fuera de la imagen (960x540)", r.ErrorMessage);
+
+        request.Calibracion.Mangas.Rodillo = new CalibracionRectangulo { X = 90, Y = 30, Ancho = 120, Alto = 180 };
+        request.Calibracion.Mangas.Mesa = new CalibracionRectangulo { X = 1120, Y = 160, Ancho = 960, Alto = 560 };
+        r = await Camaras.CrearAsync(request, Admin, SoloAdmin);
+        Assert.True(r.IsFailure);
+        Assert.Contains("La zona de pasos queda fuera de la imagen (960x540)", r.ErrorMessage);
+
+        // Escaladas, se guarda y no hay aviso (mira el rodillo).
+        request.Calibracion.Mangas.Mesa = new CalibracionRectangulo { X = 420, Y = 60, Ancho = 360, Alto = 210 };
+        r = await Camaras.CrearAsync(request, Admin, SoloAdmin);
+        Assert.True(r.IsSuccess, r.ErrorMessage);
+        Assert.Null(r.Value!.AvisoCalibracion);
+    }
+
+    /// <summary>T-1143: detecta paradas por pasos sin rodillo: se guarda, pero con aviso (todas las paradas serían SIN_MANGAS).</summary>
+    [Fact]
+    public async Task Calibracion_ParadasPorPasosSinRodillo_SeGuardaConAviso()
+    {
+        var request = Bolsones();   // UsarRodillo = false
+        request.DetectaParadas = true;
+        var r = await Camaras.CrearAsync(request, Admin, SoloAdmin);
+        Assert.True(r.IsSuccess, r.ErrorMessage);
+        Assert.Contains("SIN_MANGAS", r.Value!.AvisoCalibracion);
+        Assert.Contains("SIN_MANGAS", (await Camaras.ObtenerPorIdAsync(r.Value.CamaraId))!.AvisoCalibracion);
+
+        // Sin paradas (sólo cuenta, como la 8) no corresponde el aviso.
+        var bolsones = await Camaras.ActualizarAsync(r.Value.CamaraId, Bolsones(), Admin, SoloAdmin);
+        Assert.True(bolsones.IsSuccess, bolsones.ErrorMessage);
+        Assert.Null(bolsones.Value!.AvisoCalibracion);
+    }
+
     [Fact]
     public async Task Calibracion_Invalida_NoSeGuarda()
     {

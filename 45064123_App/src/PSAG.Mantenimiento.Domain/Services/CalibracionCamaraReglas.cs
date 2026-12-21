@@ -217,6 +217,16 @@ public static class CalibracionCamaraReglas
         return null;
     }
 
+    /// <summary>
+    /// Aviso (no bloquea el guardado) de una cámara que detecta paradas por pasos con la calibración de Maestros sin
+    /// rodillo (T-1143): no hay paradas tipo PARADA ni regla E; todas salen SIN_MANGAS. Null si no corresponde.
+    /// </summary>
+    public static string? AvisoSinRodillo(CalibracionCamara? c, string? metodo, bool detectaParadas) =>
+        detectaParadas && metodo == MetodoDeteccionCamara.Pasos && c?.Mangas?.UsarRodillo == false
+            ? "La calibración no mira el rodillo: sin rodillo la cámara no distingue una parada de la máquina de una falta de pasos " +
+              "(todas las paradas salen SIN_MANGAS y no aplica la regla E). Si la máquina tiene rodillo, tildá \"Mirar además un rodillo\"."
+            : null;
+
     private static string? MotivoRectangulo(CalibracionRectangulo? r, string nombre, int ancho, int alto)
     {
         if (r == null) return null;

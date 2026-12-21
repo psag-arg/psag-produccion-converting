@@ -429,6 +429,7 @@ public class CamaraService : ICamaraService
     private CamaraDto ADto(Camara c, DateTimeOffset ahora)
     {
         var umbral = DetencionCamaraReglas.UmbralSegundos(c);
+        var calibracion = CalibracionCamaraReglas.Leer(c.CalibracionJson).Calibracion;
         return new CamaraDto
         {
             CamaraId = c.CamaraId,
@@ -458,7 +459,8 @@ public class CamaraService : ICamaraService
             ModeloCalidadId = c.ModeloCalidadId,
             ModeloCalidadNombre = c.ModeloCalidad?.Nombre,
             Funcion = FuncionCompatible(c),
-            Calibracion = CalibracionCamaraReglas.Leer(c.CalibracionJson).Calibracion,
+            Calibracion = calibracion,
+            AvisoCalibracion = CalibracionCamaraReglas.AvisoSinRodillo(calibracion, c.MetodoDeteccion, c.DetectaParadas),
             Habilitada = c.Habilitada,
             Activo = c.Activo,
             UltimoDatoRecibido = HoraPlanta.En(c.UltimoDatoRecibido, _zonaPlanta),
