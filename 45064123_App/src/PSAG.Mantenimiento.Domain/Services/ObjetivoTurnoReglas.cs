@@ -75,41 +75,78 @@ public static class ObjetivoTurnoReglas
     public static ReparticionObjetivo Repartir(
         IReadOnlyList<TramoParaObjetivo> tramos, DateTimeOffset inicioTurno, DateTimeOffset finTurno, int minutosProgramados)
     {
-        var intervalos = tramos.Select(t => new List<TramoParaObjetivo> { t with { Hasta = t.Hasta > t.Desde ? t.Hasta : t.Desde } }).ToList();
-        if (intervalos.Count == 0)
+        if (tramos.Count == 0)
             return new ReparticionObjetivo([], 0m, 0m);
 
-        if (minutosProgramados > 0 && finTurno > inicioTurno)
-        {
-            // Hueco del principio → primer tramo
-            var primero = tramos[0].Desde;
-            if (primero > inicioTurno)
-                intervalos[0].Add(new TramoParaObjetivo(inicioTurno, Menor(primero, finTurno)));
-
-            // Huecos del medio → se parten por la mitad entre el tramo anterior y el siguiente
-            var finHastaAhora = intervalos[0][0].Hasta;
-            for (var i = 1; i < tramos.Count; i++)
-            {
-                var desde = Mayor(finHastaAhora, inicioTurno);
-                var hasta = Menor(tramos[i].Desde, finTurno);
-                if (hasta > desde)
-                {
-                    var mitad = desde + TimeSpan.FromTicks((hasta - desde).Ticks / 2);
-                    intervalos[i - 1].Add(new TramoParaObjetivo(desde, mitad));
-                    intervalos[i].Add(new TramoParaObjetivo(mitad, hasta));
-                }
-                finHastaAhora = Mayor(finHastaAhora, intervalos[i][0].Hasta);
-            }
-
-            // Hueco del final → último tramo
-            var desdeFinal = Mayor(finHastaAhora, inicioTurno);
-            if (finTurno > desdeFinal)
-                intervalos[^1].Add(new TramoParaObjetivo(desdeFinal, finTurno));
-        }
+        // Fuera de programación (0 min) no se rellenan huecos: cuenta la duración de cada tramo.
+        var intervalos = minutosProgramados > 0
+            ? RepartirHuecos(tramos, inicioTurno, finTurno)
+            : Propios(tramos);
 
         var total = intervalos.Sum(l => l.Sum(x => (decimal)(x.Hasta - x.Desde).TotalMinutes));
         var escalados = minutosProgramados > 0 && total > minutosProgramados ? minutosProgramados : total;
         return new ReparticionObjetivo(intervalos.Select(l => (IReadOnlyList<TramoParaObjetivo>)l.OrderBy(x => x.Desde).ToList()).ToList(), total, escalados);
+    }
+
+    /// <summary>
+    /// T-1143 (P4) · VENTANA EFECTIVA de cada tramo de producto: su [Desde, Hasta) extendido para cubrir la ventana del
+    /// turno [<paramref name="inicioVentana"/>, <paramref name="finVentana"/>) con LA MISMA regla de reparto que el objetivo
+    /// (<see cref="Repartir"/>, T-805): el hueco del principio va al primer tramo, el del final al último y uno del medio se
+    /// parte por la mitad entre el anterior y el siguiente. Así cada minuto de la cámara dentro de la ventana del turno cae
+    /// en exactamente un tramo (los tramos no se superponen) y el real del turno = todos los minutos del turno.
+    /// <para>Entrada: los tramos vivos (no anulados) en orden de Desde, con su fin ya resuelto. Salida: una ventana por
+    /// tramo, en el mismo orden (contigua: el tramo más los huecos que le tocan, que son vecinos). Sin tramos: vacía.</para>
+    /// </summary>
+    public static IReadOnlyList<TramoParaObjetivo> VentanasEfectivas(
+        IReadOnlyList<TramoParaObjetivo> tramos, DateTimeOffset inicioVentana, DateTimeOffset finVentana)
+    {
+        if (tramos.Count == 0)
+            return [];
+        return RepartirHuecos(tramos, inicioVentana, finVentana)
+            .Select(l => new TramoParaObjetivo(l.Min(x => x.Desde), l.Max(x => x.Hasta)))
+            .ToList();
+    }
+
+    /// <summary>Intervalo propio de cada tramo (Hasta nunca antes de Desde).</summary>
+    private static List<List<TramoParaObjetivo>> Propios(IReadOnlyList<TramoParaObjetivo> tramos) =>
+        tramos.Select(t => new List<TramoParaObjetivo> { t with { Hasta = t.Hasta > t.Desde ? t.Hasta : t.Desde } }).ToList();
+
+    /// <summary>
+    /// LA regla de reparto de los minutos sin tramo (T-805; la usan el objetivo y, desde T-1143 P4, el real): el intervalo
+    /// propio de cada tramo más los huecos de [inicio, fin) que le tocan (principio → primero, final → último, medio → mitad
+    /// y mitad).
+    /// </summary>
+    private static List<List<TramoParaObjetivo>> RepartirHuecos(IReadOnlyList<TramoParaObjetivo> tramos, DateTimeOffset inicioTurno, DateTimeOffset finTurno)
+    {
+        var intervalos = Propios(tramos);
+        if (finTurno <= inicioTurno)
+            return intervalos;
+
+        // Hueco del principio → primer tramo
+        var primero = tramos[0].Desde;
+        if (primero > inicioTurno)
+            intervalos[0].Add(new TramoParaObjetivo(inicioTurno, Menor(primero, finTurno)));
+
+        // Huecos del medio → se parten por la mitad entre el tramo anterior y el siguiente
+        var finHastaAhora = intervalos[0][0].Hasta;
+        for (var i = 1; i < tramos.Count; i++)
+        {
+            var desde = Mayor(finHastaAhora, inicioTurno);
+            var hasta = Menor(tramos[i].Desde, finTurno);
+            if (hasta > desde)
+            {
+                var mitad = desde + TimeSpan.FromTicks((hasta - desde).Ticks / 2);
+                intervalos[i - 1].Add(new TramoParaObjetivo(desde, mitad));
+                intervalos[i].Add(new TramoParaObjetivo(mitad, hasta));
+            }
+            finHastaAhora = Mayor(finHastaAhora, intervalos[i][0].Hasta);
+        }
+
+        // Hueco del final → último tramo
+        var desdeFinal = Mayor(finHastaAhora, inicioTurno);
+        if (finTurno > desdeFinal)
+            intervalos[^1].Add(new TramoParaObjetivo(desdeFinal, finTurno));
+        return intervalos;
     }
 
     private static DateTimeOffset Menor(DateTimeOffset a, DateTimeOffset b) => a < b ? a : b;

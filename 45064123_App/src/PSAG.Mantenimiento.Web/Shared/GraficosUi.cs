@@ -275,6 +275,11 @@ public static class GraficosUi
     /// <summary>"612 m/min" o "-".</summary>
     public static string TextoVelocidad(decimal? v) => EficienciaUi.TextoVelocidad(v);
 
+    /// <summary>T-1143 (P4): con unidad: "m/min" como siempre; "mangas/min" (turno sin producto) con un decimal.</summary>
+    public static string TextoVelocidad(decimal? v, string unidad) =>
+        unidad == "m/min" ? TextoVelocidad(v)
+        : v is { } x ? x.ToString("N1", System.Globalization.CultureInfo.CurrentCulture) + " " + unidad : "-";
+
     /// <summary>"125 min" (las detenciones se muestran en minutos, como la lámina).</summary>
     public static string TextoMinutos(int minutos) => minutos.ToString("N0", CultureInfo.CurrentCulture) + " min";
 }

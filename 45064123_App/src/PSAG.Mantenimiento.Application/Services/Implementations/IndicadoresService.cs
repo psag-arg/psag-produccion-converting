@@ -36,6 +36,13 @@ namespace PSAG.Mantenimiento.Application.Services.Implementations;
 /// objetivo es sólo de MANGAS y BOLSONES (<see cref="IndicadoresProduccionCalculador.ObjetivoTurnoMagnitud"/>). Una fila
 /// que junta varias líneas suma cada magnitud sólo con los turnos de las líneas que la tienen. La eficiencia sigue siendo
 /// de MANGAS: sin cámara oficial de mangas, SIN_DATOS con SinCamaraOficial.</item>
+/// <item>T-1143 (P4) · La producción se ve aunque no haya operador ni producto: el real del turno son TODOS los minutos de la
+/// cámara oficial dentro de la ventana del turno. Los minutos fuera de los tramos de producto van al tramo más cercano con la
+/// regla del objetivo (<see cref="ObjetivoTurnoReglas.VentanasEfectivas"/>; tramo abierto: parcial de su ventana; cerrado:
+/// la fila oficial, que se grabó con la misma ventana, más el hueco del final de un turno abierto como parcial). Un turno
+/// SIN tramos muestra lo que contó cada cámara oficial, sin objetivo y marcado "sin producto"
+/// (<see cref="EstadoRealProduccion.SinProducto"/>, <c>SinProducto</c>/<c>RealSinProducto</c> en la comparación); la
+/// eficiencia queda SIN_DATOS con SinProducto.</item>
 /// </list>
 /// </summary>
 public class IndicadoresService : IIndicadoresService
@@ -82,9 +89,11 @@ public class IndicadoresService : IIndicadoresService
 
     /// <summary>Microcortes: inicio y duración de cada parada de cámara del turno que no llegó al umbral.</summary>
     /// <summary>T-1143 (punto 4): <c>Magnitudes</c> = las de las cámaras oficiales de la línea, en orden.</summary>
+    /// <summary>T-1143 (P4): <c>SinProducto</c> = real por magnitud de un turno SIN tramos (conteo de la cámara en su ventana).</summary>
     private sealed record TurnoCalculado(
         TurnoProduccion Turno, int MinutosProgramados, int MinutosParada, IReadOnlyList<TramoCalculado> Tramos,
-        bool ConCamara, IReadOnlyList<ParadaEnTurno> Microcortes, IReadOnlyList<string> Magnitudes);
+        bool ConCamara, IReadOnlyList<ParadaEnTurno> Microcortes, IReadOnlyList<string> Magnitudes,
+        IReadOnlyDictionary<string, RealProduccion> SinProducto);
 
     private async Task<List<TurnoCalculado>> CalcularAsync(IReadOnlyList<TurnoProduccion> turnos, DateTimeOffset ahora, CancellationToken cancellationToken)
     {
@@ -99,13 +108,19 @@ public class IndicadoresService : IIndicadoresService
         var magnitudesPorLinea = lineas.ToDictionary(l => l, l => IndicadoresProduccionCalculador.MagnitudesVisibles(
             camaras.Keys.Where(k => k.LineaId == l).Select(k => k.Item2)));
 
-        var tramosVivos = turnos.SelectMany(t => t.Productos.Where(p => !p.Anulado).Select(p => (Turno: t, Tramo: p))).ToList();
+        // T-1143 (P4): los minutos de TODA la ventana de cada turno (con o sin producto), no sólo los de los tramos.
+        var ventanas = turnos.ToDictionary(t => t.TurnoProduccionId, t => (
+            EnVivo: ProduccionOficialReglas.VentanasDelTurno(t, ahora, oficial: false),
+            Oficial: ProduccionOficialReglas.VentanasDelTurno(t, ahora, oficial: true),
+            Desde: ProduccionOficialReglas.InicioVentanaTurno(t.InicioProgramado, t.InicioReal),
+            Hasta: ProduccionOficialReglas.FinVentanaTurno(t.FinProgramado, t.FinReal, t.EstaAbierto, ahora)));
         IReadOnlyList<MinutoConteo> minutos = [];
-        if (tramosVivos.Count > 0 && camaras.Count > 0)
+        if (camaras.Count > 0)
         {
-            minutos = await _unitOfWork.ConteosCamaraMinuto.GetMinutosAsync(
-                camaras.Values.Select(c => c.CamaraId).ToList(),
-                tramosVivos.Min(x => x.Tramo.Desde), tramosVivos.Max(x => FinTramo(x.Turno, x.Tramo, ahora)), cancellationToken);
+            var desde = ventanas.Values.Min(v => v.EnVivo.Select(x => x.Ventana.Desde).Append(v.Desde).Min());
+            var hasta = ventanas.Values.Max(v => v.EnVivo.Select(x => x.Ventana.Hasta).Append(v.Hasta).Max());
+            if (hasta > desde)
+                minutos = await _unitOfWork.ConteosCamaraMinuto.GetMinutosAsync(camaras.Values.Select(c => c.CamaraId).ToList(), desde, hasta, cancellationToken);
         }
         var paradas = await _unitOfWork.Detenciones.GetMinutosQueCuentanPorTurnoAsync(turnos.Select(t => t.TurnoProduccionId).ToList(), cancellationToken);
         var programados = await MinutosProgramadosTurnos.CalcularAsync(_unitOfWork, turnos, cancellationToken);
@@ -134,14 +149,15 @@ public class IndicadoresService : IIndicadoresService
         foreach (var tp in turnos)
         {
             var minutosProgramados = programados.GetValueOrDefault(tp.TurnoProduccionId);
-            var vivos = tp.Productos.Where(p => !p.Anulado).OrderBy(p => p.Desde).ToList();
+            var ventana = ventanas[tp.TurnoProduccionId];
+            var vivos = ventana.EnVivo.Select(x => x.Tramo).ToList();
             var duraciones = vivos.Select(p => ProduccionOficialReglas.MinutosTramo(p.Desde, FinTramo(tp, p, ahora))).ToList();
             // T-1115: la velocidad del turno, en rangos de 3 min de corrida (una sola regla con el tablero); cada tramo se
-            // queda con sus rangos (el cambio de producto corta el rango).
+            // queda con sus rangos (el cambio de producto corta el rango). T-1143 (P4): sobre las ventanas efectivas.
             var camaraVelocidad = camaras.GetValueOrDefault((tp.LineaId, MagnitudProduccion.Mangas));
             var velocidadTurno = camaraVelocidad == null || vivos.Count == 0
                 ? VelocidadCorrida.Vacia
-                : VelocidadDelTurno(tp, vivos, minutosPorCamara.GetValueOrDefault(camaraVelocidad.CamaraId) ?? [], camaraVelocidad.CamaraId, ahora);
+                : VelocidadDelTurno(tp, minutosPorCamara.GetValueOrDefault(camaraVelocidad.CamaraId) ?? [], camaraVelocidad.CamaraId, ahora);
             // T-805: una sola regla de objetivo (huecos sin producto al tramo más cercano, sobre los minutos programados);
             // a la hora = la misma repartición cortada en "ahora" (turno abierto).
             var reparticion = Reparticion(tp, vivos, minutosProgramados, ahora);
@@ -171,7 +187,8 @@ public class IndicadoresService : IIndicadoresService
                         }
                         else
                         {
-                            var (cantidad, conDatos) = ProduccionOficialReglas.ConteoDelTramo(minutos, camara.CamaraId, tramo.Desde, fin);
+                            // T-1143 (P4): la ventana efectiva (con los minutos sin producto que le tocan).
+                            var (cantidad, conDatos) = ProduccionOficialReglas.ConteoDelTramo(minutos, camara.CamaraId, ventana.EnVivo[i].Ventana);
                             real = ProduccionOficialReglas.Parcial(cantidad, conDatos);
                         }
                     }
@@ -179,6 +196,10 @@ public class IndicadoresService : IIndicadoresService
                     {
                         vigente = ProduccionOficialReglas.Vigente(tramo.Producciones, magnitud);
                         real = ProduccionOficialReglas.RealParaIndicadores(vigente);
+                        // T-1143 (P4): turno abierto con el último tramo ya cerrado: el hueco del final (todavía sin fila
+                        // oficial, se adjudica al cerrar el turno) se suma como parcial.
+                        if (camara != null)
+                            real = SumarExtension(real, minutos, camara.CamaraId, ventana.EnVivo[i].Ventana, ventana.Oficial[i].Ventana);
                     }
                     magnitudes[magnitud] = new MagnitudCalculada(magnitud, objetivo, objetivoDelTurno, real, vigente, camara != null);
                 }
@@ -191,10 +212,40 @@ public class IndicadoresService : IIndicadoresService
                 }
                 tramos.Add(new TramoCalculado(tramo, abierto, duraciones[i], reparticion.MinutosHasta(i, corte), reparticion.MinutosTurno(i), magnitudes, velocidad, fin));
             }
+            // T-1143 (P4): turno SIN tramos: lo que contó cada cámara oficial en la ventana del turno (sin objetivo, no oficial).
+            var sinProducto = new Dictionary<string, RealProduccion>();
+            if (vivos.Count == 0)
+            {
+                foreach (var magnitud in magnitudesPorLinea[tp.LineaId])
+                {
+                    var camara = camaras.GetValueOrDefault((tp.LineaId, magnitud));
+                    if (camara == null)
+                        continue;
+                    var (cantidad, conDatos) = ProduccionOficialReglas.ConteoDelTramo(minutos, camara.CamaraId, ventana.Desde, ventana.Hasta);
+                    sinProducto[magnitud] = ProduccionOficialReglas.RealSinProducto(cantidad, conDatos);
+                }
+            }
             resultado.Add(new TurnoCalculado(tp, minutosProgramados, paradas.GetValueOrDefault(tp.TurnoProduccionId), tramos,
-                lineasConCamara.Contains(tp.LineaId), microcortes.GetValueOrDefault(tp.TurnoProduccionId) ?? [], magnitudesPorLinea[tp.LineaId]));
+                lineasConCamara.Contains(tp.LineaId), microcortes.GetValueOrDefault(tp.TurnoProduccionId) ?? [], magnitudesPorLinea[tp.LineaId],
+                sinProducto));
         }
         return resultado;
+    }
+
+    /// <summary>
+    /// T-1143 (P4): real de un tramo cerrado + lo que la ventana en vivo tiene de más sobre la oficial (el hueco del final
+    /// de un turno abierto), como parcial. Sin minutos extra, el real tal cual.
+    /// </summary>
+    private static RealProduccion SumarExtension(RealProduccion real, IReadOnlyList<MinutoConteo> minutos, int camaraId,
+        TramoParaObjetivo enVivo, TramoParaObjetivo oficial)
+    {
+        var (antes, conDatosAntes) = enVivo.Desde < oficial.Desde
+            ? ProduccionOficialReglas.ConteoDelTramo(minutos, camaraId, enVivo.Desde, oficial.Desde) : (0m, 0);
+        var (despues, conDatosDespues) = enVivo.Hasta > oficial.Hasta
+            ? ProduccionOficialReglas.ConteoDelTramo(minutos, camaraId, oficial.Hasta, enVivo.Hasta) : (0m, 0);
+        if (conDatosAntes + conDatosDespues == 0)
+            return real;
+        return new RealProduccion((real.Cantidad ?? 0m) + antes + despues, EstadoRealProduccion.Parcial, true);
     }
 
     /// <summary>
@@ -202,11 +253,31 @@ public class IndicadoresService : IIndicadoresService
     /// arma el gráfico del tablero. <paramref name="ordenados"/>: minutos de la cámara de mangas ordenados por minuto.
     /// </summary>
     public static VelocidadCorrida VelocidadDelTurno(
-        TurnoProduccion tp, IReadOnlyList<TurnoProduccionProducto> vivosOrdenados, IReadOnlyList<MinutoConteo> ordenados, int camaraId, DateTimeOffset ahora)
+        TurnoProduccion tp, IReadOnlyList<MinutoConteo> ordenados, int camaraId, DateTimeOffset ahora)
     {
-        if (vivosOrdenados.Count == 0)
+        // T-1143 (P4): cada tramo con su ventana efectiva (los minutos sin producto van al tramo más cercano); los índices
+        // de los rangos son los de ProduccionOficialReglas.VentanasDelTurno (los tramos vivos en orden).
+        var ventanas = ProduccionOficialReglas.VentanasDelTurno(tp, ahora, oficial: false);
+        if (ventanas.Count == 0)
             return VelocidadCorrida.Vacia;
-        var tramos = vivosOrdenados.Select(p => new TramoMetraje(p.Desde, FinTramo(tp, p, ahora), p.MetrosPorManga)).ToList();
+        var tramos = ventanas.Select(x => new TramoMetraje(x.Ventana.Desde, x.Ventana.Hasta, x.Tramo.MetrosPorManga)).ToList();
+        return Calcular(ordenados, camaraId, tramos);
+    }
+
+    /// <summary>
+    /// T-1143 (P4) · Turno SIN producto: no hay metros por manga, así que la "velocidad" es de MANGAS por minuto de corrida
+    /// (la misma regla T-1115 con factor 1, sobre la ventana del turno). Sólo la usa el gráfico del tablero, con su unidad;
+    /// las columnas m/min (Presupuesto vs. real, detalle, Excel, PDF) quedan sin dato ("sin producto").
+    /// </summary>
+    public static VelocidadCorrida VelocidadSinProducto(TurnoProduccion tp, IReadOnlyList<MinutoConteo> ordenados, int camaraId, DateTimeOffset ahora)
+    {
+        var desde = ProduccionOficialReglas.InicioVentanaTurno(tp.InicioProgramado, tp.InicioReal);
+        var hasta = ProduccionOficialReglas.FinVentanaTurno(tp.FinProgramado, tp.FinReal, tp.EstaAbierto, ahora);
+        return hasta <= desde ? VelocidadCorrida.Vacia : Calcular(ordenados, camaraId, [new TramoMetraje(desde, hasta, 1m)]);
+    }
+
+    private static VelocidadCorrida Calcular(IReadOnlyList<MinutoConteo> ordenados, int camaraId, IReadOnlyList<TramoMetraje> tramos)
+    {
         var desde = tramos.Min(t => t.Desde);
         var hasta = tramos.Max(t => t.Hasta);
         return VelocidadCorridaReglas.Calcular(Cortar(ordenados, TableroIndicadoresReglas.Minuto(desde), hasta), camaraId, tramos, desde, hasta);
@@ -235,11 +306,8 @@ public class IndicadoresService : IIndicadoresService
             tp.InicioProgramado, tp.FinProgramado, minutosProgramados);
 
     /// <summary>Fin del tramo para el cálculo: su Hasta; abierto, ahora (o el fin real del turno si ya cerró).</summary>
-    private static DateTimeOffset FinTramo(TurnoProduccion tp, TurnoProduccionProducto tramo, DateTimeOffset ahora)
-    {
-        var fin = tramo.Hasta ?? tp.FinReal ?? ahora;
-        return fin > tramo.Desde ? fin : tramo.Desde;
-    }
+    private static DateTimeOffset FinTramo(TurnoProduccion tp, TurnoProduccionProducto tramo, DateTimeOffset ahora) =>
+        ProduccionOficialReglas.FinTramo(tp, tramo, ahora);
 
     private static ComparacionProduccionDto Dto(string magnitud, ComparacionProduccion c, decimal? objetivoTurno) => new()
     {
@@ -266,8 +334,9 @@ public class IndicadoresService : IIndicadoresService
         {
             if (t.Tramos.Count == 0)
             {
+                // T-1143 (P4): el turno sin producto suma su conteo de cámara al real (sin objetivo).
                 if (incluirSinTramos)
-                    items.Add((null, RealProduccion.SinDatos));
+                    items.Add((null, t.SinProducto.GetValueOrDefault(magnitud) ?? RealProduccion.SinDatos));
                 continue;
             }
             items.AddRange(t.Tramos.Where(tramoIncluido).Select(x => (x.Magnitudes[magnitud].Objetivo, x.Magnitudes[magnitud].Real)));
@@ -284,8 +353,32 @@ public class IndicadoresService : IIndicadoresService
     }
 
     private static ComparacionProduccionDto Comparacion(
-        IReadOnlyCollection<TurnoCalculado> turnos, string magnitud, Func<TramoCalculado, bool> tramoIncluido, bool incluirSinTramos) =>
-        Dto(magnitud, Comparar(turnos, magnitud, tramoIncluido, incluirSinTramos), ObjetivoTurno(turnos, magnitud, tramoIncluido));
+        IReadOnlyCollection<TurnoCalculado> turnos, string magnitud, Func<TramoCalculado, bool> tramoIncluido, bool incluirSinTramos)
+    {
+        var dto = Dto(magnitud, Comparar(turnos, magnitud, tramoIncluido, incluirSinTramos), ObjetivoTurno(turnos, magnitud, tramoIncluido));
+        // T-1143 (P4): cuánto del real es de turnos sin producto (conteo de cámara, sin objetivo, no oficial).
+        var sinTramos = incluirSinTramos ? turnos.Where(t => t.Tramos.Count == 0).ToList() : [];
+        var reales = sinTramos.Select(t => t.SinProducto.GetValueOrDefault(magnitud)).Where(r => r?.TieneDato == true).ToList();
+        dto.RealSinProducto = reales.Count == 0 ? null : reales.Sum(r => r!.Cantidad!.Value);
+        dto.SinProducto = turnos.Count > 0 && sinTramos.Count == turnos.Count;
+        return dto;
+    }
+
+    /// <summary>
+    /// T-1143 (P4): eficiencia de un grupo sin ningún producto: SIN_DATOS ("sin producto declarado"), con el real de la
+    /// cámara a la vista. Con algún producto, la de mangas tal cual.
+    /// </summary>
+    private static ComparacionProduccionDto EficienciaDe(ComparacionProduccionDto mangas) => !mangas.SinProducto ? mangas : new ComparacionProduccionDto
+    {
+        Magnitud = mangas.Magnitud,
+        Real = mangas.Real,
+        Estado = EstadoIndicador.SinDatos,
+        Provisorio = mangas.Provisorio,
+        TramosSinObjetivo = mangas.TramosSinObjetivo,
+        SinCamaraOficial = mangas.SinCamaraOficial,
+        SinProducto = true,
+        RealSinProducto = mangas.RealSinProducto
+    };
 
     /// <summary>T-1143 (punto 4): magnitudes de un grupo de turnos (las de sus líneas, sin repetir, en orden).</summary>
     private static IReadOnlyList<string> MagnitudesDe(IEnumerable<TurnoCalculado> turnos) =>
@@ -322,7 +415,7 @@ public class IndicadoresService : IIndicadoresService
             Mangas = mangas,
             Bolsones = DeLaLista(produccion, MagnitudProduccion.Bolsones),
 #pragma warning restore CS0618
-            Eficiencia = mangas,
+            Eficiencia = EficienciaDe(mangas),
             VelocidadMetrosMinuto = IndicadoresProduccionCalculador.Velocidad(
                 turnos.SelectMany(t => t.Tramos.Where(tramoIncluido)).Where(x => x.Velocidad != null).Select(x => x.Velocidad!))
         };

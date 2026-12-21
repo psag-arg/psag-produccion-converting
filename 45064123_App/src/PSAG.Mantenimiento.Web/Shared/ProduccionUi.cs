@@ -21,6 +21,7 @@ public static class ProduccionUi
         "VALIDADA" => "Validada",
         "PENDIENTE" => "Pendiente de validar",
         "PARCIAL" => "Parcial (en curso)",
+        "SIN_PRODUCTO" => "Cámara (sin producto, no oficial)",
         "SIN_DATOS" => "Sin datos",
         _ => "Sin datos"
     };
@@ -31,6 +32,7 @@ public static class ProduccionUi
         "VALIDADA" => "text-bg-success",
         "PENDIENTE" => "text-bg-warning",
         "PARCIAL" => "text-bg-info",
+        "SIN_PRODUCTO" => "text-bg-light border",
         _ => "text-bg-secondary"
     };
 
@@ -73,6 +75,7 @@ public static class ProduccionUi
         var titulo = abierto ? "Eficiencia parcial" : "Eficiencia";
         return c.Estado switch
         {
+            _ when c.SinProducto => $"{titulo}: sin datos (sin producto declarado)",
             "OK" when c.Porcentaje is { } p => $"{titulo} {p.ToString("N0", CultureInfo.CurrentCulture)} %",
             "SIN_OBJETIVO" => $"{titulo}: sin objetivo",
             _ => $"{titulo}: sin datos"
@@ -132,9 +135,12 @@ public static class ProduccionUi
             partes.Add(TextoEstado(t.Estado));
         if (ind != null)
             // T-1143 (punto 4): la eficiencia es la de mangas; sin cámara oficial de mangas, lo dice.
+            // T-1143 (P4): sin producto, lo que cuenta la cámara igual se ve (no oficial).
             partes.Add(ind.Eficiencia.SinCamaraOficial
                 ? $"{TextoEficienciaBarra(ind.Eficiencia, abierto)} (sin cámara oficial de mangas)"
-                : $"{TextoEficienciaBarra(ind.Eficiencia, abierto)} {TextoMangasBarra(ind.Eficiencia, abierto)}");
+                : ind.Eficiencia.SinProducto
+                    ? $"{TextoEficienciaBarra(ind.Eficiencia, abierto)} (mangas {(ind.Eficiencia.Real is { } r ? EficienciaUi.Numero(r) : "sin datos")}, {EficienciaUi.TextoCamaraSinProducto})"
+                    : $"{TextoEficienciaBarra(ind.Eficiencia, abierto)} {TextoMangasBarra(ind.Eficiencia, abierto)}");
         return partes;
     }
 

@@ -27,6 +27,12 @@ public static class PresupuestoRealXlsx
     public const string SinDatos = "Sin datos";
     public const string SinObjetivo = "Sin objetivo";
 
+    /// <summary>T-1143 (P4): estado de un turno sin producto (el real es el conteo de la cámara, no oficial).</summary>
+    public const string SinProducto = "Sin producto (cámara, no oficial)";
+
+    /// <summary>T-1143 (P4): % / eficiencia / velocidad de un turno sin producto.</summary>
+    public const string SinDatosSinProducto = "Sin datos (sin producto declarado)";
+
     /// <summary>Texto de la fila 1: "Presupuesto vs. real · Desde 15/12/2026 · Hasta 15/12/2026 · Línea: Todas · Calculado ...".</summary>
     public static string TextoFiltro(PresupuestoRealDto p, string linea) =>
         $"Presupuesto vs. real · Desde {p.Desde:dd/MM/yyyy} · Hasta {p.Hasta:dd/MM/yyyy} · Línea: {linea} · Por turno · " +
@@ -82,7 +88,7 @@ public static class PresupuestoRealXlsx
             Fecha(hoja.Cell(fila, c++), f.FechaProduccion);
             hoja.Cell(fila, c++).Value = f.LineaNombre ?? string.Empty;
             hoja.Cell(fila, c++).Value = f.TurnoNombre ?? f.TurnoCodigo ?? string.Empty;
-            hoja.Cell(fila, c++).Value = f.IncluyeAbiertos ? "En curso" : "Cerrado";
+            hoja.Cell(fila, c++).Value = (f.IncluyeAbiertos ? "En curso" : "Cerrado") + (f.Eficiencia.SinProducto ? $" · {SinProducto}" : string.Empty);
             Valores(hoja, fila, c, p.Magnitudes, f, f.TurnoProduccionId is { } id ? detenciones.GetValueOrDefault(id)?.Count ?? 0 : 0);
         }
         var ultimaDatos = fila;
@@ -115,7 +121,7 @@ public static class PresupuestoRealXlsx
             }
         }
         Porcentaje(hoja.Cell(fila, c++), f.Eficiencia);
-        Numero(hoja.Cell(fila, c++), f.VelocidadMetrosMinuto, null, "#,##0");
+        Numero(hoja.Cell(fila, c++), f.VelocidadMetrosMinuto, f.Eficiencia.SinProducto ? SinDatosSinProducto : null, "#,##0");
         Numero(hoja.Cell(fila, c++), f.MinutosProgramados, null, "#,##0");
         Numero(hoja.Cell(fila, c++), f.MinutosParadaQueCuentan, null, "#,##0");
         Numero(hoja.Cell(fila, c++), f.Indisponibilidad, null, "0.0");
@@ -210,7 +216,11 @@ public static class PresupuestoRealXlsx
     {
         if (c == null)
             return;
-        if (c.Estado == EstadoIndicador.Ok && c.Porcentaje is { } p)
+        if (c.SinProducto)
+        {
+            celda.Value = SinDatosSinProducto;
+        }
+        else if (c.Estado == EstadoIndicador.Ok && c.Porcentaje is { } p)
         {
             celda.Value = p;
             celda.Style.NumberFormat.Format = "0.0";

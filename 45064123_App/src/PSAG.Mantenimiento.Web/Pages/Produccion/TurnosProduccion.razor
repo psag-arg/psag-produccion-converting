@@ -492,7 +492,7 @@
                     @* T-1143 (punto 4 / N5): una por magnitud con cámara oficial de la línea; sin presupuesto, sólo el real. *@
                     @foreach (var c in d.Produccion)
                     {
-                        <span>@EficienciaUi.Titulo(c.Magnitud): @EficienciaUi.TextoReal(c)@(EficienciaUi.TienePresupuesto(c.Magnitud) ? $" de {EficienciaUi.TextoObjetivo(c)}" : "")</span>
+                        <span>@EficienciaUi.Titulo(c.Magnitud): @EficienciaUi.TextoReal(c)@(EficienciaUi.TienePresupuesto(c.Magnitud) && !c.SinProducto ? $" de {EficienciaUi.TextoObjetivo(c)}" : "")@(EficienciaUi.TextoNotaSinProducto(c) is { } nsp ? $" ({nsp})" : "")</span>
                     }
                     <span>Velocidad: @EficienciaUi.TextoVelocidad(d.VelocidadMetrosMinuto)</span>
                     <span title="Detenciones que cuentan ÷ minutos programados">
@@ -501,7 +501,7 @@
                 </div>
                 @if (d.ACompletar)
                 {
-                    <div class="text-warning-emphasis">Turno sin producto: cargalo con "Corregir producto" para tener objetivo.</div>
+                    <div class="text-warning-emphasis" data-testid="turno-sin-producto">Turno sin producto: se ve lo que contó la cámara (no oficial, sin objetivo); cargalo con "Corregir producto" para tener objetivo.</div>
                 }
                 @if (d.Tramos.Count > 0)
                 {

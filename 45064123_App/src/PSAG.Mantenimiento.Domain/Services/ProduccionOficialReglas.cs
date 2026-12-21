@@ -21,6 +21,11 @@ public static class EstadoRealProduccion
     public const string Parcial = "PARCIAL";
     /// <summary>Sin dato (sin cámara, cobertura insuficiente o tramo cerrado sin fila): nunca 0.</summary>
     public const string SinDatos = "SIN_DATOS";
+    /// <summary>
+    /// T-1143 (P4) · Turno SIN ningún tramo de producto: lo que contó la cámara oficial en la ventana del turno, sin
+    /// objetivo y NO oficial (PRD_ProduccionesTurno es por tramo: no hay fila). Provisorio.
+    /// </summary>
+    public const string SinProducto = "SIN_PRODUCTO";
 }
 
 /// <summary>Real de un tramo y una magnitud para los indicadores. <see cref="Cantidad"/> null = "sin datos".</summary>
@@ -74,6 +79,76 @@ public static class ProduccionOficialReglas
     /// <summary>Parcial de un tramo abierto (al vuelo, no se guarda): provisorio; sin ningún minuto, "sin datos".</summary>
     public static RealProduccion Parcial(decimal cantidad, int minutosConDatos) =>
         minutosConDatos <= 0 ? RealProduccion.SinDatos : new RealProduccion(cantidad, EstadoRealProduccion.Parcial, true);
+
+    /// <summary>
+    /// T-1143 (P4) · Real de un turno SIN tramos de producto: el conteo de la cámara oficial en la ventana del turno, sin
+    /// objetivo y no oficial (<see cref="EstadoRealProduccion.SinProducto"/>, provisorio); sin ningún minuto, "sin datos".
+    /// </summary>
+    public static RealProduccion RealSinProducto(decimal cantidad, int minutosConDatos) =>
+        minutosConDatos <= 0 ? RealProduccion.SinDatos : new RealProduccion(cantidad, EstadoRealProduccion.SinProducto, true);
+
+    /// <summary>
+    /// T-1143 (P4) · Inicio de la ventana del turno: el inicio programado, o el real si fue antes (la misma regla que el
+    /// tablero y la herencia de producto).
+    /// </summary>
+    public static DateTimeOffset InicioVentanaTurno(DateTimeOffset inicioProgramado, DateTimeOffset? inicioReal) =>
+        inicioReal is { } ir && ir < inicioProgramado ? ir : inicioProgramado;
+
+    /// <summary>
+    /// T-1143 (P4) · Fin de la ventana del turno: el fin real si cerró; abierto, "ahora"; cerrado sin fin real (turnos
+    /// viejos), el programado.
+    /// </summary>
+    public static DateTimeOffset FinVentanaTurno(DateTimeOffset finProgramado, DateTimeOffset? finReal, bool abierto, DateTimeOffset ahora) =>
+        finReal ?? (abierto ? ahora : finProgramado);
+
+    /// <summary>
+    /// T-1143 (P4) · Fin de la ventana para la producción OFICIAL (fila CAMARA al cerrar el tramo y recálculo B1): con el
+    /// turno cerrado, su fin (<see cref="FinVentanaTurno"/>); abierto, el fin del último tramo: el hueco del final todavía
+    /// no tiene dueño (puede llegar otro producto) y se adjudica al cerrar el turno (B1 lo recuenta). En vivo, ese hueco se
+    /// suma como parcial al último tramo (<see cref="ObjetivoTurnoReglas.VentanasEfectivas"/> con el fin del turno).
+    /// </summary>
+    public static DateTimeOffset FinVentanaOficial(IReadOnlyList<TramoParaObjetivo> tramos, DateTimeOffset finProgramado, DateTimeOffset? finReal,
+        bool abierto, DateTimeOffset ahora)
+    {
+        if (!abierto || tramos.Count == 0)
+            return FinVentanaTurno(finProgramado, finReal, abierto, ahora);
+        return tramos.Max(t => t.Hasta);
+    }
+
+    /// <summary>
+    /// T-1143 (P4) · Fin de un tramo para contar: su Hasta; abierto, el fin de la ventana del turno (ahora con el turno
+    /// abierto). Nunca antes de su Desde.
+    /// </summary>
+    public static DateTimeOffset FinTramo(TurnoProduccion tp, TurnoProduccionProducto tramo, DateTimeOffset ahora)
+    {
+        var fin = tramo.Hasta ?? FinVentanaTurno(tp.FinProgramado, tp.FinReal, tp.EstaAbierto, ahora);
+        return fin > tramo.Desde ? fin : tramo.Desde;
+    }
+
+    /// <summary>
+    /// T-1143 (P4) · Los tramos vivos (no anulados) del turno en orden de Desde, cada uno con su VENTANA EFECTIVA
+    /// (<see cref="ObjetivoTurnoReglas.VentanasEfectivas"/>) sobre la ventana del turno. <paramref name="oficial"/>: la de la
+    /// producción oficial (sin el hueco final de un turno abierto, <see cref="FinVentanaOficial"/>); si no, la de los
+    /// indicadores en vivo (hasta ahora). Lo usan el cierre del tramo, el recálculo B1, los indicadores y el tablero.
+    /// </summary>
+    public static IReadOnlyList<(TurnoProduccionProducto Tramo, TramoParaObjetivo Ventana)> VentanasDelTurno(
+        TurnoProduccion tp, DateTimeOffset ahora, bool oficial)
+    {
+        var vivos = tp.Productos.Where(p => !p.Anulado).OrderBy(p => p.Desde).ThenBy(p => p.TurnoProduccionProductoId).ToList();
+        if (vivos.Count == 0)
+            return [];
+        var tramos = vivos.Select(p => new TramoParaObjetivo(p.Desde, FinTramo(tp, p, ahora))).ToList();
+        var inicio = InicioVentanaTurno(tp.InicioProgramado, tp.InicioReal);
+        var fin = oficial
+            ? FinVentanaOficial(tramos, tp.FinProgramado, tp.FinReal, tp.EstaAbierto, ahora)
+            : FinVentanaTurno(tp.FinProgramado, tp.FinReal, tp.EstaAbierto, ahora);
+        var ventanas = ObjetivoTurnoReglas.VentanasEfectivas(tramos, inicio, fin);
+        return vivos.Select((p, i) => (p, ventanas[i])).ToList();
+    }
+
+    /// <summary>Σ cantidad y minutos con fila de la cámara dentro de la ventana efectiva de un tramo.</summary>
+    public static (decimal Cantidad, int MinutosConDatos) ConteoDelTramo(IEnumerable<MinutoConteo> minutos, int camaraId, TramoParaObjetivo ventana) =>
+        ConteoDelTramo(minutos, camaraId, ventana.Desde, ventana.Hasta);
 
     /// <summary>Σ cantidad y minutos con fila de la cámara con Minuto en [desde, hasta).</summary>
     public static (decimal Cantidad, int MinutosConDatos) ConteoDelTramo(

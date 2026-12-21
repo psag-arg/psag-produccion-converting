@@ -137,6 +137,12 @@ public class EficienciaTableroDto
 
     /// <summary>T-1143 (punto 4): la línea no tiene cámara oficial de mangas; la eficiencia queda sin datos y se dice por qué.</summary>
     public bool SinCamaraOficial { get; set; }
+
+    /// <summary>
+    /// T-1143 (P4): el turno no tiene producto declarado: sin objetivo no hay eficiencia (SIN_DATOS, "sin producto
+    /// declarado"); <see cref="Real"/> es lo que contó la cámara (no oficial).
+    /// </summary>
+    public bool SinProducto { get; set; }
 }
 
 public class ProduccionTableroDto
@@ -183,6 +189,9 @@ public class BarraProduccionDto
     public string Nivel { get; set; } = string.Empty;
 
     public bool Provisorio { get; set; }
+
+    /// <summary>T-1143 (P4): turno sin producto: el real es el conteo de la cámara, sin objetivo y no oficial.</summary>
+    public bool SinProducto { get; set; }
 }
 
 public class VelocidadTableroDto
@@ -220,6 +229,18 @@ public class VelocidadTableroDto
 
     /// <summary>Tramos de producto (para marcar el cambio de producto en el gráfico).</summary>
     public List<TramoVelocidadDto> Tramos { get; set; } = [];
+
+    /// <summary>
+    /// T-1143 (P4) · Unidad de la serie, de Promedio y de Actual: "m/min"; en un turno SIN producto (no hay metros por
+    /// manga), "mangas/min" (mangas por minuto de corrida, la misma regla de rangos de 3 min con factor 1) y sin referencia.
+    /// </summary>
+    public string Unidad { get; set; } = UnidadMetros;
+
+    /// <summary>T-1143 (P4): turno sin producto (la serie va en mangas/min, ver <see cref="Unidad"/>).</summary>
+    public bool SinProducto { get; set; }
+
+    public const string UnidadMetros = "m/min";
+    public const string UnidadMangas = "mangas/min";
 }
 
 /// <summary>T-1115 · Un rango de corrida (3 a 5 min; menos si la corrida fue más corta) o una parada de la serie de velocidad.</summary>

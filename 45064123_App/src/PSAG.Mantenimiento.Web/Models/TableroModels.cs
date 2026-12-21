@@ -124,6 +124,9 @@ public class EficienciaTableroDto
 
     /// <summary>T-1143 (punto 4): la línea no tiene cámara oficial de mangas (eficiencia sin datos).</summary>
     public bool SinCamaraOficial { get; set; }
+
+    /// <summary>T-1143 (P4): turno sin producto declarado (eficiencia sin datos; Real = conteo de la cámara, no oficial).</summary>
+    public bool SinProducto { get; set; }
 }
 
 public class ProduccionTableroDto
@@ -146,6 +149,9 @@ public class BarraProduccionDto
     public string Estado { get; set; } = string.Empty;
     public string Nivel { get; set; } = string.Empty;
     public bool Provisorio { get; set; }
+
+    /// <summary>T-1143 (P4): turno sin producto (real = cámara, sin objetivo, no oficial).</summary>
+    public bool SinProducto { get; set; }
 }
 
 public class VelocidadTableroDto
@@ -162,6 +168,11 @@ public class VelocidadTableroDto
 
     /// <summary>T-1115 · Rangos de 3 min de corrida y paradas, en orden (un punto por rango; paradas en 0).</summary>
     public List<RangoVelocidadDto> Rangos { get; set; } = [];
+
+    /// <summary>T-1143 (P4): "m/min", o "mangas/min" en un turno sin producto (sin metros por manga; sin referencia).</summary>
+    public string Unidad { get; set; } = "m/min";
+
+    public bool SinProducto { get; set; }
 }
 
 /// <summary>T-1115 · Un rango de corrida o una parada de la serie de velocidad.</summary>

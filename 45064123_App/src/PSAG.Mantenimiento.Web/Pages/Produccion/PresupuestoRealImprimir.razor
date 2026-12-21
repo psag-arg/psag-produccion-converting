@@ -117,6 +117,7 @@
                                         {
                                             <td data-testid="imp-@c.Magnitud">
                                                 @EficienciaUi.TextoReal(c)
+                                                @if (EficienciaUi.TextoNotaSinProducto(c) is { } nsp) { <div class="small text-muted">@nsp</div> }
                                                 @if (EficienciaUi.TienePresupuesto(c.Magnitud))
                                                 {
                                                     <span> / @EficienciaUi.TextoObjetivo(c) · @EficienciaUi.TextoPorcentaje(c)</span>
@@ -144,7 +145,7 @@
                             </table>
                             @if (d.ACompletar)
                             {
-                                <div class="small text-warning-emphasis">Turno sin producto (a completar): sin objetivo.</div>
+                                <div class="small text-warning-emphasis">Turno sin producto (a completar): sin objetivo; el real es lo que contó la cámara (no oficial).</div>
                             }
                         </td>
                     </tr>

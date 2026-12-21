@@ -1,7 +1,9 @@
 @* T-770 iteración 2 · 3) VELOCIDAD (lámina 3 de Ferretti): línea m/min a lo largo del turno (eje X: hora; eje Y: m/min).
    T-1115: un punto por rango de 3 min de corrida = mangas del rango × metros por manga ÷ minutos de corrida (sin paradas;
    el resto de 1-2 min se une al último rango de la corrida). Las paradas caen a 0; minutos sin datos cortan la línea (sin
-   datos no es 0). "Ahora" = el último rango. Raya punteada: velocidad normal 670 m/min. SVG propio, sin librerías. *@
+   datos no es 0). "Ahora" = el último rango. Raya punteada: velocidad normal 670 m/min. SVG propio, sin librerías.
+   T-1143 (P4): turno SIN producto (no hay metros por manga): la serie va en mangas por minuto de corrida (Unidad), sin la
+   raya de 670 m/min, y se avisa. *@
 
 @{
     var v = Velocidad;
@@ -14,11 +16,11 @@
     var cadaHoras = minutosEje > 10 * 60 ? 2 : 1;
 }
 <div class="d-flex flex-wrap gap-3 mb-1">
-    <span>Ahora: <strong class="fs-5" data-testid="velocidad-actual">@GraficosUi.TextoVelocidad(v.Actual)</strong></span>
-    <span class="text-body-secondary">En marcha (promedio): <strong>@GraficosUi.TextoVelocidad(v.Promedio)</strong></span>
+    <span>Ahora: <strong class="fs-5" data-testid="velocidad-actual">@GraficosUi.TextoVelocidad(v.Actual, v.Unidad)</strong></span>
+    <span class="text-body-secondary">En marcha (promedio): <strong data-testid="velocidad-promedio">@GraficosUi.TextoVelocidad(v.Promedio, v.Unidad)</strong></span>
     <span class="text-body-secondary small align-self-center" data-testid="velocidad-rangos">rangos de 3 min de corrida</span>
 </div>
-<svg viewBox="0 0 @Ancho @Alto" class="w-100 grafico-tablero" role="img" aria-label="Velocidad m/min del turno" data-testid="linea-velocidad">
+<svg viewBox="0 0 @Ancho @Alto" class="w-100 grafico-tablero" role="img" aria-label="Velocidad @v.Unidad del turno" data-testid="linea-velocidad">
     @foreach (var m in GraficosUi.Marcas(maximo, 4))
     {
         var y = YDe(m);
@@ -49,8 +51,12 @@
     {
         <polyline points="@tramo" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="stroke: @TableroUi.ColorTema(TableroUi.Tema.Velocidad)" />
     }
-    <g><text x="2" y="@(Y0 + 8)" font-size="11" style="fill: var(--bs-secondary-color)">m/min</text></g>
+    <g><text x="2" y="@(Y0 + 8)" font-size="11" style="fill: var(--bs-secondary-color)" data-testid="velocidad-unidad">@v.Unidad</text></g>
 </svg>
+@if (v.SinProducto)
+{
+    <div class="text-body-secondary small" data-testid="velocidad-sin-producto"><i class="bi bi-info-circle me-1"></i>Sin producto declarado: sin metros por manga, la velocidad se muestra en mangas por minuto de corrida.</div>
+}
 @if (v.MetrosPorMinuto.All(x => x == null))
 {
     <div class="text-body-secondary small">Sin datos de la cámara de mangas en el turno.</div>

@@ -585,3 +585,34 @@ cálculo, puro: `Domain/Services/VelocidadCorridaReglas` (lo usan el tablero ope
 - **Ojo con la referencia de la reunión** (4.200 mangas ÷ 480 min × 80 m = 700 m/min): son 336.000 m por turno, lo mismo que
   el objetivo 11.200 mangas × 30 m de SH 30 (= 700 m/min sobre los 480 min del turno). Dividir por el turno entero (con
   paradas) es productividad, no velocidad de corrida: con paradas, la velocidad de corrida siempre da más que metros ÷ 480.
+
+## T-1143 P4 · La producción de la cámara se ve aunque no haya operador ni producto (21/12/2026)
+
+Pedido de Emiliano: si nadie inició turno, no se veía lo que contaba la cámara. Causa: el real se calculaba sólo dentro de
+los tramos de producto (y sin tramos ni se leían los minutos); la fila oficial al cerrar el tramo y el recálculo B1 contaban
+sólo [Desde, Hasta) del tramo, así que con "Desde ahora" los minutos previos quedaban fuera para siempre.
+
+- **Real del turno = todos los minutos de la cámara oficial dentro de la ventana del turno** [inicio, fin): inicio = el
+  programado (o el real si fue antes, como el tablero y la herencia); fin = FinReal, "ahora" si está abierto, o el programado.
+- **Ventana efectiva de cada tramo** (`ObjetivoTurnoReglas.VentanasEfectivas`, misma función de reparto que el objetivo
+  T-805): hueco del principio → primer tramo, del final → último, del medio → mitad y mitad. `ProduccionOficialReglas.VentanasDelTurno`
+  la arma para un turno (tramos no anulados) y la usan los indicadores (parcial del tramo abierto, velocidad T-1115 por tramo),
+  el cierre del tramo (fila CAMARA, cobertura sobre la ventana) y B1 (la ventana de 15 min corre desde el fin de la ventana).
+- **Turno abierto con el último tramo ya cerrado**: el hueco del final todavía no es oficial (puede llegar otro producto);
+  en vivo se suma como PARCIAL a ese tramo y, al cerrar el turno, B1 lo recuenta en su fila.
+- **Turno SIN ningún tramo**: por magnitud, lo que contó la cámara (estado `SIN_PRODUCTO`, provisorio, no oficial; no se
+  crean filas en PRD_ProduccionesTurno). `ComparacionProduccionDto.SinProducto` (todo el grupo sin producto) y
+  `RealSinProducto` (la parte del real que viene de turnos sin producto). El real suma en filas y totales; el objetivo y el %
+  no. Eficiencia: SIN_DATOS con SinProducto ("Sin datos (sin producto declarado)"). Pantallas: tablero (bloque producción,
+  medidor), barra de turno, Presupuesto vs. real (fila con badge "Sin producto", nota en el real y en los totales), detalle,
+  Turnos de producción, Excel y PDF.
+- **Velocidad sin producto (decisión)**: no hay metros por manga. El gráfico del tablero muestra **mangas por minuto de
+  corrida** (T-1115 con factor 1), con la unidad "mangas/min" y sin la raya de 670 m/min, y lo avisa. Las columnas en m/min
+  (Presupuesto vs. real, detalle, Excel, PDF) quedan "sin producto": mezclar unidades en una columna m/min o sumarlas en un
+  total sería engañoso.
+- **No cambia**: el objetivo (T-805), los permisos, lo histórico (no se recalculan filas viejas: sólo las que B1 alcanza en su
+  ventana de 15 min). La opción sugerida "Desde ahora" queda igual (los minutos previos ya se ven, asignados al tramo).
+- **Límite conocido**: si la estructura de tramos cambia después de grabada una fila (p. ej. el supervisor agrega un tramo que
+  deja un hueco al medio con un tramo ya cerrado), la fila vieja no se recuenta fuera de la ventana de B1.
+- **Pregunta abierta**: en un turno sin producto, ¿conviene sugerir "Desde el inicio del turno" al operario que entra tarde?
+  (no se cambió).

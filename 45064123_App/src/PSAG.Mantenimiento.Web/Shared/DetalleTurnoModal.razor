@@ -45,6 +45,7 @@
                                     <div class="border rounded p-2 text-center h-100" data-testid="detalle-@c.Magnitud">
                                         <div class="small text-muted">@EficienciaUi.Titulo(c.Magnitud) @(EficienciaUi.TienePresupuesto(c.Magnitud) ? "real / objetivo" : "real")</div>
                                         <div class="fs-5 fw-semibold">@EficienciaUi.TextoReal(c)</div>
+                                        @if (EficienciaUi.TextoNotaSinProducto(c) is { } nsp) { <div class="small text-muted fw-normal" data-testid="nota-sin-producto-@c.Magnitud">@nsp</div> }
                                         <div class="small text-muted">@(EficienciaUi.TienePresupuesto(c.Magnitud) ? $"de {EficienciaUi.TextoObjetivo(c)}" : EficienciaUi.TextoSinObjetivo)</div>
                                     </div>
                                 </div>
@@ -65,7 +66,7 @@
                         </div>
                         @if (d.ACompletar)
                         {
-                            <div class="text-warning-emphasis small">Turno sin producto: se carga desde Turnos de producción ("Corregir producto").</div>
+                            <div class="text-warning-emphasis small" data-testid="detalle-sin-producto">Turno sin producto: lo de arriba es lo que contó la cámara (sin objetivo, no oficial). El producto se carga desde Turnos de producción ("Corregir producto").</div>
                         }
 
                         <TablaTramos Tramos="d.Tramos" />

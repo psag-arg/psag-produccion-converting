@@ -322,9 +322,12 @@ public class IndicadoresTests : IDisposable
         var ind = await IndicadoresAsync(tp!.TurnoProduccionId);
 
         Assert.True(ind.ACompletar);
-        Assert.Equal(EstadoIndicador.SinObjetivo, ind.Eficiencia.Estado);
+        // T-1143 (P4): sin producto la eficiencia es "Sin datos (sin producto declarado)", pero lo que contó la cámara se ve.
+        Assert.Equal(EstadoIndicador.SinDatos, ind.Eficiencia.Estado);
+        Assert.True(ind.Eficiencia.SinProducto);
         Assert.Null(ind.Eficiencia.Porcentaje);
-        Assert.Empty(await ProduccionesAsync());
+        Assert.Equal(1200m, ind.Eficiencia.Real);
+        Assert.Empty(await ProduccionesAsync());   // no hay filas oficiales (son por tramo)
     }
 
     // ===================== Supervisor: validar, corregir, manual (insert-only) =====================

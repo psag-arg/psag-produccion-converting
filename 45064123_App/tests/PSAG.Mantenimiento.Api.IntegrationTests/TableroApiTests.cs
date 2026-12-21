@@ -230,7 +230,10 @@ public sealed class TableroApiTests : IDisposable
             Assert.Equal(65m, t.Eficiencia.UmbralRojo);
             Assert.Equal("SIN_DATOS", t.Produccion.Bolsones.Estado);          // sin cámara de bolsones: nunca 0 %
             Assert.NotEmpty(t.Velocidad.MetrosPorMinuto);
-            Assert.Equal(670m, t.Velocidad.Referencia);
+            // T-1143 (P4): el turno se abrió sin producto: la velocidad va en mangas/min de corrida, sin la referencia de 670 m/min.
+            Assert.True(t.Velocidad.SinProducto);
+            Assert.Equal((0m, VelocidadTableroDto.UnidadMangas), (t.Velocidad.Referencia, t.Velocidad.Unidad));
+            Assert.True(t.Eficiencia.SinProducto);
             var sinDeclarar = t.DetencionesPorTipo.Barras.Single(b => b.SinDeclarar);
             Assert.Equal(1, sinDeclarar.Cantidad);
             Assert.InRange(t.DetencionesPorTipo.MinutosPendientes, 29, 31); // parada de cámara hace 30 min, sigue parada

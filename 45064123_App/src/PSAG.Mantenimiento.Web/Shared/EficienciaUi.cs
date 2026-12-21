@@ -29,6 +29,8 @@ public static class EficienciaUi
     /// <summary>"83,0 %" (con "*" si es provisorio), "Sin objetivo" o "Sin datos".</summary>
     public static string TextoPorcentaje(ComparacionProduccionDto c) => c.Estado switch
     {
+        // T-1143 (P4): sin producto no hay objetivo: no es "0 %" ni "sin objetivo" a secas, es que falta el producto.
+        _ when c.SinProducto => TextoSinDatosSinProducto,
         "OK" when c.Porcentaje is { } p => p.ToString("N1", CultureInfo.CurrentCulture) + " %" + (c.Provisorio ? " *" : ""),
         "SIN_OBJETIVO" => TextoSinObjetivo,
         _ => TextoSinDatos
@@ -48,6 +50,24 @@ public static class EficienciaUi
         TableroUi.Nivel.Mal => "text-danger",
         _ => "text-muted"
     };
+
+    // ===================== T-1143 (P4): producción sin producto declarado =====================
+
+    /// <summary>Eficiencia (o %) de un turno sin producto: sin objetivo no hay con qué medir.</summary>
+    public const string TextoSinDatosSinProducto = "Sin datos (sin producto declarado)";
+
+    /// <summary>El real de un turno sin producto es lo que contó la cámara oficial: no es producción oficial.</summary>
+    public const string TextoCamaraSinProducto = "cámara, sin producto (no oficial)";
+
+    /// <summary>
+    /// Nota del real: "cámara, sin producto (no oficial)" si todo es de turnos sin producto; "incluye 1.234 sin producto
+    /// (cámara, no oficial)" si una parte; null si nada.
+    /// </summary>
+    public static string? TextoNotaSinProducto(ComparacionProduccionDto? c) =>
+        c == null ? null
+        : c.SinProducto ? TextoCamaraSinProducto
+        : c.RealSinProducto is { } r ? $"incluye {Numero(r)} sin producto (cámara, no oficial)"
+        : null;
 
     // ===================== T-1143 (punto 4 / N5): producción por lista de magnitudes =====================
 

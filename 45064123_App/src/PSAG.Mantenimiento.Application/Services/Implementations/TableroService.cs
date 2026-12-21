@@ -260,7 +260,8 @@ public class TableroService : ITableroService
             PorcentajeTurno = TableroIndicadoresReglas.Porcentaje(e.Real, e.ObjetivoTurno),
             UmbralRojo = TableroIndicadoresReglas.EficienciaRojoDebajoDe,
             UmbralVerde = TableroIndicadoresReglas.EficienciaVerdeArribaDe,
-            SinCamaraOficial = e.SinCamaraOficial
+            SinCamaraOficial = e.SinCamaraOficial,
+            SinProducto = e.SinProducto
         };
     }
 
@@ -280,7 +281,8 @@ public class TableroService : ITableroService
                 PorcentajeALaHora = porcentajeHora,
                 Estado = c.Real == null ? EstadoIndicador.SinDatos : objetivoTurno == null ? EstadoIndicador.SinObjetivo : EstadoIndicador.Ok,
                 Nivel = TableroIndicadoresReglas.NivelEficiencia(porcentajeHora),
-                Provisorio = c.Provisorio
+                Provisorio = c.Provisorio,
+                SinProducto = c.SinProducto
             };
         }
 
@@ -305,13 +307,17 @@ public class TableroService : ITableroService
     /// <summary>
     /// T-1115 · Velocidad en rangos de 3 min de corrida: la MISMA llamada que los indicadores
     /// (<see cref="IndicadoresService.VelocidadDelTurno"/>), así el gráfico, "Ahora" y la media salen de los mismos rangos.
+    /// T-1143 (P4): turno SIN producto: mangas por minuto de corrida (<see cref="IndicadoresService.VelocidadSinProducto"/>),
+    /// con su unidad y sin la referencia de 670 m/min.
     /// </summary>
     private VelocidadTableroDto Velocidad(IndicadoresTurnoDto ind, IReadOnlyList<TurnoProduccionProducto> tramos, IReadOnlyList<MinutoConteo> minutos,
         int? camaraId, DateTimeOffset inicioTurno, DateTimeOffset finTurno, TurnoProduccion tp, DateTimeOffset ahora)
     {
-        var velocidad = camaraId is { } id
-            ? IndicadoresService.VelocidadDelTurno(tp, tramos, minutos.Where(m => m.CamaraId == id).OrderBy(m => m.Minuto).ToList(), id, ahora)
-            : VelocidadCorrida.Vacia;
+        var sinProducto = tramos.Count == 0;
+        var ordenados = camaraId is { } c ? minutos.Where(m => m.CamaraId == c).OrderBy(m => m.Minuto).ToList() : [];
+        var velocidad = camaraId is not { } id ? VelocidadCorrida.Vacia
+            : sinProducto ? IndicadoresService.VelocidadSinProducto(tp, ordenados, id, ahora)
+            : IndicadoresService.VelocidadDelTurno(tp, ordenados, id, ahora);
         var inicioSerie = TableroIndicadoresReglas.Minuto(inicioTurno);
         var cantidad = finTurno <= inicioSerie ? 0
             : (int)Math.Min(TableroIndicadoresReglas.MinutosMaximosSerie, Math.Ceiling((finTurno - inicioSerie).TotalMinutes));
@@ -331,9 +337,11 @@ public class TableroService : ITableroService
             }).ToList(),
             EjeDesde = HoraPlanta.En(inicioTurno, _zonaPlanta)!.Value,
             EjeHasta = HoraPlanta.En(finEje, _zonaPlanta)!.Value,
-            Promedio = ind.VelocidadMetrosMinuto,
+            Promedio = sinProducto ? velocidad.Promedio : ind.VelocidadMetrosMinuto,
             Actual = velocidad.Actual,
-            Referencia = TableroIndicadoresReglas.VelocidadReferenciaMetrosMinuto,
+            Referencia = sinProducto ? 0m : TableroIndicadoresReglas.VelocidadReferenciaMetrosMinuto,
+            Unidad = sinProducto ? VelocidadTableroDto.UnidadMangas : VelocidadTableroDto.UnidadMetros,
+            SinProducto = sinProducto,
             FaltaMetraje = tramos.Any(t => t.MetrosPorManga == null),
             Tramos = tramos.Select(t => new TramoVelocidadDto
             {

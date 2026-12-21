@@ -38,6 +38,13 @@
         @* T-1143 (punto 4): la eficiencia es de mangas; sin cámara oficial de mangas no hay con qué medirla. *@
         <div class="text-body-secondary mt-1" data-testid="eficiencia-sin-camara">@EficienciaUi.TextoSinCamaraMangas</div>
     }
+    else if (e.SinProducto)
+    {
+        @* T-1143 (P4): sin producto no hay objetivo: la eficiencia no se mide, pero lo que cuenta la cámara se ve. *@
+        <div class="text-body-secondary mt-1" data-testid="eficiencia-sin-producto">
+            Sin producto declarado · Real @TableroUi.TextoReal(e.Real) mangas (@EficienciaUi.TextoCamaraSinProducto)
+        </div>
+    }
     else
     {
         <div class="text-body-secondary mt-1">
@@ -48,7 +55,7 @@
     {
         <div class="small text-body-secondary" data-testid="eficiencia-provisoria">Provisoria (turno en curso)</div>
     }
-    @if (!e.SinCamaraOficial)
+    @if (!e.SinCamaraOficial && !e.SinProducto)
     {
         <div class="small text-body-secondary" data-testid="eficiencia-turno">
             Obj. del turno: @TableroUi.TextoObjetivo(e.ObjetivoTurno) mangas@(e.PorcentajeTurno is { } pt ? $" · avance {GraficosUi.TextoPorcentaje(pt)}" : "")

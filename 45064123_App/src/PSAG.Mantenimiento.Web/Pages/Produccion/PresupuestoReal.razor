@@ -95,6 +95,7 @@
                     <div class="border rounded p-2 text-center h-100" data-testid="total-@c.Magnitud">
                         <div class="small text-muted">@EficienciaUi.Titulo(c.Magnitud) @(EficienciaUi.TienePresupuesto(c.Magnitud) ? "real / objetivo" : "real")</div>
                         <div class="fs-5 fw-semibold">@EficienciaUi.TextoReal(c)</div>
+                        @if (EficienciaUi.TextoNotaSinProducto(c) is { } nsp) { <div class="small text-muted fw-normal" data-testid="nota-sin-producto-@c.Magnitud">@nsp</div> }
                         @if (EficienciaUi.TienePresupuesto(c.Magnitud))
                         {
                             <div class="small text-muted">de @EficienciaUi.TextoObjetivo(c)@(EficienciaUi.TextoObjetivoDelTurno(c) is { } dt ? $" ({dt})" : "") · @EficienciaUi.TextoPorcentaje(c)</div>
@@ -172,6 +173,7 @@
                                     {
                                         <span>@Etiqueta(f)</span>
                                         @if (f.IncluyeAbiertos) { <span class="badge bg-primary ms-1">En curso</span> }
+                                        @if (f.Eficiencia.SinProducto) { <span class="badge text-bg-warning ms-1" data-testid="fila-sin-producto">Sin producto</span> }
                                     }
                                 </td>
                                 <td class="text-end d-none d-md-table-cell">@f.Turnos</td>
@@ -186,7 +188,7 @@
                                             @if (c != null && EficienciaUi.TextoObjetivoDelTurno(c) is { } dto) { <div class="small text-muted fw-normal" title="Objetivo a la hora (el del %) y del turno completo">@dto</div> }
                                         </td>
                                     }
-                                    <td class="text-end @clase" data-testid="real-@m">@EficienciaUi.TextoRealDe(f.Produccion, m)</td>
+                                    <td class="text-end @clase" data-testid="real-@m">@EficienciaUi.TextoRealDe(f.Produccion, m)@if (c != null && EficienciaUi.TextoNotaSinProducto(c) is { } nsp) { <div class="small text-muted fw-normal" data-testid="nota-sin-producto-@m">@nsp</div> }</td>
                                     @if (m == "MANGAS")
                                     {
                                         <td class="text-end @EficienciaUi.ClasePorcentaje(f.Eficiencia)" data-testid="eficiencia">@EficienciaUi.TextoPorcentaje(f.Eficiencia)</td>
@@ -200,7 +202,7 @@
                                 {
                                     <td class="text-end text-muted" data-testid="eficiencia" title="@EficienciaUi.TextoSinCamaraMangas">@EficienciaUi.TextoPorcentaje(f.Eficiencia)</td>
                                 }
-                                <td class="text-end d-none d-lg-table-cell">@EficienciaUi.TextoVelocidad(f.VelocidadMetrosMinuto)</td>
+                                <td class="text-end d-none d-lg-table-cell">@(f.Eficiencia.SinProducto ? "sin producto" : EficienciaUi.TextoVelocidad(f.VelocidadMetrosMinuto))</td>
                                 <td class="text-end d-none d-lg-table-cell">@TextoIndisponibilidad(f)</td>
                                 <td class="text-end">@ProduccionUi.TextoMicrocortes(f.Microcortes)</td>
                                 <td class="text-end d-none d-md-table-cell">@(f.MinutosMicrocortes is { } mm ? EficienciaUi.Minutos(mm) : "-")</td>
@@ -225,7 +227,8 @@
                 Microcortes: paradas de las cámaras más cortas que su umbral de detención
                 @(agrupar == "producto" ? "que empezaron mientras se hacía ese producto" : "del turno"); "-" = la línea no tiene cámara de conteo.
                 Producción: sólo las magnitudes con cámara oficial de la línea; sólo mangas y bolsones tienen objetivo. La eficiencia es de mangas
-                ("Sin datos" si la línea no tiene cámara oficial de mangas).
+                ("Sin datos" si la línea no tiene cámara oficial de mangas). Turno sin producto: el real es lo que contó la cámara oficial
+                (no oficial, sin objetivo); suma en el real pero no en el objetivo ni en el %.
                 <a href="paradas-camara">Ver cada parada</a>
             </div>
         }

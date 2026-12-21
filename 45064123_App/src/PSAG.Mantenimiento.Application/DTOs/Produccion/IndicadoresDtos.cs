@@ -109,6 +109,18 @@ public class ComparacionProduccionDto
     /// </summary>
     public bool SinCamaraOficial { get; set; }
 
+    /// <summary>
+    /// T-1143 (P4) · Todos los turnos de la fila son SIN producto (sin ningún tramo): el real es lo que contó la cámara
+    /// oficial en la ventana del turno, sin objetivo y no oficial. En la Eficiencia: SIN_DATOS, "sin producto declarado".
+    /// </summary>
+    public bool SinProducto { get; set; }
+
+    /// <summary>
+    /// T-1143 (P4) · Parte del <see cref="Real"/> que viene de turnos sin producto (cámara, no oficial); null si no hay.
+    /// Suma en el real, nunca en el objetivo ni en el %.
+    /// </summary>
+    public decimal? RealSinProducto { get; set; }
+
     /// <summary>T-1143 (punto 4): la magnitud sin cámara oficial (SIN_DATOS, sin objetivo ni real).</summary>
     public static ComparacionProduccionDto SinCamara(string magnitud) => new()
     {
@@ -128,7 +140,7 @@ public class MagnitudTramoDto
     public decimal? ObjetivoTurno { get; set; }
     public decimal? Real { get; set; }
 
-    /// <summary>VALIDADA, PENDIENTE, PARCIAL o SIN_DATOS.</summary>
+    /// <summary>VALIDADA, PENDIENTE, PARCIAL o SIN_DATOS (SIN_PRODUCTO sólo en turnos sin tramos, T-1143 P4).</summary>
     public string EstadoReal { get; set; } = string.Empty;
     public bool Provisorio { get; set; }
 
@@ -221,7 +233,10 @@ public class IndicadoresTurnoDto
     /// <summary>% (un decimal); null sin minutos programados.</summary>
     public decimal? Indisponibilidad { get; set; }
 
-    /// <summary>Turno sin tramos de producto: "sin objetivo".</summary>
+    /// <summary>
+    /// Turno sin tramos de producto: "sin objetivo". T-1143 (P4): igual se ve lo que contó la cámara (Produccion, con
+    /// SinProducto y estado SIN_PRODUCTO): "cámara (sin producto, no oficial)".
+    /// </summary>
     public bool ACompletar { get; set; }
 
     /// <summary>

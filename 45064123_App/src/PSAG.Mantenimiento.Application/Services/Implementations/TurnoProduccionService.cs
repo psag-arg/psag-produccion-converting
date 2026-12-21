@@ -1000,31 +1000,36 @@ public class TurnoProduccionService : ITurnoProduccionService
     /// y cada magnitud con cámara oficial en la línea que todavía no tenga fila, crea la producción de la cámara
     /// (Σ minutos del tramo, minutos con datos, PENDIENTE o SIN_DATOS según la cobertura; ProduccionOficialReglas).
     /// Sin cámara para la magnitud no se crea fila ("sin datos"). Agrega las filas al turno (quien llama guarda).
+    /// <para>T-1143 (P4): cuenta la VENTANA EFECTIVA del tramo (<see cref="ProduccionOficialReglas.VentanasDelTurno"/>): su
+    /// [Desde, Hasta) más los minutos del turno sin producto que le tocan por la regla del objetivo (T-805: el hueco del
+    /// principio al primero, el del medio mitad y mitad; el del final, al último, cuando el turno cerró). La cobertura se
+    /// mide sobre esa ventana.</para>
     /// </summary>
     private async Task RegistrarProduccionTramosCerradosAsync(TurnoProduccion tp, CancellationToken cancellationToken)
     {
-        var cerrados = tp.Productos.Where(p => !p.Anulado && p.Hasta is { } h && h > p.Desde).ToList();
+        var ahora = _ahora();
+        var cerrados = ProduccionOficialReglas.VentanasDelTurno(tp, ahora, oficial: true)
+            .Where(x => x.Tramo.Hasta is { } h && h > x.Tramo.Desde)
+            .ToList();
         if (cerrados.Count == 0)
             return;
         var camaras = (await _unitOfWork.Camaras.GetOficialesAsync(cancellationToken))
             .Where(c => c.LineaId == tp.LineaId && c.Magnitud != null)
             .ToList();
         var faltantes = cerrados
-            .SelectMany(t => camaras.Where(c => !t.Producciones.Any(p => p.Magnitud == c.Magnitud)).Select(c => (Tramo: t, Camara: c)))
+            .SelectMany(t => camaras.Where(c => !t.Tramo.Producciones.Any(p => p.Magnitud == c.Magnitud)).Select(c => (t.Tramo, t.Ventana, Camara: c)))
             .ToList();
         if (faltantes.Count == 0)
             return;
 
         var minutos = await _unitOfWork.ConteosCamaraMinuto.GetMinutosAsync(
             faltantes.Select(f => f.Camara.CamaraId).Distinct().ToList(),
-            faltantes.Min(f => f.Tramo.Desde), faltantes.Max(f => f.Tramo.Hasta!.Value), cancellationToken);
-        var ahora = _ahora();
-        foreach (var (tramo, camara) in faltantes)
+            faltantes.Min(f => f.Ventana.Desde), faltantes.Max(f => f.Ventana.Hasta), cancellationToken);
+        foreach (var (tramo, ventana, camara) in faltantes)
         {
-            var hasta = tramo.Hasta!.Value;
-            var (cantidad, conDatos) = ProduccionOficialReglas.ConteoDelTramo(minutos, camara.CamaraId, tramo.Desde, hasta);
+            var (cantidad, conDatos) = ProduccionOficialReglas.ConteoDelTramo(minutos, camara.CamaraId, ventana);
             var fila = ProduccionOficialReglas.FilaDeCamara(cantidad, conDatos,
-                ProduccionOficialReglas.MinutosTramo(tramo.Desde, hasta), _opciones.CoberturaMinimaProduccion);
+                ProduccionOficialReglas.MinutosTramo(ventana.Desde, ventana.Hasta), _opciones.CoberturaMinimaProduccion);
             tramo.Producciones.Add(new ProduccionTurno
             {
                 Magnitud = camara.Magnitud!,
@@ -1067,10 +1072,16 @@ public class TurnoProduccionService : ITurnoProduccionService
         if (ventana <= 0)
             return 0;
         // Un tramo cerrado hace menos de la ventana es de un turno de hoy o de ayer (el T3 de ayer termina hoy).
+        // T-1143 (P4): cuenta la ventana efectiva del tramo (la misma que al cerrarlo) y la ventana de recálculo corre desde
+        // el FIN de esa ventana (el último tramo de un turno cerrado: desde el fin del turno, cuando se le adjudica el hueco
+        // del final).
         var hoy = HoraPlanta.Hoy(_zonaPlanta, ahora);
         var turnos = (await _unitOfWork.TurnosProduccion.GetPorFechasAsync(hoy.AddDays(-1), hoy, null, cancellationToken))
-            .Where(t => t.Productos.Any(p => !p.Anulado && p.Hasta is { } h && h > p.Desde
-                                            && ProduccionOficialReglas.EnVentanaRecalculoTardio(h, ahora, ventana)))
+            .Select(t => (Turno: t, Tramos: ProduccionOficialReglas.VentanasDelTurno(t, ahora, oficial: true)
+                .Where(x => x.Tramo.Hasta is { } h && h > x.Tramo.Desde
+                            && ProduccionOficialReglas.EnVentanaRecalculoTardio(x.Ventana.Hasta, ahora, ventana))
+                .ToList()))
+            .Where(x => x.Tramos.Count > 0)
             .ToList();
         if (turnos.Count == 0)
             return 0;
@@ -1079,7 +1090,7 @@ public class TurnoProduccionService : ITurnoProduccionService
             .ToList();
 
         var recalculadas = 0;
-        foreach (var tp in turnos)
+        foreach (var (tp, tramosEnVentana) in turnos)
         {
             // Una sola cámara oficial por magnitud en la línea: con dos no se sabe cuál contó la fila (no se toca).
             var camarasLinea = camaras.Where(c => c.LineaId == tp.LineaId)
@@ -1087,9 +1098,8 @@ public class TurnoProduccionService : ITurnoProduccionService
                 .Where(g => g.Count() == 1)
                 .Select(g => g.Single())
                 .ToList();
-            var candidatos = tp.Productos
-                .Where(p => !p.Anulado && p.Hasta is { } h && h > p.Desde && ProduccionOficialReglas.EnVentanaRecalculoTardio(h, ahora, ventana))
-                .SelectMany(p => camarasLinea.Select(c => (Tramo: p, Camara: c, Vigente: ProduccionOficialReglas.Vigente(p.Producciones, c.Magnitud!))))
+            var candidatos = tramosEnVentana
+                .SelectMany(p => camarasLinea.Select(c => (p.Tramo, p.Ventana, Camara: c, Vigente: ProduccionOficialReglas.Vigente(p.Tramo.Producciones, c.Magnitud!))))
                 .Where(x => ProduccionOficialReglas.RecalculableTardia(x.Vigente))
                 .ToList();
             if (candidatos.Count == 0)
@@ -1097,14 +1107,13 @@ public class TurnoProduccionService : ITurnoProduccionService
 
             var minutos = await _unitOfWork.ConteosCamaraMinuto.GetMinutosAsync(
                 candidatos.Select(c => c.Camara.CamaraId).Distinct().ToList(),
-                candidatos.Min(c => c.Tramo.Desde), candidatos.Max(c => c.Tramo.Hasta!.Value), cancellationToken);
+                candidatos.Min(c => c.Ventana.Desde), candidatos.Max(c => c.Ventana.Hasta), cancellationToken);
             var cambios = new List<(ProduccionTurno Vieja, ProduccionTurno Nueva, string Camara)>();
-            foreach (var (tramo, camara, vigente) in candidatos)
+            foreach (var (tramo, ventanaTramo, camara, vigente) in candidatos)
             {
-                var hasta = tramo.Hasta!.Value;
-                var (cantidad, conDatos) = ProduccionOficialReglas.ConteoDelTramo(minutos, camara.CamaraId, tramo.Desde, hasta);
+                var (cantidad, conDatos) = ProduccionOficialReglas.ConteoDelTramo(minutos, camara.CamaraId, ventanaTramo);
                 var fila = ProduccionOficialReglas.FilaDeCamara(cantidad, conDatos,
-                    ProduccionOficialReglas.MinutosTramo(tramo.Desde, hasta), _opciones.CoberturaMinimaProduccion);
+                    ProduccionOficialReglas.MinutosTramo(ventanaTramo.Desde, ventanaTramo.Hasta), _opciones.CoberturaMinimaProduccion);
                 if (!ProduccionOficialReglas.CambiaFila(vigente!, fila))
                     continue;
                 var nueva = new ProduccionTurno

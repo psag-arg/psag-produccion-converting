@@ -22,6 +22,12 @@ public class ComparacionProduccionDto
 
     /// <summary>T-1143 (punto 4): ninguna línea de la fila tiene cámara oficial de esta magnitud (eficiencia sin cámara de mangas).</summary>
     public bool SinCamaraOficial { get; set; }
+
+    /// <summary>T-1143 (P4): todos los turnos de la fila son sin producto (real = cámara, sin objetivo, no oficial).</summary>
+    public bool SinProducto { get; set; }
+
+    /// <summary>T-1143 (P4): parte del real que viene de turnos sin producto (cámara, no oficial); null si no hay.</summary>
+    public decimal? RealSinProducto { get; set; }
 }
 
 public class FilaPresupuestoRealDto
