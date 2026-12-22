@@ -274,6 +274,7 @@ public class MaestrosProduccionService : IMaestrosProduccionService
             VelocidadEsperada = esperada.MetrosPorMinuto,
             VelocidadEsperadaCuenta = esperada.Cuenta,
             VelocidadEsperadaFalta = esperada.Falta,
+            SegundosMinimosEntreMangas = p.SegundosMinimosEntreMangas,
             EstadoVigencia = vigentes.Contains(p.ParametroLineaProductoId) ? EstadoVigenciaParametro.Vigente
                 : p.VigenteDesde > hoy ? EstadoVigenciaParametro.Futura
                 : EstadoVigenciaParametro.Reemplazada
@@ -320,6 +321,7 @@ public class MaestrosProduccionService : IMaestrosProduccionService
         if (r.MangasObjetivoTurno is < 0) return "El objetivo de mangas no puede ser negativo (vacío = sin objetivo).";
         if (r.BolsonesObjetivoTurno is < 0) return "El objetivo de bolsones no puede ser negativo (vacío = no se mide).";
         if (r.MinutosTurnoReferencia <= 0) return "Los minutos del turno de referencia tienen que ser mayores que 0 (normal: 480).";
+        if (MinimoEntreMangasReglas.MotivoInvalido(r.SegundosMinimosEntreMangas) is { } motivoMinimo) return motivoMinimo;
         if (await _unitOfWork.ParametrosLineaProducto.ExistsAsync(p => p.LineaId == r.LineaId && p.ProductoMaestroId == r.ProductoMaestroId
                 && p.VigenteDesde == r.VigenteDesde && p.ParametroLineaProductoId != excluir, ct))
             return $"Ya hay una vigencia de ese producto en esa línea desde el {r.VigenteDesde:dd/MM/yyyy}. Editala o elegí otra fecha.";
@@ -335,7 +337,33 @@ public class MaestrosProduccionService : IMaestrosProduccionService
         p.MangasObjetivoTurno = r.MangasObjetivoTurno;
         p.BolsonesObjetivoTurno = r.BolsonesObjetivoTurno;
         p.MinutosTurnoReferencia = r.MinutosTurnoReferencia;
+        // T-1217: 0 se guarda como vino (= usa el de la cámara, igual que vacío).
+        p.SegundosMinimosEntreMangas = r.SegundosMinimosEntreMangas;
     }
+
+    /// <summary>
+    /// T-1217: por línea, la cámara de mangas (pasos que cuenta MANGAS, activa): la oficial; si no hay, la habilitada; si
+    /// no, la primera. Su mínimo: el de la calibración de Maestros o, si no lo trae, el default del servicio (2,0 s).
+    /// </summary>
+    public async Task<IReadOnlyList<MinimoCamaraLineaDto>> ObtenerMinimosCamaraAsync(CancellationToken cancellationToken = default) =>
+        (await _unitOfWork.Camaras.GetListadoAsync(null, false, cancellationToken))
+            .Where(MinimoEntreMangasCamara.Aplica)
+            .GroupBy(c => c.LineaId)
+            .Select(g => g.OrderByDescending(c => c.CuentaProduccionOficial).ThenByDescending(c => c.Habilitada).First())
+            .Select(c =>
+            {
+                var calibracion = MinimoEntreMangasCamara.SegundosCalibracion(c);
+                return new MinimoCamaraLineaDto
+                {
+                    LineaId = c.LineaId,
+                    CamaraCodigo = c.Codigo,
+                    CamaraNombre = c.Nombre,
+                    Oficial = c.CuentaProduccionOficial,
+                    SegundosCalibracion = calibracion,
+                    Segundos = calibracion ?? MinimoEntreMangasReglas.SegundosCamaraPorDefecto
+                };
+            })
+            .ToList();
 
     private async Task<ParametroLineaProductoDto> ParametroDtoAsync(ParametroLineaProducto p, CancellationToken ct) =>
         (await ObtenerParametrosAsync(p.LineaId, ct)).Single(x => x.ParametroLineaProductoId == p.ParametroLineaProductoId);

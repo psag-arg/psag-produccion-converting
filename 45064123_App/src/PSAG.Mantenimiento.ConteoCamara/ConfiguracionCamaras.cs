@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using PSAG.Mantenimiento.ConteoCamara.Analisis;
 using PSAG.Mantenimiento.ConteoCamara.Salida;
 
 namespace PSAG.Mantenimiento.ConteoCamara;
@@ -42,6 +43,18 @@ public sealed class CamaraRemota
 
     /// <summary>Script 46: calibración de Maestros (forma de ConteoCamara:Camaras) o null = la local.</summary>
     public string? CalibracionJson { get; set; }
+
+    /// <summary>
+    /// T-1217: mínimo entre mangas del producto que corre en la línea (null = el de la cámara). NO es parte de la
+    /// configuración de la cámara (no entra en la huella): se aplica en caliente (<see cref="MinimosEntreMangas"/>).
+    /// </summary>
+    public double? SegundosMinimosEntreMangasProducto { get; set; }
+
+    /// <summary>T-1217: PRODUCTO o CAMARA; null = la cámara no toma el del producto (no es de pasos de MANGAS, o API anterior).</summary>
+    public string? OrigenMinimoEntreMangas { get; set; }
+
+    /// <summary>T-1217: producto que corre (para el log).</summary>
+    public string? ProductoMinimoEntreMangas { get; set; }
 
     /// <summary>Por qué no se puede correr (se alerta como SIN_CONFIGURACION). Lo completa <see cref="PlanCamaras"/>.</summary>
     [JsonIgnore]
@@ -107,6 +120,42 @@ public sealed class ClienteConfiguracionCamaras
     /// La lista de la API (y la guarda en el cache) o, si la API no responde o rechaza, la del cache
     /// (<c>DeCache</c> = true). Null si no hay ninguna de las dos (primer arranque con la API caída).
     /// </summary>
+    /// <summary>T-1217: endpoint liviano con sólo el mínimo entre mangas por cámara.</summary>
+    public const string RutaMinimos = "api/camaras/configuracion/minimos-mangas";
+
+    private bool _avisoSinMinimos;
+
+    /// <summary>
+    /// T-1217: sólo el mínimo entre mangas por cámara de pasos de MANGAS. Null si la API no responde (se queda con el
+    /// último valor conocido) o no tiene el endpoint (API anterior: el valor llega con el refresco completo, si lo trae).
+    /// </summary>
+    public async Task<List<MinimoEntreMangasRemoto>?> ObtenerMinimosAsync(CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(_api.ClaveIngesta))
+            return null;
+        try
+        {
+            using var pedido = new HttpRequestMessage(HttpMethod.Get, RutaMinimos);
+            pedido.Headers.Add(PublicadorApi.HeaderClave, _api.ClaveIngesta);
+            using var respuesta = await _http.SendAsync(pedido, ct);
+            if (respuesta.IsSuccessStatusCode)
+                return await respuesta.Content.ReadFromJsonAsync<List<MinimoEntreMangasRemoto>>(LoteConteo.Json, ct) ?? [];
+            if (respuesta.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                if (!_avisoSinMinimos)
+                    _logger.LogWarning("La API no tiene {Ruta} (versión anterior a T-1217): el mínimo entre mangas del producto sólo se toma con el refresco completo", RutaMinimos);
+                _avisoSinMinimos = true;
+                return null;
+            }
+            _logger.LogDebug("La API respondió {Status} al pedir el mínimo entre mangas: se queda el último conocido", (int)respuesta.StatusCode);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException || (ex is TaskCanceledException && !ct.IsCancellationRequested))
+        {
+            _logger.LogDebug("No se pudo pedir el mínimo entre mangas ({Mensaje}): se queda el último conocido", ex.Message);
+        }
+        return null;
+    }
+
     public async Task<(List<CamaraRemota>? Lista, bool DeCache)> ObtenerAsync(CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(_api.ClaveIngesta))

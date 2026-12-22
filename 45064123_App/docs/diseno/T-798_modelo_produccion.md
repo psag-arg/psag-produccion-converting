@@ -612,6 +612,25 @@ Pedido de Emiliano (N12 de la planilla T-1143): la raya de referencia del gráfi
 - **Producción**: `deploy/velocidad_esperada_prod.sql` (sólo SELECT) lista por línea + producto + vigencia los datos, la
   velocidad esperada y qué falta, más las líneas activas sin parámetro vigente.
 
+## T-1217 · Mínimo entre mangas por línea + producto (22/12/2026, script 49)
+
+Pedido de Emiliano desde planta: en Tango 3 (T3-CAM28, mínimo de la cámara 3 s) el producto rápido va a 55 mangas/min (≈ 1,1 s)
+y el Maxirollo 200 a ≈ 19/min (≈ 3,2 s): con un mínimo fijo por cámara el rápido se saltea mangas.
+
+- **Parámetro**: `PRD_ParametrosLineaProducto.SegundosMinimosEntreMangas` (DECIMAL(4,2) NULL, CHECK NULL, 0 o 0,1–60), opcional,
+  por vigencia como el resto del presupuesto. Vacío o 0 = la cámara usa el suyo (calibración). **No se cargan valores**: quedan
+  "a definir" (el 49 no toca datos).
+- **Regla única** (`Domain/Services/MinimoEntreMangasReglas`): efectivo = el del producto si está cargado y ≠ 0; si no, el de la
+  cámara (origen `PRODUCTO`/`CAMARA`). Avisos por ritmo (segundos por manga = minutos × 60 ÷ mangas objetivo, la base de T-1216):
+  > 80 % "se pueden saltear mangas", < 25 % "puede contar dos veces la misma manga". Sólo avisos.
+- **Sin snapshot en el tramo** (decisión): `PRD_TurnosProduccionProductos` no copia el mínimo. No es un dato de indicadores
+  (no cambia objetivo, real ni %), es operación del servicio de conteo: rige el **parámetro vigente hoy** del producto del
+  **tramo vigente del turno ABIERTO** (`MinimoEntreMangasCamara.DelProductoCorriendo`). Corregirlo rige enseguida.
+- **Servicio**: llega por `api/camaras/configuracion` (5 min) y por `api/camaras/configuracion/minimos-mangas` (60 s); se aplica
+  en caliente, sin reiniciar la cámara. Sólo cámaras de pasos que cuentan MANGAS. Detalle: `docs/CONTEO_CAMARA.md` sección 14.
+- **Pantalla**: Maestros → Parámetros línea + producto (campo, ayuda con el mínimo de la cámara de mangas de la línea, aviso en
+  vivo, columna).
+
 ## T-1143 P4 · La producción de la cámara se ve aunque no haya operador ni producto (21/12/2026)
 
 Pedido de Emiliano: si nadie inició turno, no se veía lo que contaba la cámara. Causa: el real se calculaba sólo dentro de

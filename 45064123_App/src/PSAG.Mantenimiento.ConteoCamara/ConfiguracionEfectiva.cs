@@ -12,8 +12,11 @@ public static class ConfiguracionEfectiva
 {
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
-    /// <summary>Una línea con todo lo que decide el conteo y las paradas (sin credenciales ni host).</summary>
-    public static string Texto(OpcionesConteo o)
+    /// <summary>
+    /// Una línea con todo lo que decide el conteo y las paradas (sin credenciales ni host). T-1217: con
+    /// <paramref name="minimo"/>, agrega el mínimo entre mangas que se usa (el del producto, si lo pisa, o el de la cámara).
+    /// </summary>
+    public static string Texto(OpcionesConteo o, MinimoEntreMangasVivo? minimo = null)
     {
         var f = o.Fuente;
         var comun = $"stream {f.RutaEfectiva}, {f.Fps} fps a {f.AnchoDecodificado}x{f.AltoDecodificado}";
@@ -30,7 +33,8 @@ public static class ConfiguracionEfectiva
         return $"método {o.Metodo}, paradas {paradas}, {comun}, imagen {m.AnchoImagen}x{m.AltoImagen}, " +
                $"mesa {Zona(m.Mesa, o)}, {rodillo}, pasos {N(m.UmbralPasoAlto)}/{N(m.UmbralPasoBajo)}/{N(m.SegundosMinimosEntrePasos)} s, " +
                $"A {a.VentanasParaConfirmarArranque}, E {N(m.FraccionRodilloGiraParaMarcha)}, F {(m.DescontarMangasEnParada ? "sí" : "no")}, " +
-               $"ventana {a.SegundosVentana} s, confirmar {a.VentanasParaConfirmar}";
+               $"ventana {a.SegundosVentana} s, confirmar {a.VentanasParaConfirmar}" +
+               (minimo?.Descripcion is { } d ? $", mínimo entre mangas {d}" : "");
     }
 
     /// <summary>Lo que hay que mirar: paradas por pasos sin rodillo (todas SIN_MANGAS) o zonas fuera de la imagen.</summary>

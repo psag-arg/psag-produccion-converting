@@ -405,4 +405,11 @@ public sealed class OpcionesApi
 
     /// <summary>Cada cuántos minutos se vuelve a pedir la lista de cámaras habilitadas (GET api/camaras/configuracion).</summary>
     public int MinutosRefrescoConfiguracion { get; set; } = 5;
+
+    /// <summary>
+    /// T-1217: cada cuántos segundos se pide SÓLO el mínimo entre mangas por cámara (GET api/camaras/configuracion/minimos-mangas),
+    /// para aplicar en caliente el del producto nuevo sin esperar el refresco completo. 0 = sólo con el refresco completo.
+    /// Mínimo 15 s.
+    /// </summary>
+    public int SegundosRefrescoMinimoEntreMangas { get; set; } = 60;
 }

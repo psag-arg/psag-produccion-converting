@@ -29,6 +29,9 @@ public interface ICamaraService
     /// <summary>Cámaras activas y habilitadas, para el servicio de conteo (GET api/camaras/configuracion).</summary>
     Task<IReadOnlyList<CamaraConfiguracionDto>> ObtenerConfiguracionAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>T-1217: mínimo entre mangas efectivo por cámara de pasos de MANGAS (GET api/camaras/configuracion/minimos-mangas).</summary>
+    Task<IReadOnlyList<MinimoEntreMangasCamaraDto>> ObtenerMinimosEntreMangasAsync(CancellationToken cancellationToken = default);
+
     // ===================== Grabadores y modelos de calidad (script 46) =====================
 
     Task<IReadOnlyList<GrabadorDto>> ObtenerGrabadoresAsync(bool incluirInactivos, CancellationToken cancellationToken = default);

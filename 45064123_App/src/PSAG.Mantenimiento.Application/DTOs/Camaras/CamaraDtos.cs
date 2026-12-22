@@ -207,6 +207,38 @@ public class CamaraConfiguracionDto
 
     /// <summary>Calibración de Maestros en JSON (forma de ConteoCamara:Camaras), o null = la local del servicio.</summary>
     public string? CalibracionJson { get; set; }
+
+    /// <summary>
+    /// T-1217: mínimo entre mangas del producto que corre ahora en la línea (parámetro línea + producto vigente del tramo
+    /// vigente del turno ABIERTO), en segundos. Null = la cámara usa el suyo (sin turno, sin producto, sin valor o 0, o la
+    /// cámara no es de pasos de MANGAS). El servicio lo aplica EN CALIENTE: no reinicia la cámara.
+    /// </summary>
+    public double? SegundosMinimosEntreMangasProducto { get; set; }
+
+    /// <summary>T-1217: PRODUCTO (pisa el de la cámara) o CAMARA; null si la cámara no toma el del producto (no es pasos de MANGAS).</summary>
+    public string? OrigenMinimoEntreMangas { get; set; }
+
+    /// <summary>T-1217: producto que corre en la línea (para el log del servicio); null sin turno abierto o sin producto.</summary>
+    public string? ProductoMinimoEntreMangas { get; set; }
+}
+
+/// <summary>
+/// T-1217 · Sólo el mínimo entre mangas por cámara (GET api/camaras/configuracion/minimos-mangas): el servicio lo pide más
+/// seguido que la configuración completa (Api:SegundosRefrescoMinimoEntreMangas, 60 s) sin descifrar claves ni armar todo.
+/// Sólo las cámaras habilitadas de pasos que cuentan MANGAS.
+/// </summary>
+public class MinimoEntreMangasCamaraDto
+{
+    public string Codigo { get; set; } = string.Empty;
+
+    /// <summary>Segundos del producto; null = usa el de la cámara.</summary>
+    public double? SegundosProducto { get; set; }
+
+    /// <summary>PRODUCTO o CAMARA.</summary>
+    public string Origen { get; set; } = string.Empty;
+
+    /// <summary>Producto que corre (null sin turno abierto o sin producto).</summary>
+    public string? Producto { get; set; }
 }
 
 /// <summary>

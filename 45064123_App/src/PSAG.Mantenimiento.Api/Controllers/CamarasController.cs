@@ -214,6 +214,17 @@ public class CamarasConfiguracionController : ApiControllerBase
     [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> Get() => Ok(await _servicio.ObtenerConfiguracionAsync());
 
+    /// <summary>
+    /// T-1217: sólo el mínimo entre mangas por cámara de pasos de MANGAS (el del producto que corre o el de la cámara). El
+    /// servicio lo pide cada Api:SegundosRefrescoMinimoEntreMangas (60 s) para aplicarlo en caliente tras un cambio de
+    /// producto, sin pedir la configuración completa (que no descifra claves acá).
+    /// </summary>
+    [HttpGet("minimos-mangas")]
+    [ProducesResponseType(typeof(IEnumerable<MinimoEntreMangasCamaraDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> MinimosEntreMangas() => Ok(await _servicio.ObtenerMinimosEntreMangasAsync());
+
     // ===================== Clips de calibración (script 47) =====================
 
     /// <summary>Clips pedidos desde Maestros que el servicio tiene que bajar (lo consulta cada 10 s).</summary>

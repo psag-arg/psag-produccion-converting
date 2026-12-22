@@ -11,6 +11,9 @@ public interface IMaestrosProduccionService
     Task<(ProductoSkuDto? Valor, string? Error)> GuardarSkuAsync(ProductoSkuDto sku);
     Task<List<ParametroLineaProductoDto>> GetParametrosAsync(int? lineaId = null);
     Task<(ParametroLineaProductoDto? Valor, string? Error)> GuardarParametroAsync(ParametroLineaProductoDto parametro);
+
+    /// <summary>T-1217: mínimo entre mangas de la cámara de mangas de cada línea.</summary>
+    Task<List<MinimoCamaraLineaDto>> GetMinimosCamaraAsync();
 }
 
 public class MaestrosProduccionService : IMaestrosProduccionService
@@ -58,12 +61,19 @@ public class MaestrosProduccionService : IMaestrosProduccionService
         var cuerpo = new
         {
             p.LineaId, p.ProductoMaestroId, VigenteDesde = p.VigenteDesde.ToString("yyyy-MM-dd"), p.Habilitado,
-            p.MangasObjetivoTurno, p.BolsonesObjetivoTurno, p.MinutosTurnoReferencia
+            p.MangasObjetivoTurno, p.BolsonesObjetivoTurno, p.MinutosTurnoReferencia, p.SegundosMinimosEntreMangas
         };
         var response = p.ParametroLineaProductoId == 0
             ? await _httpClient.PostAsJsonAsync(Parametros, cuerpo)
             : await _httpClient.PutAsJsonAsync($"{Parametros}/{p.ParametroLineaProductoId}", cuerpo);
         return await LeerAsync<ParametroLineaProductoDto>(response, "No se pudo guardar el parámetro");
+    }
+
+    public async Task<List<MinimoCamaraLineaDto>> GetMinimosCamaraAsync()
+    {
+        var response = await _httpClient.GetAsync($"{Parametros}/minimos-camara");
+        await ApiErrores.AsegurarExitoAsync(response);
+        return await response.Content.ReadFromJsonAsync<List<MinimoCamaraLineaDto>>() ?? [];
     }
 
     private static async Task<(T? Valor, string? Error)> LeerAsync<T>(HttpResponseMessage response, string mensajeGenerico)

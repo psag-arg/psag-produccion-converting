@@ -156,7 +156,9 @@ public class CamaraService : ICamaraService
     public async Task<IReadOnlyList<CamaraConfiguracionDto>> ObtenerConfiguracionAsync(CancellationToken cancellationToken = default)
     {
         var conexiones = new ConexionesGrabador(_protector, _logger);
-        return (await _unitOfWork.Camaras.GetHabilitadasAsync(cancellationToken))
+        var habilitadas = await _unitOfWork.Camaras.GetHabilitadasAsync(cancellationToken);
+        var minimos = await MinimosEntreMangasAsync(habilitadas, cancellationToken);
+        return habilitadas
             .Select(c => new CamaraConfiguracionDto
             {
                 Codigo = c.Codigo,
@@ -177,9 +179,56 @@ public class CamaraService : ICamaraService
                 // Script 48: con usuario y clave en la base, la clave va descifrada (sólo por este endpoint interno).
                 Grabador = conexiones.Armar(c.Grabador),
                 RutaRtsp = CamaraReglas.RutaEfectiva(c),
-                CalibracionJson = c.CalibracionJson
+                CalibracionJson = c.CalibracionJson,
+                SegundosMinimosEntreMangasProducto = minimos.GetValueOrDefault(c.Codigo)?.SegundosProducto,
+                OrigenMinimoEntreMangas = minimos.GetValueOrDefault(c.Codigo)?.Origen,
+                ProductoMinimoEntreMangas = minimos.GetValueOrDefault(c.Codigo)?.Producto
             })
             .ToList();
+    }
+
+    public async Task<IReadOnlyList<MinimoEntreMangasCamaraDto>> ObtenerMinimosEntreMangasAsync(CancellationToken cancellationToken = default)
+    {
+        var habilitadas = await _unitOfWork.Camaras.GetHabilitadasAsync(cancellationToken);
+        var minimos = await MinimosEntreMangasAsync(habilitadas, cancellationToken);
+        return habilitadas.Where(c => minimos.ContainsKey(c.Codigo)).Select(c => minimos[c.Codigo]).ToList();
+    }
+
+    /// <summary>
+    /// T-1217: por cada cámara de pasos de MANGAS, el mínimo del producto que corre en su línea (tramo vigente del turno
+    /// ABIERTO, parámetro línea + producto vigente hoy). Sin turno, sin producto o sin valor (o 0): origen CAMARA.
+    /// Sólo consulta turnos y parámetros si hay alguna cámara de mangas.
+    /// </summary>
+    private async Task<Dictionary<string, MinimoEntreMangasCamaraDto>> MinimosEntreMangasAsync(
+        IReadOnlyList<Camara> camaras, CancellationToken cancellationToken)
+    {
+        var deMangas = camaras.Where(c => c.LaAnalizaElServicio && MinimoEntreMangasCamara.Aplica(c)).ToList();
+        var resultado = new Dictionary<string, MinimoEntreMangasCamaraDto>(StringComparer.OrdinalIgnoreCase);
+        if (deMangas.Count == 0)
+            return resultado;
+
+        var lineas = deMangas.Select(c => c.LineaId).ToHashSet();
+        var abiertos = (await _unitOfWork.TurnosProduccion.GetAbiertosAsync(cancellationToken))
+            .Where(t => lineas.Contains(t.LineaId))
+            .GroupBy(t => t.LineaId)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(t => t.InicioProgramado).First());
+        var parametros = abiertos.Count == 0
+            ? []
+            : await _unitOfWork.ParametrosLineaProducto.GetListadoAsync(null, cancellationToken);
+        var hoy = HoraPlanta.Hoy(_zonaPlanta, _ahora());
+
+        foreach (var c in deMangas)
+        {
+            var corriendo = MinimoEntreMangasCamara.DelProductoCorriendo(abiertos.GetValueOrDefault(c.LineaId), parametros, hoy);
+            resultado[c.Codigo] = new MinimoEntreMangasCamaraDto
+            {
+                Codigo = c.Codigo,
+                SegundosProducto = corriendo.Segundos is { } s ? (double)s : null,
+                Origen = corriendo.Segundos != null ? MinimoEntreMangasReglas.OrigenProducto : MinimoEntreMangasReglas.OrigenCamara,
+                Producto = corriendo.ProductoNombre
+            };
+        }
+        return resultado;
     }
 
     // ===================== Grabadores =====================

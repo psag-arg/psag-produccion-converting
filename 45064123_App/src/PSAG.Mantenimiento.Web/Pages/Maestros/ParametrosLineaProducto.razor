@@ -14,7 +14,10 @@
    objetivo al empezar: cambiar acá no modifica turnos pasados. Sin borrar: para dejar de producir un producto se
    carga una vigencia nueva sin habilitar.
    T-1216: velocidad de marcha esperada = mangas por turno × metros por manga del producto ÷ minutos del turno (calculada,
-   no se guarda; la misma regla que la raya del gráfico de velocidad del tablero: VelocidadEsperadaReglas). *@
+   no se guarda; la misma regla que la raya del gráfico de velocidad del tablero: VelocidadEsperadaReglas).
+   T-1217: mínimo entre mangas opcional por línea + producto (vacío o 0 = el de la cámara). Si está cargado, la cámara de
+   mangas de la línea lo usa mientras corre el producto (el servicio lo toma en caliente). Aviso en vivo con el ritmo del
+   producto (MinimoEntreMangasReglas, la misma regla que la API y el servicio). *@
 <div class="container-fluid">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
         <h3 class="mb-0">Parámetros línea + producto</h3>
@@ -73,13 +76,14 @@
                             <th class="text-end">Bolsones por turno</th>
                             <th class="text-end d-none d-md-table-cell">Min. turno ref.</th>
                             <th class="text-end">Velocidad esperada</th>
+                            <th class="text-end" title="Mínimo entre mangas: vacío = el de la cámara">Mín. entre mangas</th>
                             <th class="text-end">Acciones</th>
                         </tr>
                     </thead>
                     <tbody>
                         @if (filas.Count == 0)
                         {
-                            <tr><td colspan="9" class="text-center text-muted py-4">No hay parámetros cargados.</td></tr>
+                            <tr><td colspan="10" class="text-center text-muted py-4">No hay parámetros cargados.</td></tr>
                         }
                         @foreach (var p in filas)
                         {
@@ -107,6 +111,16 @@
                                     else
                                     {
                                         <span class="text-body-secondary small">falta @p.VelocidadEsperadaFalta</span>
+                                    }
+                                </td>
+                                <td class="text-end text-nowrap" data-testid="minimo-mangas-fila">
+                                    @if (p.SegundosMinimosEntreMangas is decimal m && m > 0)
+                                    {
+                                        @MinimoEntreMangasReglas.Texto((double)m)
+                                    }
+                                    else
+                                    {
+                                        <span class="text-body-secondary small" title="Vacío o 0: usa el de la cámara">cámara@(TextoCamara(p.LineaId) is { } tc ? $" ({tc})" : "")</span>
                                     }
                                 </td>
                                 <td class="text-end text-nowrap">
@@ -203,6 +217,37 @@
                                 de referencia del gráfico de velocidad del tablero.
                             </div>
                         </div>
+                        @{ var camaraLinea = minimosCamara.FirstOrDefault(m => m.LineaId == actual.LineaId); }
+                        <div class="col-sm-6">
+                            <label class="form-label small mb-1" for="minimoMangas">Mínimo entre mangas (s)</label>
+                            <input id="minimoMangas" type="number" min="0" max="60" step="0.1" class="form-control" placeholder="vacío = el de la cámara"
+                                   @bind="actual.SegundosMinimosEntreMangas" @bind:event="oninput" data-testid="input-minimo-mangas" />
+                        </div>
+                        <div class="col-12 form-text mt-0" data-testid="minimo-mangas-ayuda">
+                            Opcional. Vacío o 0 = usa el de la cámara:
+                            @if (camaraLinea != null)
+                            {
+                                <strong>@MinimoEntreMangasReglas.Texto(camaraLinea.Segundos)</strong>
+                                <span> (@camaraLinea.CamaraCodigo@(camaraLinea.SegundosCalibracion == null ? ", el del servicio: no está en Maestros → Cámaras" : ""))</span>
+                            }
+                            else if (actual.LineaId == 0)
+                            {
+                                <span>elegí la línea.</span>
+                            }
+                            else
+                            {
+                                <span>la línea no tiene cámara de mangas (pasos).</span>
+                            }
+                            Si se carga, la cámara de mangas de la línea usa éste mientras corre el producto (dos pulsos más juntos son la misma manga).
+                        </div>
+                        @if (AvisoMinimo(actual, camaraLinea) is { } avisoMinimo)
+                        {
+                            <div class="col-12">
+                                <div class="alert alert-warning py-1 px-2 mb-0 small" data-testid="minimo-mangas-aviso">
+                                    <i class="bi bi-exclamation-triangle me-1"></i>@avisoMinimo
+                                </div>
+                            </div>
+                        }
                     </div>
                     @if (errorModal != null)
                     {
@@ -222,6 +267,7 @@
     private List<LineaDto> lineas = [];
     private List<ProductoMaestroDto> productos = [];
     private List<ParametroLineaProductoDto> parametros = [];
+    private List<MinimoCamaraLineaDto> minimosCamara = [];
     private int lineaFiltro;
     private bool verHistorial;
     private bool cargando = true;
@@ -244,6 +290,15 @@
         catch (Exception)
         {
             errorCarga = ApiErrores.SinConexion;
+        }
+        try
+        {
+            // T-1217: sólo para la ayuda del mínimo entre mangas; si falla, la pantalla anda igual.
+            minimosCamara = await MaestrosService.GetMinimosCamaraAsync();
+        }
+        catch (Exception)
+        {
+            minimosCamara = [];
         }
         await Cargar();
     }
@@ -283,6 +338,26 @@
         return r.Falta is { } f && f.Contains(VelocidadEsperadaReglas.FaltaMetros)
             ? r with { Falta = f + " (cargalo en Maestros → Productos)" }
             : r;
+    }
+
+    /// <summary>"3,0 s" de la cámara de mangas de la línea, o null si no tiene.</summary>
+    private string? TextoCamara(int lineaId) =>
+        minimosCamara.FirstOrDefault(m => m.LineaId == lineaId) is { } c ? MinimoEntreMangasReglas.Texto(c.Segundos) : null;
+
+    /// <summary>
+    /// T-1217 · Aviso en vivo con el ritmo del producto (minutos × 60 ÷ mangas por turno): el mínimo que usaría la cámara
+    /// (el cargado o, vacío o 0, el de la cámara) puede saltear mangas o contar dos veces. Sólo aviso: se guarda igual.
+    /// </summary>
+    private static string? AvisoMinimo(ParametroLineaProductoDto p, MinimoCamaraLineaDto? camara)
+    {
+        if (MinimoEntreMangasReglas.MotivoInvalido(p.SegundosMinimosEntreMangas) is { } motivo)
+            return motivo;
+        var camaraSegundos = camara?.Segundos;
+        if (camaraSegundos == null && !MinimoEntreMangasReglas.PisaAlDeLaCamara((double?)p.SegundosMinimosEntreMangas))
+            return null;
+        var efectivo = MinimoEntreMangasReglas.Efectivo(camaraSegundos ?? 0, p.SegundosMinimosEntreMangas);
+        var aviso = MinimoEntreMangasReglas.Aviso(efectivo.Segundos, p.MangasObjetivoTurno, p.MinutosTurnoReferencia);
+        return aviso == null ? null : (efectivo.DelProducto ? aviso : $"Con el de la cámara: {aviso}");
     }
 
     private static string TextoVigencia(string estado) => estado switch
@@ -330,7 +405,8 @@
         ParametroLineaProductoId = p.ParametroLineaProductoId, LineaId = p.LineaId, LineaNombre = p.LineaNombre,
         ProductoMaestroId = p.ProductoMaestroId, ProductoNombre = p.ProductoNombre, VigenteDesde = p.VigenteDesde,
         Habilitado = p.Habilitado, MangasObjetivoTurno = p.MangasObjetivoTurno, BolsonesObjetivoTurno = p.BolsonesObjetivoTurno,
-        MinutosTurnoReferencia = p.MinutosTurnoReferencia, MetrosPorManga = p.MetrosPorManga
+        MinutosTurnoReferencia = p.MinutosTurnoReferencia, MetrosPorManga = p.MetrosPorManga,
+        SegundosMinimosEntreMangas = p.SegundosMinimosEntreMangas
     };
 
     private async Task Guardar()

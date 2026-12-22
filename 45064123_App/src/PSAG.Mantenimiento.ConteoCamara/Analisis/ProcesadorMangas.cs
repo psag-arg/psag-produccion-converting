@@ -55,6 +55,7 @@ public sealed class ProcesadorMangas : IAnalizadorCuadros
     private double _sumaRodillo;
 
     // Contador de pasos
+    private readonly MinimoEntreMangasVivo? _minimo;
     private bool _enPaso;
     private DateTimeOffset? _ultimaManga;
 
@@ -62,9 +63,13 @@ public sealed class ProcesadorMangas : IAnalizadorCuadros
     private readonly List<(ResultadoVentana Ventana, bool AbiertaAntes)> _retenidas = [];
 
     /// <param name="detectarParadas">false en la cámara 8 (bolsones, T-785): sólo cuenta; las paradas las da la 10.</param>
-    public ProcesadorMangas(OpcionesConteo opciones, ISalidaConteo salida, bool detectarParadas = true)
+    /// <param name="minimo">T-1217: mínimo entre mangas cambiable en caliente (el del producto pisa al de la cámara); null =
+    /// siempre el de la calibración.</param>
+    public ProcesadorMangas(OpcionesConteo opciones, ISalidaConteo salida, bool detectarParadas = true, MinimoEntreMangasVivo? minimo = null)
     {
         _o = opciones.Mangas;
+        _minimo = minimo;
+        _minimo?.FijarCamara(_o.SegundosMinimosEntrePasos);
         if (!DetectoresParadas.EsValido(_o.DetectorParadas))
             throw new InvalidOperationException(
                 $"ConteoCamara:Mangas:DetectorParadas = '{_o.DetectorParadas}' no existe (VENTANAS o MANGAS).");
@@ -89,6 +94,12 @@ public sealed class ProcesadorMangas : IAnalizadorCuadros
     /// <summary>Detector en uso: VENTANAS, MANGAS o null si la cámara no detecta paradas (cámara 8).</summary>
     public string? Detector => _detector != null ? DetectoresParadas.Ventanas
         : _detectorMangas != null ? DetectoresParadas.Mangas : null;
+
+    /// <summary>
+    /// T-1217: segundos mínimos entre dos mangas que se usan AHORA (el del producto si lo pisa, si no el de la cámara). Se
+    /// lee en cada pulso: un cambio rige desde la próxima manga, sin reiniciar nada.
+    /// </summary>
+    public double SegundosMinimosEntrePasos => _minimo?.Segundos ?? _o.SegundosMinimosEntrePasos;
 
     /// <summary>Total de mangas contadas (ya entregadas a los minutos) desde que arrancó (para el resumen).</summary>
     public long MangasTotales { get; private set; }
@@ -137,7 +148,7 @@ public sealed class ProcesadorMangas : IAnalizadorCuadros
             var mesa = Movimiento(cuadro, _anterior, _ancho, _mesa);
             _sumaMesa += mesa;
             if (!_enPaso && mesa >= _o.UmbralPasoAlto
-                && (_ultimaManga is not { } u || (hora - u).TotalSeconds >= _o.SegundosMinimosEntrePasos))
+                && (_ultimaManga is not { } u || (hora - u).TotalSeconds >= SegundosMinimosEntrePasos))
             {
                 _enPaso = true;
                 _ultimaManga = hora;

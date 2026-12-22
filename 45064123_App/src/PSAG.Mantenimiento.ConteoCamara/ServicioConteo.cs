@@ -56,11 +56,12 @@ public sealed class RelojCuadros
 /// <summary>Arma la cadena de análisis de una cámara según su método: vigilante de video → analizador.</summary>
 public static class Analizadores
 {
-    public static VigilanteVideo Crear(OpcionesConteo opciones, ISalidaConteo salida)
+    /// <param name="minimo">T-1217: mínimo entre mangas en caliente (sólo método de pasos); null = el de la calibración.</param>
+    public static VigilanteVideo Crear(OpcionesConteo opciones, ISalidaConteo salida, MinimoEntreMangasVivo? minimo = null)
     {
         // La 8 (bolsones) nunca detecta paradas; las demás, salvo que Maestros → Cámaras diga que no.
         IAnalizadorCuadros analizador = opciones.EsMangas || opciones.EsBolsones
-            ? new ProcesadorMangas(opciones, salida, detectarParadas: !opciones.EsBolsones && opciones.DetectaParadas != false)
+            ? new ProcesadorMangas(opciones, salida, detectarParadas: !opciones.EsBolsones && opciones.DetectaParadas != false, minimo)
             : new ProcesadorConteo(opciones, salida);
         return new VigilanteVideo(analizador, salida, opciones.Vigilancia,
             opciones.Fuente.AnchoDecodificado * opciones.Fuente.AltoDecodificado);
@@ -78,6 +79,12 @@ public static class Analizadores
 /// Una habilitada sin calibración se loguea y se alerta (SIN_CONFIGURACION). Si la API no responde, sigue con la
 /// última lista conocida (cache en la carpeta de pendientes).
 /// </para>
+/// <para>
+/// T-1217: el mínimo entre mangas del producto que corre (Parámetros línea + producto) llega con esa lista y, más seguido,
+/// cada <c>Api:SegundosRefrescoMinimoEntreMangas</c> (60) por un endpoint liviano. Se aplica EN CALIENTE
+/// (<see cref="MinimosEntreMangas"/>): no entra en la huella, así que no reinicia la cámara ni pierde conteo. Cada cambio se
+/// loguea; si la API no responde queda el último valor conocido.
+/// </para>
 /// </summary>
 public sealed class ServicioConteo : BackgroundService
 {
@@ -87,6 +94,9 @@ public sealed class ServicioConteo : BackgroundService
     private readonly IHttpClientFactory _httpFactory;
     private readonly TimeZoneInfo _zona;
     private readonly OpcionesConteo? _base;
+
+    /// <summary>T-1217: mínimo entre mangas en caliente por cámara (sobrevive a los reinicios de cada cámara).</summary>
+    private readonly MinimosEntreMangas _minimos = new();
 
     public ServicioConteo(IReadOnlyList<OpcionesConteo> camaras, OpcionesApi api, ILogger<ServicioConteo> logger,
         IHttpClientFactory httpFactory, TimeZoneInfo zona, BaseCamaras? baseCamaras = null)
@@ -117,6 +127,10 @@ public sealed class ServicioConteo : BackgroundService
         var enVivo = _base == null
             ? Task.CompletedTask
             : Task.Run(() => new Clips.TransmisorEnVivo(_camaras, _base, _api, _httpFactory.CreateClient("api"), _logger).CorrerAsync(ctsClips.Token), CancellationToken.None);
+        // T-1217: el mínimo entre mangas del producto, más seguido que la configuración completa.
+        var minimosLiviano = _api.SegundosRefrescoMinimoEntreMangas > 0
+            ? Task.Run(() => BucleMinimosAsync(cliente, ctsClips.Token), CancellationToken.None)
+            : Task.CompletedTask;
         try
         {
             while (!stoppingToken.IsCancellationRequested)
@@ -124,7 +138,10 @@ public sealed class ServicioConteo : BackgroundService
                 var (lista, deCache) = await cliente.ObtenerAsync(stoppingToken);
                 // La lista en memoria es tan nueva como el cache o más: el cache sólo sirve al arrancar sin API.
                 if (lista != null && (!deCache || ultima == null))
+                {
                     ultima = lista;
+                    LoguearCambiosMinimo(_minimos.Aplicar(lista));
+                }
 
                 var espera = TimeSpan.FromMinutes(Math.Max(1, _api.MinutosRefrescoConfiguracion));
                 if (ultima == null)
@@ -188,6 +205,7 @@ public sealed class ServicioConteo : BackgroundService
             ctsClips.Cancel();
             await EsperarAsync(clips);
             await EsperarAsync(enVivo);
+            await EsperarAsync(minimosLiviano);
             foreach (var (cts, _, _) in corriendo.Values) cts.Cancel();
             foreach (var (cts, tarea, _) in corriendo.Values)
             {
@@ -195,6 +213,29 @@ public sealed class ServicioConteo : BackgroundService
                 cts.Dispose();
             }
         }
+    }
+
+    /// <summary>T-1217: cada Api:SegundosRefrescoMinimoEntreMangas pide sólo el mínimo entre mangas y lo aplica en caliente.</summary>
+    private async Task BucleMinimosAsync(ClienteConfiguracionCamaras cliente, CancellationToken ct)
+    {
+        var intervalo = TimeSpan.FromSeconds(Math.Max(15, _api.SegundosRefrescoMinimoEntreMangas));
+        while (!ct.IsCancellationRequested)
+        {
+            try { await Task.Delay(intervalo, ct); } catch (OperationCanceledException) { return; }
+            try
+            {
+                if (await cliente.ObtenerMinimosAsync(ct) is { } minimos)
+                    LoguearCambiosMinimo(_minimos.Aplicar(minimos));
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+            catch (Exception ex) { _logger.LogWarning("No se pudo actualizar el mínimo entre mangas ({Mensaje}): queda el último", ex.Message); }
+        }
+    }
+
+    private void LoguearCambiosMinimo(IEnumerable<string> cambios)
+    {
+        foreach (var cambio in cambios)
+            _logger.LogInformation("{Cambio}", cambio);
     }
 
     private async Task EsperarAsync(Task tarea)
@@ -268,7 +309,8 @@ public sealed class ServicioConteo : BackgroundService
         var fuente = new FuenteFfmpeg(opciones.Fuente, _logger, credenciales.Ocultar);
         var publicador = new PublicadorApi(opciones, _httpFactory.CreateClient("api"), _logger);
         VigilanteVideo cadena;
-        try { cadena = Analizadores.Crear(opciones, publicador); }
+        var minimo = opciones.EsMangas || opciones.EsBolsones ? _minimos.De(opciones.Camara) : null;
+        try { cadena = Analizadores.Crear(opciones, publicador, minimo); }
         catch (InvalidOperationException ex)
         {
             // Calibración inválida (p. ej. Mangas:DetectorParadas desconocido, T-804): no se lee esta cámara.
@@ -283,7 +325,7 @@ public sealed class ServicioConteo : BackgroundService
             credenciales.Host, opciones.Fuente.RutaEfectiva,
             opciones.Fuente.Fps, opciones.Fuente.AnchoDecodificado, opciones.Fuente.AltoDecodificado);
         // T-1143: la configuración efectiva (appsettings + Maestros) y lo que no va a andar como se espera.
-        _logger.LogInformation("Cámara {Camara}, configuración efectiva: {Configuracion}", opciones.Camara, ConfiguracionEfectiva.Texto(opciones));
+        _logger.LogInformation("Cámara {Camara}, configuración efectiva: {Configuracion}", opciones.Camara, ConfiguracionEfectiva.Texto(opciones, minimo));
         foreach (var aviso in ConfiguracionEfectiva.Advertencias(opciones))
             _logger.LogWarning("Cámara {Camara}: {Aviso}", opciones.Camara, aviso);
 

@@ -47,6 +47,7 @@ public class PermisosCatalogoTests
             "AuthController.Login", "AuthController.RefreshToken", "AuthController.SeedPasswords",
             "CalidadIngestaController.Ingestar", "CamarasConfiguracionController.ClipsPendientes", "CamarasConfiguracionController.ErrorClip",
             "CamarasConfiguracionController.ErrorEnVivo", "CamarasConfiguracionController.FotoEnVivo", "CamarasConfiguracionController.Get",
+            "CamarasConfiguracionController.MinimosEntreMangas",   // T-1217: sólo el mínimo entre mangas, con la clave de ingesta
             "CamarasConfiguracionController.SubirClip", "CamarasConfiguracionController.VistasEnVivo", "ConteoCamaraIngestaController.Ingestar"
         }, anonimas);
 

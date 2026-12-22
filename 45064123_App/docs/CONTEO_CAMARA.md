@@ -203,7 +203,8 @@ Cada ventana de 10 s queda en:
 | `ACUMULACION` → tipo de parada **`SIN_MANGAS`** | el rodillo gira pero no pasó ninguna manga en la ventana |
 | `MARCHA` | el rodillo giró en al menos el 90 % de la ventana y pasó al menos una manga |
 
-Las **mangas** se cuentan con histéresis 15/4 y 2,0 s mínimo entre mangas y van a `mnt.CAM_ConteosMinuto` (columna
+Las **mangas** se cuentan con histéresis 15/4 y 2,0 s mínimo entre mangas (desde T-1217 el producto que corre puede pisar
+ese mínimo: sección 14) y van a `mnt.CAM_ConteosMinuto` (columna
 `Cantidad`, ex `Rollos`) en el carril 1; la API las cuelga del turno de producción y la producción oficial sale de los
 indicadores (T-798, sección 11).
 
@@ -767,3 +768,76 @@ Qué pasa:
 oficial**. Con esta versión **no se le puede volver a poner** hasta validarla (pasos 1-5). Si hubiera que volver a usarla
 como oficial antes de validarla, la decisión es de Emiliano: agregar `PASOS:BOLSONES` en el appsettings (paso 5)
 sabiendo que no está validada.
+
+## 14. Mínimo entre mangas por línea + producto (T-1217, script 49, 22/12/2026)
+
+Pedido de Emiliano desde planta: el mínimo entre mangas (`Mangas:SegundosMinimosEntrePasos`, sección 8.1: dos pulsos más
+juntos son la misma manga) era fijo por cámara, y en una misma línea hay productos con ritmos muy distintos. Ejemplo de
+**Tango 3 (T3-CAM28, mínimo de la cámara 3 s)**:
+
+| Producto | Ritmo | Segundos por manga | Con 3 s |
+|---|---|---|---|
+| Producto rápido | 55 mangas/min | ≈ 1,1 s | **se saltea**: cuenta ~1 de cada 3 |
+| Maxirollo 200 | ≈ 19 mangas/min | ≈ 3,2 s | bien (justo) |
+
+### 14.1 Regla
+
+- El mínimo de la **cámara** queda como está (estructural: calibración de Maestros → Cámaras o appsettings del servicio,
+  default 2,0 s).
+- En **Maestros → Parámetros línea + producto** hay un campo **opcional** *Mínimo entre mangas (s)*
+  (`PRD_ParametrosLineaProducto.SegundosMinimosEntreMangas`, DECIMAL(4,2) NULL; 0,1 a 60 s, mismo rango que la cámara).
+- Si la línea + producto **que está corriendo** tiene valor (no vacío y ≠ 0) la cámara usa **ése**; vacío o 0 → el de la cámara.
+  Una sola regla (`Domain/Services/MinimoEntreMangasReglas`), compilada también en la Web y en el servicio.
+- **Qué cámaras**: las de método `PASOS` que cuentan `MANGAS` de esa línea (si hay dos, las dos). Las de bolsones u otra
+  magnitud, y las de carriles, siguen siempre con el suyo (decisión: el ritmo del parámetro es de mangas).
+- **Qué producto corre**: el tramo de producto **vigente** (no anulado, sin `Hasta`) del turno **ABIERTO** de la línea, y su
+  parámetro línea + producto **vigente hoy** (no el snapshot del tramo: una corrección rige enseguida). Sin turno abierto,
+  sin producto o sin parámetro vigente → el de la cámara. **Sin snapshot** en `PRD_TurnosProduccionProductos`: es un valor de
+  operación del servicio, no un dato histórico de indicadores.
+- **Valores por línea + producto: "a definir"**. El script 49 no carga ninguno (todos NULL = igual que hoy). Se cargan desde
+  la pantalla cuando se definan.
+
+### 14.2 Avisos (sólo avisos, no bloquean)
+
+Con el ritmo del producto (segundos por manga = minutos del turno × 60 ÷ mangas objetivo por turno, la base de la velocidad
+esperada de T-1216), en el formulario, en vivo:
+
+- mínimo **> 80 %** del intervalo → "con este mínimo se pueden saltear mangas" (también con el de la cámara si el campo está
+  vacío: producto rápido de Tango 3 con 3 s → aviso);
+- mínimo **< 25 %** del intervalo → "puede contar dos veces la misma manga" (cada manga da un pulso al entrar y otro al salir).
+
+El ritmo sale del objetivo promedio del turno (incluye paradas): el ritmo en marcha es más rápido, así que el aviso de
+"saltear" es conservador. Ejemplo: 26.400 mangas en 480 min = 1,09 s; con 1,0 s avisa (92 %); 0,8 s no avisa (73 %).
+
+### 14.3 Cómo llega al servicio y con qué demora
+
+| Camino | Qué trae | Cada cuánto |
+|---|---|---|
+| `GET api/camaras/configuracion` (ya existía) | por cámara, además: `SegundosMinimosEntreMangasProducto` (null = el de la cámara), `OrigenMinimoEntreMangas` (`PRODUCTO`/`CAMARA`; null = la cámara no lo toma) y `ProductoMinimoEntreMangas` | `Api:MinutosRefrescoConfiguracion` (5 min) |
+| `GET api/camaras/configuracion/minimos-mangas` (nuevo, misma clave de ingesta) | sólo `Codigo`, `SegundosProducto`, `Origen`, `Producto` de las cámaras de pasos de MANGAS habilitadas. No descifra claves ni arma la configuración: cámaras habilitadas, turnos abiertos y parámetros (consultas chicas) | `Api:SegundosRefrescoMinimoEntreMangas` (**60 s**, mínimo 15; 0 = sólo con el refresco completo) |
+
+- **Demora**: después de un cambio de producto (o de cargar el valor en Maestros), **hasta ~1 min**.
+- **En caliente**: el valor **no** forma parte de la configuración de la cámara (no entra en la huella): cambiarlo **no
+  reinicia la cámara**, no corta el video ni pierde la ventana en curso. El procesador lee el mínimo en cada pulso: rige desde
+  la próxima manga. Si la cámara se reinicia por otro motivo, arranca con el valor vigente.
+- **Log** de cada cambio: `T3-CAM28: mínimo entre mangas 3,0 → 1,0 s (producto X)`, o `… 1,0 → 3,0 s (el de la cámara;
+  producto Y sin mínimo propio)`. La línea de *configuración efectiva* del arranque termina con
+  `mínimo entre mangas 1,0 s (del producto X; cámara 3,0 s)` o `3,0 s (de la cámara)`.
+- **API caída**: se queda con el último valor conocido (el endpoint liviano no toca nada si falla; el refresco completo sólo
+  aplica una lista nueva). Con una **API anterior** (sin el endpoint) el servicio lo avisa una vez y sigue como antes.
+- **Algoritmo**: sin cambios (histéresis 15/4, sección 8.1); sólo cambia el valor del mínimo.
+
+### 14.4 Pantallas
+
+- **Maestros → Parámetros línea + producto**: campo *Mínimo entre mangas (s)* con la ayuda "Vacío o 0 = usa el de la cámara:
+  3,0 s (T3-CAM28)" (la cámara de mangas de la línea: la oficial, si no la habilitada; `GET api/parametros-linea-producto/minimos-camara`),
+  el aviso en vivo de 14.2 y la columna *Mín. entre mangas* en el listado ("1,0 s" o "cámara (3,0 s)").
+- **Maestros → Cámaras** (calibración, pasos): texto informativo "en una cámara de mangas, el producto puede pisar este mínimo
+  (Parámetros línea + producto)".
+
+### 14.5 Instalación
+
+Reinstalar **script 49 + API + Web + PSAG_ConteoCamara** (en ese orden). El 49 es idempotente, sin funciones de Enterprise, y
+se puede correr con la API andando (la anterior no conoce la columna). Deshace: `49_t1217_minimo_entre_mangas_rollback.sql`
+(lista antes los valores que se pierden). El `appsettings.json` del servicio trae `Api:SegundosRefrescoMinimoEntreMangas: 60`;
+si el del servidor no lo tiene, vale 60 igual.

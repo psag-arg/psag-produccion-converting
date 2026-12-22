@@ -56,6 +56,24 @@ public class ParametroLineaProductoDto
     public string? VelocidadEsperadaCuenta { get; set; }
     public string? VelocidadEsperadaFalta { get; set; }
 
+    /// <summary>T-1217: mínimo entre mangas del producto en la línea (s). Vacío o 0 = usa el de la cámara.</summary>
+    public decimal? SegundosMinimosEntreMangas { get; set; }
+
     /// <summary>VIGENTE, FUTURA o REEMPLAZADA.</summary>
     public string EstadoVigencia { get; set; } = string.Empty;
+}
+
+/// <summary>T-1217: mínimo entre mangas de la cámara de mangas de una línea (GET api/parametros-linea-producto/minimos-camara).</summary>
+public class MinimoCamaraLineaDto
+{
+    public int LineaId { get; set; }
+    public string CamaraCodigo { get; set; } = string.Empty;
+    public string CamaraNombre { get; set; } = string.Empty;
+    public bool Oficial { get; set; }
+
+    /// <summary>El de la calibración de Maestros → Cámaras; null = no está ahí (manda el appsettings del servicio).</summary>
+    public double? SegundosCalibracion { get; set; }
+
+    /// <summary>El que usa la cámara sin producto (Maestros o el default del servicio, 2,0 s).</summary>
+    public double Segundos { get; set; }
 }
