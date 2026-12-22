@@ -84,6 +84,45 @@ public class ConteoCamaraServiceTests : CalidadTestBase
         Assert.Equal(turno.TurnoProduccionId, parada.TurnoProduccionId);
     }
 
+    /// <summary>
+    /// T-1218 (prod: T3-CAM28 → T3-CAM29). Un lote del servicio en el formato de disco (pendientes\lote-*.json) con el código
+    /// viejo vuelve 400 después de renombrar. Reinyectado con "camara" = código nuevo entra, y lo que ya había entrado antes
+    /// de renombrar (o un segundo reenvío) no se duplica: la ingesta es idempotente por cámara + minuto + carril.
+    /// </summary>
+    [Fact]
+    public async Task Renombrar_LoteConCodigoViejo_SeRechaza_YReinyectadoConElNuevoEntraSinDuplicar()
+    {
+        string Archivo(string camara) => $$"""
+            {"camara":"{{camara}}","minutos":[
+              {"minuto":"{{_dia:yyyy-MM-ddTHH:mm:ss}}-03:00","carril":1,"cantidad":12,"segundosMarcha":60,"segundosParada":0,"segundosAcumulacion":0,"segundosSinSenal":0,"estado":"MARCHA"},
+              {"minuto":"{{_dia.AddMinutes(1):yyyy-MM-ddTHH:mm:ss}}-03:00","carril":1,"cantidad":11,"segundosMarcha":58,"segundosParada":2,"segundosAcumulacion":0,"segundosSinSenal":0,"estado":"MARCHA"}],
+             "paradas":[],"paradasEnCurso":[],"alertas":[]}
+            """;
+        static IngestaConteoCamaraRequest Leer(string json) =>
+            System.Text.Json.JsonSerializer.Deserialize<IngestaConteoCamaraRequest>(json, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
+
+        // El primer minuto entró antes de renombrar.
+        Assert.True((await _conteo.IngestarAsync(Lote(Minuto(_dia, 1, 12)))).IsSuccess);
+        var camara = await Context.Camaras.SingleAsync(c => c.CamaraId == CamTango.CamaraId);
+        camara.Codigo = "TEST-CAM-T2B";
+        await Context.SaveChangesAsync();
+        Context.ChangeTracker.Clear();
+
+        var viejo = await _conteo.IngestarAsync(Leer(Archivo("TEST-CAM-T2")));
+        Assert.True(viejo.IsFailure);
+        Assert.Contains("No existe la cámara TEST-CAM-T2", viejo.ErrorMessage);
+
+        var reinyectado = await _conteo.IngestarAsync(Leer(Archivo("TEST-CAM-T2B")));
+        Assert.True(reinyectado.IsSuccess, reinyectado.ErrorMessage);
+        Assert.Equal((1, 1), (reinyectado.Value!.MinutosNuevos, reinyectado.Value.MinutosDuplicados));
+        var otraVez = await _conteo.IngestarAsync(Leer(Archivo("TEST-CAM-T2B")));
+        Assert.Equal((0, 2), (otraVez.Value!.MinutosNuevos, otraVez.Value.MinutosDuplicados));
+
+        Context.ChangeTracker.Clear();
+        Assert.Equal([12m, 11m], await Context.ConteosCamaraMinuto.Where(m => m.CamaraId == CamTango.CamaraId)
+            .OrderBy(m => m.Minuto).Select(m => m.Cantidad).ToListAsync());
+    }
+
     [Fact]
     public async Task Ingesta_CamaraInexistente_Falla()
     {

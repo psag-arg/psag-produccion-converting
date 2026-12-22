@@ -115,7 +115,7 @@ public sealed class ServicioConteo : BackgroundService
             _logger.LogWarning("Cámara {Camara}: \"Activa\" del appsettings ya no se usa y se ignora. Habilitala o deshabilitala en Maestros → Cámaras.", c.Camara);
 
         var cliente = new ClienteConfiguracionCamaras(_api, _httpFactory.CreateClient("api"), _logger);
-        var corriendo = new Dictionary<string, (CancellationTokenSource Cts, Task Tarea, string Huella)>(StringComparer.OrdinalIgnoreCase);
+        var corriendo = new Dictionary<string, (CancellationTokenSource Cts, Task Tarea, string Huella, OpcionesConteo Opciones)>(StringComparer.OrdinalIgnoreCase);
         var alertadas = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         List<CamaraRemota>? ultima = null;
         // Script 47: los clips para calibrar desde Maestros los baja este servicio (tiene las credenciales del grabador).
@@ -171,21 +171,29 @@ public sealed class ServicioConteo : BackgroundService
                             _logger.LogInformation("Cámara {Camara}: cambió su configuración en Maestros → Cámaras; se reinicia", codigo);
                             OlvidarAlertasArranque(codigo);
                         }
+                        else if (Renombrada(corriendo[codigo].Opciones, correr) is { } nueva)
+                        {
+                            _logger.LogInformation("Cámara {Camara}: la renombraron a {Nueva} en Maestros → Cámaras; se reinicia con el código nuevo", codigo, nueva.Camara);
+                            OlvidarAlertasArranque(codigo);
+                        }
                         else
                         {
                             _logger.LogInformation("Cámara {Camara} deshabilitada en Maestros → Cámaras: se detiene", codigo);
                             OlvidarAlertasArranque(codigo);
                         }
-                        var (cts, tarea, _) = corriendo[codigo];
+                        var (cts, tarea, _, vieja) = corriendo[codigo];
                         cts.Cancel();
                         await EsperarAsync(tarea);
                         cts.Dispose();
                         corriendo.Remove(codigo);
+                        // T-1218: los lotes que quedaron con el código viejo (rechazados por la API) pasan al nuevo.
+                        if (!sigue && Renombrada(vieja, correr) is { } renombrada)
+                            MoverPendientesRenombrada(vieja, renombrada);
                     }
                     foreach (var o in correr.Where(c => !corriendo.ContainsKey(c.Camara)))
                     {
                         var cts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-                        corriendo[o.Camara] = (cts, Task.Run(() => CorrerCamaraAsync(o, cts.Token), CancellationToken.None), huellas[o.Camara]);
+                        corriendo[o.Camara] = (cts, Task.Run(() => CorrerCamaraAsync(o, cts.Token), CancellationToken.None), huellas[o.Camara], o);
                         alertadas.RemoveWhere(a => a.StartsWith(o.Camara + "|", StringComparison.OrdinalIgnoreCase));
                     }
                     foreach (var r in sinCalibracion.Where(r => alertadas.Add(r.Codigo + "|" + r.Motivo)))
@@ -206,12 +214,36 @@ public sealed class ServicioConteo : BackgroundService
             await EsperarAsync(clips);
             await EsperarAsync(enVivo);
             await EsperarAsync(minimosLiviano);
-            foreach (var (cts, _, _) in corriendo.Values) cts.Cancel();
-            foreach (var (cts, tarea, _) in corriendo.Values)
+            foreach (var (cts, _, _, _) in corriendo.Values) cts.Cancel();
+            foreach (var (cts, tarea, _, _) in corriendo.Values)
             {
                 await EsperarAsync(tarea);
                 cts.Dispose();
             }
+        }
+    }
+
+    /// <summary>
+    /// T-1218: la misma cámara (CamaraId de la API) con otro código en la lista nueva, o null. Sin CamaraId (API anterior)
+    /// no se puede saber: se trata como hasta ahora (una se detiene y la otra arranca).
+    /// </summary>
+    internal static OpcionesConteo? Renombrada(OpcionesConteo vieja, IEnumerable<OpcionesConteo> correr) =>
+        vieja.CamaraId is not { } id ? null
+        : correr.FirstOrDefault(c => c.CamaraId == id && !string.Equals(c.Camara, vieja.Camara, StringComparison.OrdinalIgnoreCase));
+
+    private void MoverPendientesRenombrada(OpcionesConteo vieja, OpcionesConteo nueva)
+    {
+        try
+        {
+            var movidos = PendientesRenombrados.Mover(PublicadorApi.CarpetaDe(vieja.Api), PublicadorApi.CarpetaDe(nueva.Api), vieja.Camara, nueva.Camara);
+            if (movidos > 0)
+                _logger.LogWarning("Cámara {Camara}: {Lotes} lotes que la API rechazó con el código viejo {Viejo} pasan a {Camara} y se reenvían (la API no duplica)",
+                    nueva.Camara, movidos, vieja.Camara, nueva.Camara);
+        }
+        catch (IOException ex)
+        {
+            _logger.LogError("Cámara {Camara}: no se pudieron mover los lotes pendientes de {Viejo} ({Mensaje}); quedan en su carpeta",
+                nueva.Camara, vieja.Camara, ex.Message);
         }
     }
 

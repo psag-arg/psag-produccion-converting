@@ -15,6 +15,9 @@ namespace PSAG.Mantenimiento.ConteoCamara;
 /// </summary>
 public sealed class CamaraRemota
 {
+    /// <summary>T-1218: id de la cámara en Maestros (null = API anterior). Identifica la cámara aunque la renombren.</summary>
+    public int? CamaraId { get; set; }
+
     public string Codigo { get; set; } = string.Empty;
     public string Nombre { get; set; } = string.Empty;
     public int LineaId { get; set; }
@@ -271,6 +274,7 @@ public static partial class PlanCamaras
                 if (local == null && string.Equals(o.Metodo, MetodosConteo.Carriles, StringComparison.OrdinalIgnoreCase) && o.Zonas.Carriles.Count == 0)
                     throw new InvalidOperationException("Método CARRILES sin carriles: cargalos en la calibración de Maestros → Cámaras.");
                 AplicarConexion(o, remota);
+                o.CamaraId = remota.CamaraId;
             }
             catch (InvalidOperationException ex)
             {

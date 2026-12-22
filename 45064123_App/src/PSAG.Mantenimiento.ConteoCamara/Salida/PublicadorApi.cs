@@ -46,14 +46,16 @@ public sealed class PublicadorApi : ISalidaConteo
         _http = http;
         _logger = logger;
         _ahora = ahora ?? (() => DateTimeOffset.UtcNow);
-        _carpeta = Path.IsPathRooted(opciones.Api.CarpetaPendientes)
-            ? opciones.Api.CarpetaPendientes
-            : Path.Combine(AppContext.BaseDirectory, opciones.Api.CarpetaPendientes);
+        _carpeta = CarpetaDe(opciones.Api);
         _carpetaRechazados = Path.Combine(_carpeta, CarpetaRechazados);
         Directory.CreateDirectory(_carpeta);
         _actual = Nuevo();
         _retomados = LeerMinutoEnCurso();
     }
+
+    /// <summary>La carpeta de pendientes (absoluta: relativa a la del servicio).</summary>
+    public static string CarpetaDe(OpcionesApi api) =>
+        Path.IsPathRooted(api.CarpetaPendientes) ? api.CarpetaPendientes : Path.Combine(AppContext.BaseDirectory, api.CarpetaPendientes);
 
     private LoteConteo Nuevo() => new() { Camara = _opciones.Camara };
 

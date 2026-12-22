@@ -182,6 +182,56 @@ public class ClipsCalibracionTests : CalidadTestBase
         Assert.Equal("NOT_FOUND", (await _clips.MirarEnVivoAsync(99999)).ErrorCode);
     }
 
+    /// <summary>
+    /// T-1218 (prod: T3-CAM28 → T3-CAM29): renombrar la cámara mientras alguien la mira. El servicio recibe el código
+    /// NUEVO de la base y postea vivo/{nuevo}: tiene que entrar (antes daba 400 NADIE_MIRA hasta que nadie mirara 15 s).
+    /// </summary>
+    [Fact]
+    public async Task EnVivo_RenombrarMientrasSeMira_SigueRecibiendoFotos()
+    {
+        var id = await CamaraConGrabadorAsync();
+        Assert.True((await _clips.MirarEnVivoAsync(id)).IsSuccess);
+        Assert.True((await _clips.GuardarFotoEnVivoAsync("T2-CAM08", new MemoryStream([0xFF, 0xD8, 0xFF, 0xE0, 0, 0xFF, 0xD9]))).IsSuccess);
+
+        var r = await Camaras.ActualizarAsync(id, new GuardarCamaraRequest
+        {
+            Codigo = "T2-CAM09", Nombre = "Cámara 8", LineaId = Tango2.LineaId, GrabadorId = (await Context.Camaras.FindAsync(id))!.GrabadorId,
+            NumeroCanalGrabador = 8, Cuenta = true, Magnitud = "BOLSONES", MetodoDeteccion = "PASOS", ControlaCalidad = false
+        }, Admin, SoloAdmin);
+        Assert.True(r.IsSuccess, r.ErrorMessage);
+        Context.ChangeTracker.Clear();
+
+        // La Web sigue consultando cada segundo (la vista nunca expira); el servicio pide la lista y recibe el código nuevo.
+        Assert.True((await _clips.MirarEnVivoAsync(id)).IsSuccess);
+        var vista = Assert.Single(await _clips.ObtenerVistasEnVivoAsync());
+        Assert.Equal("T2-CAM09", vista.Codigo);
+        var foto = await _clips.GuardarFotoEnVivoAsync("T2-CAM09", new MemoryStream([0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 0xFF, 0xD9]));
+        Assert.True(foto.IsSuccess, foto.ErrorMessage);
+        Assert.Equal(8, (await _clips.MirarEnVivoAsync(id)).Value!.Foto!.Length);
+        Assert.True((await _clips.RegistrarErrorEnVivoAsync("T2-CAM09", "No llega imagen de la cámara.")).IsSuccess);
+        // Un envío en vuelo con el código viejo tampoco se pierde.
+        Assert.True((await _clips.GuardarFotoEnVivoAsync("T2-CAM08", new MemoryStream([0xFF, 0xD8, 0xFF, 0xD9]))).IsSuccess);
+    }
+
+    /// <summary>
+    /// T-1218, recuperación sin instalar nada (API vieja): cerrar TODAS las pantallas que miran la cámara, esperar más de
+    /// 15 s y volver a abrir. La vista vieja (con el código viejo) se descarta y la nueva se arma con el código de la base.
+    /// </summary>
+    [Fact]
+    public async Task EnVivo_Recuperacion_CerrarTodoMasDe15s_YVolverAAbrir_TomaElCodigoNuevo()
+    {
+        var id = await CamaraConGrabadorAsync();
+        Assert.True((await _clips.MirarEnVivoAsync(id)).IsSuccess);
+        var camara = await Context.Camaras.FindAsync(id);
+        camara!.Codigo = "T2-CAM09";
+        await Context.SaveChangesAsync();
+
+        _ahora = _ahora.AddSeconds(VistasEnVivo.SegundosSinMirar + 1);   // nadie mira: la vista vieja expira
+        Assert.Empty(await _clips.ObtenerVistasEnVivoAsync());              // el servicio (cada 2 s) ya no la pide
+        Assert.True((await _clips.MirarEnVivoAsync(id)).IsSuccess);        // se vuelve a abrir: lee la base
+        Assert.True((await _clips.GuardarFotoEnVivoAsync("T2-CAM09", new MemoryStream([0xFF, 0xD8, 0xFF, 0xD9]))).IsSuccess);
+    }
+
     [Fact]
     public async Task SinPermiso_NoPide_YSeguidoTampoco()
     {

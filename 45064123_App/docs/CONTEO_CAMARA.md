@@ -841,3 +841,28 @@ Reinstalar **script 49 + API + Web + PSAG_ConteoCamara** (en ese orden). El 49 e
 se puede correr con la API andando (la anterior no conoce la columna). Deshace: `49_t1217_minimo_entre_mangas_rollback.sql`
 (lista antes los valores que se pierden). El `appsettings.json` del servicio trae `Api:SegundosRefrescoMinimoEntreMangas: 60`;
 si el del servidor no lo tiene, vale 60 igual.
+
+## 15. Renombrar una cámara (T-1218, 22/12/2026)
+
+Caso de producción: **T3-CAM28 → T3-CAM29** (CamaraId 4). Pasaban dos cosas:
+
+1. **La vista en vivo dejaba de andar.** `VistasEnVivo` guardaba el código al empezar a mirar y no lo actualizaba; el
+   servicio recibía de la base el código nuevo y posteaba `vivo/T3-CAM29`, que la API no reconocía (400 `NADIE_MIRA`).
+   Mientras alguien siguiera mirando (consulta cada 1 s, F5 incluido) la vista vieja no vencía.
+   **Arreglo**: la vista es por `CamaraId`; cada vez que el servicio pide la lista (`GET .../vivo`, cada 2 s) la API le
+   pone el código actual de la base y sigue aceptando el anterior (un envío en vuelo no se pierde). Además una vista
+   vencida ya no cuenta como "mirada" aunque nadie la haya limpiado todavía (antes se volvía a armar sin código).
+2. **Minutos perdidos.** Hasta el próximo refresco de la configuración (`Api:MinutosRefrescoConfiguracion`, 5 min) el
+   servicio sigue corriendo la cámara con el código viejo y la API rechaza sus lotes (400 "No existe la cámara"). Como
+   todos vuelven con el mismo motivo, no se apartan a `rechazados\`: quedan en `pendientes\T3-CAM28\lote-*.json`. Al
+   refrescar, la cámara vieja se detiene (su minuto en curso va a `pendientes\T3-CAM28\minuto-en-curso.json`) y arranca
+   la nueva con **otra carpeta** (`pendientes\T3-CAM29`, sección 8.4): los lotes viejos quedaban huérfanos.
+   **Arreglo**: la API manda `camaraId` en `api/camaras/configuracion`; el servicio reconoce que es la misma cámara con
+   otro código y, antes de arrancarla, **mueve** a la carpeta nueva sus `lote-*.json` (y los de `rechazados\`) con
+   `"camara"` = código nuevo, y el `minuto-en-curso.json` (lo completa la cámara nueva). Se reenvían solos.
+   **No duplica**: la ingesta es idempotente por cámara + minuto + carril y por identificador de parada (los
+   identificadores de parada no se reescriben). Con una API anterior (sin `camaraId`) se comporta como antes.
+
+Si la cámara tenía calibración **local** (`ConteoCamara:Camaras` del `appsettings.local.json`) con `"Camara": "T3-CAM28"`,
+al renombrar esa entrada deja de aplicarse (se busca por código): cambiá también el código ahí. Recuperación manual de un
+renombre con la versión anterior: `deploy/T-1218_DEPLOY.md`.

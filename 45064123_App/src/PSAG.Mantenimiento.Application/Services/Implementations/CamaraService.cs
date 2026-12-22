@@ -161,6 +161,7 @@ public class CamaraService : ICamaraService
         return habilitadas
             .Select(c => new CamaraConfiguracionDto
             {
+                CamaraId = c.CamaraId,
                 Codigo = c.Codigo,
                 Nombre = c.Nombre,
                 LineaId = c.LineaId,

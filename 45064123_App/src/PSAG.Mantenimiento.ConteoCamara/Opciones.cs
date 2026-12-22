@@ -19,6 +19,13 @@ public sealed class OpcionesConteo
     public string Camara { get; set; } = "T2-CAM09";
 
     /// <summary>
+    /// T-1218: id de la cámara en Maestros (de la API; null sin API o API anterior). No entra en la huella ni en la copia:
+    /// sirve para reconocer un cambio de código (renombrar) y mover los lotes pendientes al código nuevo.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int? CamaraId { get; set; }
+
+    /// <summary>
     /// CARRILES: brillo de los carriles de rollitos a la salida de la cortadora (cámara 09).
     /// MANGAS: paso de mangas por la mesa y giro del rodillo de la rebobinadora (cámara 10).
     /// </summary>

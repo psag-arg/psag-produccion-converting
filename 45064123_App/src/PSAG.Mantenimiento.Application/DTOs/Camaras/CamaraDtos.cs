@@ -178,6 +178,9 @@ public class GuardarCamaraRequest
 /// </summary>
 public class CamaraConfiguracionDto
 {
+    /// <summary>T-1218: id de la cámara. Si la renombran, el servicio la reconoce (mueve sus lotes pendientes al código nuevo).</summary>
+    public int CamaraId { get; set; }
+
     public string Codigo { get; set; } = string.Empty;
     public string Nombre { get; set; } = string.Empty;
     public int LineaId { get; set; }
