@@ -610,18 +610,24 @@
 
     private async Task SeguirAsync()
     {
-        if (tiempoReal != null && tablero != null)
+        // T-1218: un turno cerrado no se sigue en línea (no cambia más; tampoco tiene conteo provisional).
+        if (tiempoReal != null && tablero != null && TableroUi.SeguirEnLinea(tablero.Abierto))
             enLinea = await tiempoReal.SeguirAsync(tablero.TurnoProduccionId) && tiempoReal.Conectado;
         else
             enLinea = false;
     }
 
-    /// <summary>Aviso del hub: se juntan los que llegan seguidos y se recarga una vez.</summary>
+    /// <summary>
+    /// Aviso del hub: se juntan los que llegan seguidos y se recarga una vez. T-1218: como tope (si ya hay una recarga
+    /// esperando, el aviso nuevo entra en ésa): el conteo provisional avisa cada pocos segundos y una espera que se reinicia
+    /// no recargaría nunca. Sólo el turno abierto.
+    /// </summary>
     private async Task AlCambiar(long turnoProduccionId)
     {
-        if (tablero?.TurnoProduccionId != turnoProduccionId)
+        if (tablero?.TurnoProduccionId != turnoProduccionId || !TableroUi.SeguirEnLinea(tablero.Abierto))
             return;
-        agrupar?.Cancel();
+        if (agrupar is { IsCancellationRequested: false })
+            return;   // ya hay una recarga en camino
         var cts = agrupar = new CancellationTokenSource();
         try
         {
@@ -631,6 +637,7 @@
         {
             return;
         }
+        cts.Cancel();   // la próxima recarga puede agendarse
         await RecargarAsync();
         await InvokeAsync(StateHasChanged);
     }
@@ -641,14 +648,16 @@
         _ = InvokeAsync(StateHasChanged);
     }
 
-    /// <summary>Respaldo cada 10 s sin SignalR; con SignalR, cada 60 s (el objetivo "a la hora" avanza con el reloj).</summary>
+    /// <summary>
+    /// Respaldo cada 10 s sin SignalR; con SignalR, cada 60 s (el objetivo "a la hora" avanza con el reloj). T-1218: un
+    /// turno cerrado no se refresca en ningún modo (gerencial: nunca; operador o línea: sólo cada 60 s para encontrar el
+    /// turno siguiente), ver <see cref="TableroUi.EsperaRefresco"/>.
+    /// </summary>
     private async Task AlTick()
     {
-        // Gerencial mirando un turno cerrado: no cambia más, no hace falta refrescar.
-        if (gerencial && tablero is { Abierto: false })
-            return;
         var conectado = tiempoReal?.Conectado == true;
-        var espera = conectado ? TableroUi.RefrescoConectado : TableroUi.RefrescoRespaldo;
+        if (TableroUi.EsperaRefresco(tablero?.Abierto != false, gerencial, conectado) is not { } espera)
+            return;
         if (DateTime.UtcNow - ultimaCarga < espera - TimeSpan.FromSeconds(1))
             return;
         var turnoAntes = tablero?.TurnoProduccionId;

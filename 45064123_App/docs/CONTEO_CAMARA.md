@@ -866,3 +866,46 @@ Caso de producción: **T3-CAM28 → T3-CAM29** (CamaraId 4). Pasaban dos cosas:
 Si la cámara tenía calibración **local** (`ConteoCamara:Camaras` del `appsettings.local.json`) con `"Camara": "T3-CAM28"`,
 al renombrar esa entrada deja de aplicarse (se busca por código): cambiá también el código ahí. Recuperación manual de un
 renombre con la versión anterior: `deploy/T-1218_DEPLOY.md`.
+
+## 16. Tablero más cerca del tiempo real: conteo provisional (T-1218, 22/12/2026)
+
+### 16.1 De dónde salen los ~85 s (medidos en prod: el minuto llega a la base ~85 s después)
+
+Un minuto M (de M a M+60) llega a `CAM_ConteosMinuto` a M + **60** (el minuto mismo) + **6** (el vigilante de video
+retiene los últimos `Vigilancia:SegundosCongelado` = 6 s de cuadros antes de analizarlos, para descartar imagen congelada)
++ **0..10** (la ventana de análisis de 10 s que cruza el fin del minuto tiene que cerrarse) + **0..30** (próximo envío,
+`Api:SegundosEntreEnvios`) + ~0,1 (ingesta). Total **66 a 106 s, 86 s en promedio**. Como 10 y 30 dividen a 60, las fases
+quedan fijas desde que arranca la cámara: **cada cámara tiene un atraso constante** (la 10: 71 s) y cambia sólo al
+reiniciarse. Después: aviso por SignalR → la Web espera 1 s (antes 2) para juntar avisos → pide el tablero (< 1 s).
+Reproducido con la cadena real en `LatenciaTableroTests` (66 / 84 / 102 s en la grilla de fases del test).
+
+El retraso propio del video (buffer del grabador, RTSP, decodificación de ffmpeg) **no se ve en esos números**: los
+cuadros se fechan con el reloj del servidor al llegar (`RelojCuadros`). No se puede bajar desde la app; se mide filmando
+un reloj con la cámara y comparando con la hora del cuadro (típico 1-3 s en Hikvision por RTSP).
+
+### 16.2 El provisional
+
+Cada `Api:SegundosEntreParciales` (P; **0 = apagado**, el default) el servicio manda a `POST api/conteo-camara/parcial`
+lo que contó y todavía no está en la base: los minutos cerrados que esperan el próximo lote (o su confirmación) y el
+minuto en curso (ventanas cerradas + la ventana abierta, manga por manga). La foto se saca en el hilo del análisis y la
+manda otro hilo (un POST lento no frena el video); si falla, no se reintenta ni se guarda (el siguiente lo reemplaza).
+
+- La API lo guarda **en memoria** (`ParcialesConteo`, como la vista en vivo): **ninguna fila nueva**, nada en disco.
+  Vence a los 90 s sin renovarse. Avisa por SignalR sólo al turno **abierto** de la línea.
+- El tablero de un turno **abierto** suma el provisional a la **cantidad** (mangas real, eficiencia, mangas por hora) en
+  los minutos que todavía no están en la base. Un minuto que ya está en la base **gana siempre**: no hay doble conteo y,
+  cuando llega el cerrado, los totales son exactamente los mismos con y sin provisional.
+- **No cambia**: la velocidad (rangos de 3 min de los minutos cerrados, T-1115), la producción oficial (filas al cerrar
+  tramo, B1), los minutos guardados ni nada de un turno cerrado.
+- Web: sólo el turno abierto se sigue en línea; los avisos se juntan como tope de 1 recarga por segundo. Un turno cerrado
+  no se refresca (gerencial: nunca; tablero del operador o de la línea: sólo cada 60 s para encontrar el turno nuevo).
+
+**Latencia esperada** con P = 2: lo contado hasta hace ~6 s (vigilante) aparece en ≤ P + 1 s (agrupar) + la recarga
+(< 1 s): **~8-9 s** detrás del video en vez de 66-106 s. El piso son los 6 s del vigilante: bajar
+`Vigilancia:SegundosCongelado` (p. ej. a 3) lo achica, pero una imagen congelada de menos de ese tiempo se analizaría como
+real. **1 s no es posible** con esta arquitectura sin sacar esa protección.
+
+**Carga** (por cámara con P = 2): 0,5 POST/s de ~0,3-1 KB, sin escrituras en la base (cámara y turno en caché de 60 y 20
+s). Por cada tablero abierto en un turno abierto: hasta 1 recarga cada P s (hoy 1 cada 30 s); cada recarga son las mismas
+consultas de hoy (~20, livianas). Con 5 tablets: ~2,5 recargas/s. En el servicio, la foto del minuto en curso es copiar
+un diccionario chico: CPU despreciable frente a decodificar video.

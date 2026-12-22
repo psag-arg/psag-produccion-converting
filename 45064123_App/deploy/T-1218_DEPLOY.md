@@ -64,8 +64,26 @@ Select-String -Path C:\PSAG\ConteoCamara\logs\conteo.log -Pattern "rechaz" | Sel
 - Si `appsettings.local.json` tiene una entrada `"Camara": "T3-CAM28"` en `ConteoCamara:Camaras`, cambiala a `T3-CAM29`
   (si no, esa calibración local ya no se aplica) y reiniciá `PSAG_ConteoCamara`.
 
-## B. Qué se instala (vivo + renombre)
+## B. Qué se instala
 
-API (vista en vivo por CamaraId; `camaraId` en `api/camaras/configuracion`) y servicio `PSAG_ConteoCamara` (mueve los
-lotes al renombrar). Sin scripts SQL. Orden: API, después el servicio (un servicio nuevo con una API vieja sigue andando
-como antes; una API nueva con el servicio viejo también).
+**API + Web + servicio `PSAG_ConteoCamara`**, en ese orden. **Sin scripts SQL.**
+
+- API: vista en vivo por CamaraId; `camaraId` en `api/camaras/configuracion`; `POST api/conteo-camara/parcial` y el
+  provisional en el tablero del turno abierto.
+- Web: el tablero sigue en línea sólo el turno abierto y junta los avisos como tope de 1 recarga/s.
+- Servicio: mueve los lotes al renombrar una cámara; manda el provisional si se activa (abajo).
+- Un servicio nuevo con una API vieja sigue andando (el parcial devuelve 404 y se ignora; sin `camaraId` no mueve lotes);
+  una API nueva con el servicio viejo también.
+
+## C. Activar el tablero casi en tiempo real (después de instalar)
+
+Viene **apagado** (`SegundosEntreParciales: 0`). Para activarlo, en `C:\PSAG\ConteoCamara\appsettings.local.json`
+(el instalador lo conserva), dentro de `"ConteoCamara"` → `"Api"`:
+
+```json
+{ "ConteoCamara": { "Api": { "SegundosEntreParciales": 2 } } }
+```
+
+(si el archivo ya tiene `"ConteoCamara"` o `"Api"`, agregá sólo la clave). Reiniciá `PSAG_ConteoCamara`. Con 2 s el
+tablero va ~8-9 s detrás del video (antes 66-106 s). Para apagarlo: 0 y reiniciar. Detalle, carga y límites:
+`docs/CONTEO_CAMARA.md` sección 16.

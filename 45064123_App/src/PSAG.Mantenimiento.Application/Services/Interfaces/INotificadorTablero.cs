@@ -12,6 +12,8 @@ public static class MotivoCambioTablero
     public const string Paradas = "PARADAS";
     /// <summary>Alta, declaración, edición o baja de una detención del turno.</summary>
     public const string Detenciones = "DETENCIONES";
+    /// <summary>T-1218: llegó conteo provisional (minuto en curso) de la cámara; no hay nada nuevo en la base.</summary>
+    public const string Parcial = "PARCIAL";
     /// <summary>El turno o su producto cambió (cambio de producto, relevo, cierre, producción oficial).</summary>
     public const string Turno = "TURNO";
 }

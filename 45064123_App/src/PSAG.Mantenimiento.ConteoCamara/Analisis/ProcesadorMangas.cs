@@ -248,6 +248,28 @@ public sealed class ProcesadorMangas : IAnalizadorCuadros
         if (minutos.Count > 0) _salida.Minutos(minutos);
     }
 
+    /// <summary>
+    /// T-1218: provisional = minutos sin entregar + ventanas retenidas (regla F: las que llegaron con la parada abierta van
+    /// sin mangas, como si no se confirmara el arranque) + la ventana abierta hasta el último cuadro (manga por manga).
+    /// </summary>
+    public IReadOnlyList<ConteoMinuto> MinutosEnCurso()
+    {
+        var extra = new List<ResultadoVentana>();
+        var descontar = _o.DescontarMangasEnParada && _detector?.Detenida == true;
+        foreach (var (v, abiertaAntes) in _retenidas)
+            extra.Add(descontar && abiertaAntes
+                ? v with { FrecuenciaComunHz = 0, Carriles = [v.Carriles[0] with { RollosPorSegundo = 0 }] }
+                : v);
+        if (_cuadros > 0)
+        {
+            var segundos = _cuadros / Fps;
+            var tasa = _pasosVentana / segundos;
+            extra.Add(new ResultadoVentana(_inicioVentana, _inicioVentana.AddSeconds(segundos), tasa,
+                [new ResultadoCarril(Carril, _pasosVentana > 0 ? EstadoCarril.MARCHA : EstadoCarril.ACUMULACION, tasa, 0, -1)]));
+        }
+        return _minutos.Instantanea(extra);
+    }
+
     public void CortarSenal(bool final)
     {
         _cuadros = 0;

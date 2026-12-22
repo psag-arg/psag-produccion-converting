@@ -48,7 +48,8 @@ public class PermisosCatalogoTests
             "CalidadIngestaController.Ingestar", "CamarasConfiguracionController.ClipsPendientes", "CamarasConfiguracionController.ErrorClip",
             "CamarasConfiguracionController.ErrorEnVivo", "CamarasConfiguracionController.FotoEnVivo", "CamarasConfiguracionController.Get",
             "CamarasConfiguracionController.MinimosEntreMangas",   // T-1217: sólo el mínimo entre mangas, con la clave de ingesta
-            "CamarasConfiguracionController.SubirClip", "CamarasConfiguracionController.VistasEnVivo", "ConteoCamaraIngestaController.Ingestar"
+            "CamarasConfiguracionController.SubirClip", "CamarasConfiguracionController.VistasEnVivo", "ConteoCamaraIngestaController.Ingestar",
+            "ConteoCamaraParcialController.Guardar"   // T-1218: conteo provisional, con la clave de ingesta
         }, anonimas);
 
         // Las anónimas que no son de login piden la clave de ingesta del servicio (script 47: también los clips).

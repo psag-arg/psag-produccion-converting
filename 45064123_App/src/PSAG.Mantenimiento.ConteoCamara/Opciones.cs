@@ -410,6 +410,13 @@ public sealed class OpcionesApi
 
     public int SegundosEntreEnvios { get; set; } = 30;
 
+    /// <summary>
+    /// T-1218 · Cada cuántos segundos se manda el conteo PROVISIONAL (minuto en curso + lo que espera el próximo lote) a
+    /// POST api/conteo-camara/parcial, para que el tablero del turno abierto no espere al minuto cerrado. No va a la base ni
+    /// cambia lo oficial. 0 = apagado (como antes). Mínimo 1.
+    /// </summary>
+    public int SegundosEntreParciales { get; set; }
+
     /// <summary>Cada cuántos minutos se vuelve a pedir la lista de cámaras habilitadas (GET api/camaras/configuracion).</summary>
     public int MinutosRefrescoConfiguracion { get; set; } = 5;
 

@@ -363,6 +363,15 @@ public sealed class ServicioConteo : BackgroundService
 
         using var envios = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
         var tareaEnvios = BucleEnviosAsync(opciones, publicador, envios.Token);
+        // T-1218: conteo provisional cada Api:SegundosEntreParciales (0 = apagado). La foto se saca en este hilo (el del
+        // análisis) y la manda otro, así un POST lento nunca frena la lectura del video.
+        var segundosParcial = opciones.Api.SegundosEntreParciales > 0 ? Math.Max(1, opciones.Api.SegundosEntreParciales) : 0;
+        var parciales = segundosParcial > 0
+            ? System.Threading.Channels.Channel.CreateBounded<LoteConteo>(new System.Threading.Channels.BoundedChannelOptions(1)
+                { FullMode = System.Threading.Channels.BoundedChannelFullMode.DropOldest, SingleReader = true, SingleWriter = true })
+            : null;
+        var tareaParciales = parciales != null ? BucleParcialesAsync(publicador, parciales.Reader, envios.Token) : Task.CompletedTask;
+        DateTimeOffset? proximoParcial = null;
 
         var espera = TimeSpan.FromSeconds(Math.Max(1, opciones.Fuente.SegundosEsperaReconexion));
         var reloj = new RelojCuadros(opciones.Fuente.Fps, _zona);
@@ -385,6 +394,11 @@ public sealed class ServicioConteo : BackgroundService
                         }
                         if (sinVideo.Volvio(hora) is { } cerrada) publicador.Alerta(cerrada);
                         cadena.Cuadro(cuadro, hora);
+                        if (parciales != null && (proximoParcial is not { } p || hora >= p))
+                        {
+                            proximoParcial = hora.AddSeconds(segundosParcial);
+                            parciales.Writer.TryWrite(publicador.ArmarParcial(cadena.MinutosEnCurso()));
+                        }
                         if (cuadros++ == 0)
                             _logger.LogInformation("Cámara {Camara}: video recibido del NVR", opciones.Camara);
                     }
@@ -416,6 +430,7 @@ public sealed class ServicioConteo : BackgroundService
             publicador.GuardarPendiente(apartarMinutoEnCurso: true);
             envios.Cancel();
             try { await tareaEnvios; } catch (OperationCanceledException) { }
+            try { await tareaParciales; } catch (OperationCanceledException) { }
             try
             {
                 using var ultimo = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -424,6 +439,17 @@ public sealed class ServicioConteo : BackgroundService
             catch (Exception ex) { _logger.LogWarning("Cámara {Camara}: no se pudo mandar el último lote ({Mensaje}); queda pendiente", opciones.Camara, ex.Message); }
             _logger.LogInformation("Cámara {Camara} detenida", opciones.Camara);
         }
+    }
+
+    /// <summary>T-1218: manda el último provisional (si llegan más rápido de lo que se mandan, quedan sólo los últimos).</summary>
+    private static async Task BucleParcialesAsync(PublicadorApi publicador, System.Threading.Channels.ChannelReader<LoteConteo> parciales, CancellationToken ct)
+    {
+        try
+        {
+            await foreach (var parcial in parciales.ReadAllAsync(ct))
+                await publicador.EnviarParcialAsync(parcial, ct);
+        }
+        catch (OperationCanceledException) { }
     }
 
     private async Task BucleEnviosAsync(OpcionesConteo opciones, PublicadorApi publicador, CancellationToken ct)

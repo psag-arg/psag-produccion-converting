@@ -80,6 +80,25 @@ public sealed class AcumuladorMinutos
         return Entregar(hastaExclusivo: InicioMinuto(ventana.Fin));
     }
 
+    /// <summary>
+    /// T-1218: foto de los minutos todavía no entregados más <paramref name="extra"/> (ventanas que no llegaron: retenidas o
+    /// la abierta), SIN tocar el acumulador. Para el conteo provisional del tablero.
+    /// </summary>
+    public IReadOnlyList<ConteoMinuto> Instantanea(IEnumerable<ResultadoVentana> extra)
+    {
+        var copia = new AcumuladorMinutos(_carriles);
+        foreach (var (minuto, porCarril) in _minutos)
+            copia._minutos[minuto] = porCarril.ToDictionary(kv => kv.Key, kv => new Acumulado
+            {
+                Rollos = kv.Value.Rollos, Marcha = kv.Value.Marcha, Parada = kv.Value.Parada, Acumulacion = kv.Value.Acumulacion
+            });
+        var salida = new List<ConteoMinuto>();
+        foreach (var v in extra)
+            salida.AddRange(copia.Agregar(v));
+        salida.AddRange(copia.Vaciar());
+        return salida;
+    }
+
     /// <summary>Entrega todo lo pendiente (al cortar la señal o al terminar un video).</summary>
     public IReadOnlyList<ConteoMinuto> Vaciar() => Entregar(hastaExclusivo: DateTimeOffset.MaxValue);
 

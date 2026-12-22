@@ -19,6 +19,14 @@ public interface IIndicadoresService
     /// </summary>
     Task<Result<IndicadoresTurnoDto>> ObtenerTurnoAsync(long turnoProduccionId, DateTimeOffset? ahora, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// T-1218 · Lo mismo, y si el turno está ABIERTO suma a la CANTIDAD (real, eficiencia) el conteo provisional de
+    /// <paramref name="parciales"/> de los minutos que todavía no están en la base. Sólo el tablero; la velocidad y lo
+    /// oficial no cambian.
+    /// </summary>
+    Task<Result<IndicadoresTurnoDto>> ObtenerTurnoAsync(long turnoProduccionId, DateTimeOffset? ahora,
+        Implementations.ParcialesConteo? parciales, CancellationToken cancellationToken = default);
+
     /// <summary>Presupuesto vs. real en un período (fecha de producción), agrupado por turno, día, producto o línea.</summary>
     Task<Result<PresupuestoRealDto>> ObtenerProduccionAsync(IndicadoresProduccionFiltro filtro, CancellationToken cancellationToken = default);
 

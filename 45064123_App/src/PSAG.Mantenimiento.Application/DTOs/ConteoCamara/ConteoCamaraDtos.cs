@@ -255,3 +255,14 @@ public class ProduccionCamaraHoraDto
     public int MinutosCarrilConDatos { get; set; }
 }
 
+
+/// <summary>
+/// T-1218 · POST api/conteo-camara/parcial: lo que el servicio contó y todavía no mandó en un lote (el minuto en curso y
+/// los minutos cerrados que esperan el próximo envío). PROVISIONAL: va a memoria de la API, no a la base; cada envío
+/// reemplaza al anterior de la cámara. Mismo formato de minuto que la ingesta.
+/// </summary>
+public class ParcialConteoCamaraRequest
+{
+    public string? Camara { get; set; }
+    public List<MinutoCamaraIngesta> Minutos { get; set; } = [];
+}

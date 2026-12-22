@@ -29,6 +29,12 @@ public sealed class PublicadorApi : ISalidaConteo
 
     public const int IntentosAntesDeRechazar = 3;
 
+    /// <summary>T-1218: conteo provisional (no va a la base).</summary>
+    public const string RutaParcial = "api/conteo-camara/parcial";
+
+    /// <summary>T-1218: el provisional lleva minutos de hasta esto atrás (la API acepta 10).</summary>
+    public const int MinutosParcial = 5;
+
     private readonly OpcionesConteo _opciones;
     private readonly HttpClient _http;
     private readonly ILogger _logger;
@@ -39,6 +45,9 @@ public sealed class PublicadorApi : ISalidaConteo
     private readonly Dictionary<string, int> _rechazos = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<MinutoLote> _retomados;
     private LoteConteo _actual;
+
+    /// <summary>T-1218: minutos ya escritos en lotes que la API todavía no confirmó (siguen en el provisional).</summary>
+    private readonly List<MinutoLote> _enVuelo = [];
 
     public PublicadorApi(OpcionesConteo opciones, HttpClient http, ILogger logger, Func<DateTimeOffset>? ahora = null)
     {
@@ -177,6 +186,8 @@ public sealed class PublicadorApi : ISalidaConteo
             }
             lote = _actual;
             _actual = Nuevo();
+            _enVuelo.AddRange(lote.Minutos);
+            _enVuelo.RemoveAll(m => m.Minuto < ahora.AddMinutes(-MinutosParcial));
         }
         if (!lote.Vacio)
         {
@@ -268,6 +279,10 @@ public sealed class PublicadorApi : ISalidaConteo
             }
         }
 
+        // T-1218: todo lo escrito ya está en la base: deja de ir en el provisional.
+        if (rechazados.Count == 0)
+            lock (_lock) _enVuelo.Clear();
+
         // Sólo se aparta un lote si la API aceptó otro en este ciclo: prueba de que el problema es ese lote.
         if (aceptados == 0) return;
         foreach (var archivo in rechazados.Where(a => _rechazos[Path.GetFileName(a)] >= IntentosAntesDeRechazar))
@@ -305,4 +320,52 @@ public sealed class PublicadorApi : ISalidaConteo
     private static string Recortar(string texto) => texto.Length > 500 ? texto[..500] : texto;
 
     public int Pendientes => Directory.GetFiles(_carpeta, "lote-*.json").Length;
+
+    /// <summary>
+    /// T-1218 · Conteo PROVISIONAL: los minutos cerrados que esperan el próximo envío (o su confirmación) más
+    /// <paramref name="enCurso"/> (lo que el análisis todavía no cerró), de los últimos <see cref="MinutosParcial"/> minutos.
+    /// Un minuto + carril va una sola vez (el cerrado gana).
+    /// </summary>
+    public LoteConteo ArmarParcial(IReadOnlyList<ConteoMinuto> enCurso)
+    {
+        var desde = _ahora().AddMinutes(-MinutosParcial);
+        var parcial = new LoteConteo { Camara = _opciones.Camara };
+        lock (_lock)
+            parcial.Minutos.AddRange(_enVuelo.Concat(_actual.Minutos));
+        parcial.Minutos.AddRange(enCurso.Select(MinutoLote.Desde));
+        parcial.Minutos = parcial.Minutos
+            .Where(m => m.Minuto >= desde)
+            .GroupBy(m => (m.Minuto, m.Carril)).Select(g => g.First())
+            .OrderBy(m => m.Minuto).ThenBy(m => m.Carril)
+            .ToList();
+        return parcial;
+    }
+
+    /// <summary>
+    /// T-1218 · Manda el provisional. Si falla no pasa nada (no se guarda en disco ni se reintenta: el próximo lo reemplaza y
+    /// lo oficial sigue por los lotes). Devuelve si la API lo aceptó.
+    /// </summary>
+    public async Task<bool> EnviarParcialAsync(LoteConteo parcial, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(_opciones.Api.ClaveIngesta))
+            return false;
+        try
+        {
+            using var limite = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limite.CancelAfter(TimeSpan.FromSeconds(5));
+            using var contenido = new StringContent(JsonSerializer.Serialize(new { camara = parcial.Camara, minutos = parcial.Minutos }, LoteConteo.Json),
+                System.Text.Encoding.UTF8, "application/json");
+            using var pedido = new HttpRequestMessage(HttpMethod.Post, RutaParcial) { Content = contenido };
+            pedido.Headers.Add(HeaderClave, _opciones.Api.ClaveIngesta);
+            using var respuesta = await _http.SendAsync(pedido, limite.Token);
+            if (!respuesta.IsSuccessStatusCode)
+                _logger.LogDebug("Cámara {Camara}: la API respondió {Status} al parcial", _opciones.Camara, (int)respuesta.StatusCode);
+            return respuesta.IsSuccessStatusCode;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+        {
+            _logger.LogDebug("Cámara {Camara}: no se pudo mandar el parcial ({Mensaje})", _opciones.Camara, ex.Message);
+            return false;
+        }
+    }
 }

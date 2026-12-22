@@ -180,6 +180,102 @@ public class TableroIndicadoresTests : IDisposable
         return r.Value!;
     }
 
+    /// <summary>
+    /// T-1218 · Conteo provisional (minuto en curso) en el tablero del turno ABIERTO: suma a la cantidad (real, eficiencia,
+    /// mangas por hora) lo que todavía no está en la base; un minuto que ya está en la base gana (sin doble conteo); al llegar
+    /// el minuto cerrado los totales son los mismos con y sin parciales; la velocidad (rangos de 3 min) no cambia; nada va a
+    /// la base. Turno cerrado: no toma parciales.
+    /// </summary>
+    [Fact]
+    public async Task T1218_Parcial_TableroDelTurnoAbierto_ReemplazadoAlCerrarElMinuto_SinDobleConteo()
+    {
+        var turno = await TurnoConDatosAsync();
+        var parciales = new ParcialesConteo(() => _reloj);
+        var conParciales = new TableroService(_unitOfWork, new IndicadoresService(_unitOfWork, ZonaPlanta, () => _reloj), ZonaPlanta, () => _reloj, parciales);
+        async Task<TableroTurnoDto> Con()
+        {
+            _context.ChangeTracker.Clear();
+            var r = await conParciales.ObtenerAsync(turno, soloLectura: false);
+            Assert.True(r.IsSuccess, r.ErrorMessage);
+            return r.Value!;
+        }
+
+        _reloj = H(17).AddSeconds(40);
+        var sin = await TableroAsync(turno);
+        var filasAntes = await _context.ConteosCamaraMinuto.CountAsync();
+        // El servicio manda: 16:59 (ya en la base con 13: se ignora) y 17:00 en curso con 9 mangas.
+        parciales.Guardar(_camaraMangas.CamaraId,
+            [new MinutoConteo(_camaraMangas.CamaraId, H(16, 59), 99, 60), new MinutoConteo(_camaraMangas.CamaraId, H(17), 9, 40)]);
+        var con = await Con();
+
+        Assert.Equal(sin.Eficiencia.Real + 9, con.Eficiencia.Real);
+        Assert.Equal(con.Eficiencia.Real, con.Produccion.Barras.Single().Real);
+        Assert.True(con.Eficiencia.Porcentaje > sin.Eficiencia.Porcentaje);
+        var hora17 = con.MangasPorHora.Single(h => h.Hora == H(17));
+        Assert.Equal(9m, hora17.Real);
+        Assert.Equal(sin.MangasPorHora.Where(h => h.Hora < H(17)).Select(h => h.Real), con.MangasPorHora.Where(h => h.Hora < H(17)).Select(h => h.Real));
+        // La velocidad sigue con los minutos cerrados (T-1115).
+        Assert.Equal(sin.Velocidad.MetrosPorMinuto, con.Velocidad.MetrosPorMinuto);
+        Assert.Equal(sin.Velocidad.Actual, con.Velocidad.Actual);
+        Assert.Equal(sin.Velocidad.Promedio, con.Velocidad.Promedio);
+        // Nada en la base.
+        Assert.Equal(filasAntes, await _context.ConteosCamaraMinuto.CountAsync());
+
+        // Llega el minuto cerrado (13, el oficial): el parcial de ese minuto se ignora; con y sin parciales, lo mismo.
+        Minutos(H(17), 1, 13);
+        _reloj = H(17, 1).AddSeconds(5);
+        var oficialSin = await TableroAsync(turno);
+        var oficialCon = await Con();
+        Assert.Equal(sin.Eficiencia.Real + 13, oficialCon.Eficiencia.Real);
+        Assert.Equal(oficialSin.Eficiencia.Real, oficialCon.Eficiencia.Real);
+        Assert.Equal(oficialSin.Eficiencia.Porcentaje, oficialCon.Eficiencia.Porcentaje);
+        Assert.Equal(oficialSin.MangasPorHora.Select(h => h.Real), oficialCon.MangasPorHora.Select(h => h.Real));
+
+        // Turno cerrado: no toma parciales aunque haya uno de un minuto del turno sin fila.
+        _reloj = H(21, 5);
+        Assert.Equal(1, await _turnos.CerrarVencidosAsync(H(21, 5)));
+        _reloj = H(21, 5).AddSeconds(10);
+        parciales.Guardar(_camaraMangas.CamaraId, [new MinutoConteo(_camaraMangas.CamaraId, H(20, 59), 50, 60)]);
+        var cerradoCon = await Con();
+        var cerradoSin = await TableroAsync(turno);
+        Assert.False(cerradoCon.Abierto);
+        Assert.Equal(cerradoSin.Eficiencia.Real, cerradoCon.Eficiencia.Real);
+        Assert.Equal(cerradoSin.MangasPorHora.Select(h => h.Real), cerradoCon.MangasPorHora.Select(h => h.Real));
+    }
+
+    /// <summary>
+    /// T-1218 · POST api/conteo-camara/parcial: valida, guarda en memoria (nada en la base) y devuelve el turno ABIERTO de la
+    /// línea para avisarle al tablero; sin turno abierto, null (un turno cerrado no recibe parciales ni avisos).
+    /// </summary>
+    [Fact]
+    public async Task T1218_ServicioParcial_SoloAvisaAlTurnoAbierto_YNoEscribeEnLaBase()
+    {
+        var parciales = new ParcialesConteo(() => _reloj);
+        var servicio = new ParcialConteoCamaraService(_unitOfWork, parciales, () => _reloj);
+        PSAG.Mantenimiento.Application.DTOs.ConteoCamara.ParcialConteoCamaraRequest Pedido(string camara, DateTimeOffset minuto) => new()
+        {
+            Camara = camara,
+            Minutos = [new() { Minuto = minuto, Carril = 1, Cantidad = 7, SegundosMarcha = 30, SegundosSinSenal = 30, Estado = "MARCHA" }]
+        };
+
+        _reloj = H(12, 30);
+        var sinTurno = await servicio.GuardarAsync(Pedido("t770-cam-10", H(12, 30)));
+        Assert.True(sinTurno.IsSuccess, sinTurno.ErrorMessage);
+        Assert.Null(sinTurno.Value);
+
+        var turno = await TurnoConDatosAsync();                      // abre el turno (13 a 21); reloj 17:00
+        _reloj = H(17).AddSeconds(30);
+        parciales.RecordarTurno(_tango2.LineaId, null);              // (caché de 20 s del "sin turno" de arriba)
+        _reloj = _reloj.AddSeconds(21);
+        var abierto = await servicio.GuardarAsync(Pedido("T770-CAM-10", H(17)));
+        Assert.Equal(turno, abierto.Value);
+        Assert.Equal("VALIDATION", (await servicio.GuardarAsync(Pedido("NO-EXISTE", H(17)))).ErrorCode);
+        Assert.Equal("VALIDATION", (await servicio.GuardarAsync(Pedido("T770-CAM-10", H(16)))).ErrorCode);   // > 10 min atrás
+        var h17 = H(17);
+        Assert.Equal(0, await _context.ConteosCamaraMinuto.CountAsync(m => m.Minuto >= h17));
+        Assert.Equal(7m, parciales.Completar([], [_camaraMangas.CamaraId], H(17), H(18)).Single().Cantidad);
+    }
+
     [Fact]
     public async Task Eficiencia_AgujaContraElObjetivoALaHora_ConLosCortesNuevos_YElObjetivoDelTurno()
     {
