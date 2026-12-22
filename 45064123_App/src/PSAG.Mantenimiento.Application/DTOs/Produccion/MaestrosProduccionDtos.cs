@@ -87,6 +87,21 @@ public class ParametroLineaProductoDto
     public int? BolsonesObjetivoTurno { get; set; }
     public int MinutosTurnoReferencia { get; set; }
 
+    /// <summary>T-1216: metros por manga del producto (maestro, hoy); null si no se conoce.</summary>
+    public decimal? MetrosPorManga { get; set; }
+
+    /// <summary>
+    /// T-1216: velocidad de marcha esperada (m/min, 1 decimal) = mangas por turno × metros por manga ÷ minutos del turno
+    /// (<c>VelocidadEsperadaReglas</c>). Calculada, no se guarda; null si falta un dato (ver <see cref="VelocidadEsperadaFalta"/>).
+    /// </summary>
+    public decimal? VelocidadEsperada { get; set; }
+
+    /// <summary>T-1216: "11.200 mangas × 30 m ÷ 480 min = 700 m/min".</summary>
+    public string? VelocidadEsperadaCuenta { get; set; }
+
+    /// <summary>T-1216: qué falta ("objetivo de mangas", "metros por manga"...); null si está completa.</summary>
+    public string? VelocidadEsperadaFalta { get; set; }
+
     /// <summary>VIGENTE, FUTURA o REEMPLAZADA (ver <see cref="EstadoVigenciaParametro"/>).</summary>
     public string EstadoVigencia { get; set; } = string.Empty;
 }

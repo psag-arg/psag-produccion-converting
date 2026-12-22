@@ -221,8 +221,19 @@ public class VelocidadTableroDto
     /// <summary>"Ahora" (T-1115): la del último rango de corrida (el en curso) o 0 si lo último es una parada.</summary>
     public decimal? Actual { get; set; }
 
-    /// <summary>Velocidad normal de referencia (670 m/min).</summary>
+    /// <summary>
+    /// T-1216 · Velocidad esperada (m/min) del tramo de producto VIGENTE (el abierto o el último): mangas objetivo por turno
+    /// × metros por manga ÷ minutos del turno de referencia, del snapshot del tramo (<c>VelocidadEsperadaReglas</c>).
+    /// 0 = sin referencia (sin producto, sin objetivo o sin metros por manga): no se dibuja raya. Ya no es 670 fijo.
+    /// La referencia de cada tramo (escalón en el gráfico) va en <see cref="TramoVelocidadDto.VelocidadEsperada"/>.
+    /// </summary>
     public decimal Referencia { get; set; }
+
+    /// <summary>T-1216 · La cuenta de la referencia vigente ("11.200 mangas × 30 m ÷ 480 min = 700 m/min"); null sin referencia.</summary>
+    public string? ReferenciaCuenta { get; set; }
+
+    /// <summary>T-1216 · Sin referencia vigente: qué falta ("sin producto", "objetivo de mangas", "metros por manga"...); null si la hay.</summary>
+    public string? ReferenciaFalta { get; set; }
 
     /// <summary>Algún tramo del turno no tiene metros por manga en el parámetro (esos minutos quedan sin dato).</summary>
     public bool FaltaMetraje { get; set; }
@@ -267,8 +278,25 @@ public class RangoVelocidadDto
 public class TramoVelocidadDto
 {
     public DateTimeOffset Desde { get; set; }
+
+    /// <summary>T-1216: fin del tramo (hora de planta); null = sigue (tramo vigente).</summary>
+    public DateTimeOffset? Hasta { get; set; }
+
     public string ProductoNombre { get; set; } = string.Empty;
     public decimal? MetrosPorManga { get; set; }
+
+    /// <summary>T-1216: snapshot del objetivo de mangas por turno y de los minutos de referencia del tramo.</summary>
+    public int? MangasObjetivoTurno { get; set; }
+    public int MinutosTurnoReferencia { get; set; }
+
+    /// <summary>T-1216: velocidad esperada del tramo (m/min, 1 decimal); null si falta objetivo o metros por manga.</summary>
+    public decimal? VelocidadEsperada { get; set; }
+
+    /// <summary>T-1216: la cuenta ("11.200 mangas × 30 m ÷ 480 min = 700 m/min"); null si falta un dato.</summary>
+    public string? VelocidadEsperadaCuenta { get; set; }
+
+    /// <summary>T-1216: qué falta para la velocidad esperada ("metros por manga"...); null si está completa.</summary>
+    public string? VelocidadEsperadaFalta { get; set; }
 }
 
 public class DetencionesTipoTableroDto

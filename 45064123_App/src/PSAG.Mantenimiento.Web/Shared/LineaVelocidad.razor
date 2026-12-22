@@ -1,15 +1,21 @@
 @* T-770 iteración 2 · 3) VELOCIDAD (lámina 3 de Ferretti): línea m/min a lo largo del turno (eje X: hora; eje Y: m/min).
    T-1115: un punto por rango de 3 min de corrida = mangas del rango × metros por manga ÷ minutos de corrida (sin paradas;
    el resto de 1-2 min se une al último rango de la corrida). Las paradas caen a 0; minutos sin datos cortan la línea (sin
-   datos no es 0). "Ahora" = el último rango. Raya punteada: velocidad normal 670 m/min. SVG propio, sin librerías.
-   T-1143 (P4): turno SIN producto (no hay metros por manga): la serie va en mangas por minuto de corrida (Unidad), sin la
-   raya de 670 m/min, y se avisa. *@
+   datos no es 0). "Ahora" = el último rango. SVG propio, sin librerías.
+   T-1143 (P4): turno SIN producto (no hay metros por manga): la serie va en mangas por minuto de corrida (Unidad), sin
+   raya de referencia, y se avisa.
+   T-1216: la raya punteada ya no es 670 m/min fijo: es la velocidad ESPERADA de cada tramo de producto (mangas objetivo
+   por turno × metros por manga ÷ minutos del turno de referencia, del snapshot del tramo), en escalones si cambia el
+   producto; la leyenda dice la del tramo vigente con su cuenta. Sin objetivo o sin metros por manga: sin raya y se avisa. *@
+
+@using PSAG.Mantenimiento.Domain.Services
 
 @{
     var v = Velocidad;
     var minutosEje = Math.Max(1, GraficosUi.MinutosEntre(v.EjeDesde, v.EjeHasta));
     var desplazamiento = GraficosUi.MinutosEntre(v.EjeDesde, v.Desde);
-    var maximo = GraficosUi.EscalaVelocidad(v.MetrosPorMinuto, v.Referencia);
+    var escalones = v.SinProducto ? [] : GraficosUi.EscalonesReferencia(v);
+    var maximo = GraficosUi.EscalaVelocidad(v.MetrosPorMinuto, escalones.Select(e => e.Valor).DefaultIfEmpty(0m).Max());
     var alto = Alto - 30;
     double XDe(DateTimeOffset h) => X0 + AnchoPlot * Math.Clamp(GraficosUi.MinutosEntre(v.EjeDesde, h) / (double)minutosEje, 0, 1);
     double YDe(decimal valor) => Y0 + alto - alto * GraficosUi.Proporcion(valor, maximo);
@@ -19,6 +25,13 @@
     <span>Ahora: <strong class="fs-5" data-testid="velocidad-actual">@GraficosUi.TextoVelocidad(v.Actual, v.Unidad)</strong></span>
     <span class="text-body-secondary">En marcha (promedio): <strong data-testid="velocidad-promedio">@GraficosUi.TextoVelocidad(v.Promedio, v.Unidad)</strong></span>
     <span class="text-body-secondary small align-self-center" data-testid="velocidad-rangos">rangos de 3 min de corrida</span>
+    @if (v.Referencia > 0)
+    {
+        <span class="small align-self-center text-success-emphasis" data-testid="velocidad-referencia" title="@v.ReferenciaCuenta">
+            Esperada: <strong>@GraficosUi.TextoMarca(v.Referencia) m/min</strong>
+            @if (v.ReferenciaCuenta != null) { <span class="text-body-secondary">(@v.ReferenciaCuenta)</span> }
+        </span>
+    }
 </div>
 <svg viewBox="0 0 @Ancho @Alto" class="w-100 grafico-tablero" role="img" aria-label="Velocidad @v.Unidad del turno" data-testid="linea-velocidad">
     @foreach (var m in GraficosUi.Marcas(maximo, 4))
@@ -33,11 +46,13 @@
         <line x1="@GraficosUi.N(x)" x2="@GraficosUi.N(x)" y1="@Y0" y2="@(Y0 + alto)" stroke-width="1" stroke-dasharray="2 4" style="stroke: var(--bs-border-color)" />
         <g><text x="@GraficosUi.N(x)" y="@(Alto - 8)" text-anchor="middle" font-size="11" style="fill: var(--bs-secondary-color)">@h.ToString("HH:mm")</text></g>
     }
-    @if (v.Referencia > 0 && v.Referencia <= maximo)
+    @foreach (var e in escalones)
     {
-        var yr = YDe(v.Referencia);
-        <line x1="@X0" x2="@(X0 + AnchoPlot)" y1="@GraficosUi.N(yr)" y2="@GraficosUi.N(yr)" stroke-width="1.5" stroke-dasharray="6 4" style="stroke: var(--bs-success)" />
-        <g><text x="@(X0 + AnchoPlot)" y="@GraficosUi.N(yr - 4)" text-anchor="end" font-size="11" style="fill: var(--bs-success)">normal @GraficosUi.TextoMarca(v.Referencia) m/min</text></g>
+        var yr = YDe(e.Valor);
+        var x1 = XDe(e.Desde);
+        var x2 = XDe(e.Hasta);
+        <line x1="@GraficosUi.N(x1)" x2="@GraficosUi.N(x2)" y1="@GraficosUi.N(yr)" y2="@GraficosUi.N(yr)" stroke-width="1.5" stroke-dasharray="6 4" style="stroke: var(--bs-success)" data-testid="velocidad-raya-referencia" />
+        <g><text x="@GraficosUi.N(x2)" y="@GraficosUi.N(yr - 4)" text-anchor="end" font-size="11" style="fill: var(--bs-success)">esperada @GraficosUi.TextoMarca(e.Valor) m/min</text></g>
     }
     @foreach (var t in v.Tramos.Skip(1))
     {
@@ -56,6 +71,10 @@
 @if (v.SinProducto)
 {
     <div class="text-body-secondary small" data-testid="velocidad-sin-producto"><i class="bi bi-info-circle me-1"></i>Sin producto declarado: sin metros por manga, la velocidad se muestra en mangas por minuto de corrida.</div>
+}
+@if (v.Referencia <= 0)
+{
+    <div class="text-body-secondary small" data-testid="velocidad-sin-referencia"><i class="bi bi-dash-lg me-1"></i>@VelocidadEsperadaReglas.TextoSinReferencia@(v.ReferenciaFalta is { } f && !v.SinProducto ? $" (falta {f})" : "")</div>
 }
 @if (v.MetrosPorMinuto.All(x => x == null))
 {

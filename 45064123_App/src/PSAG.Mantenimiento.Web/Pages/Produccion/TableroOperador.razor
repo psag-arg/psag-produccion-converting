@@ -224,12 +224,14 @@
                         case Detalle.Velocidad:
                             <p class="text-body-secondary small">
                                 m/min de cada minuto = mangas del minuto (cámara oficial de mangas) × metros por manga del producto de ese
-                                minuto. Las paradas caen a 0; los minutos sin datos de la cámara cortan la línea. Raya verde: velocidad normal.
+                                minuto. Las paradas caen a 0; los minutos sin datos de la cámara cortan la línea. Raya verde punteada: velocidad
+                                esperada de cada producto = mangas objetivo por turno × metros por manga ÷ minutos del turno (de la
+                                parametrización línea + producto al declararlo); si cambia el producto, cambia el escalón.
                             </p>
                             <LineaVelocidad Velocidad="td.Velocidad" Ancho="1000" Alto="320" />
                             <div class="table-responsive mt-3">
                                 <table class="table align-middle">
-                                    <thead><tr><th>Desde</th><th>Producto</th><th class="text-end">Metros por manga</th></tr></thead>
+                                    <thead><tr><th>Desde</th><th>Producto</th><th class="text-end">Metros por manga</th><th class="text-end">Velocidad esperada</th></tr></thead>
                                     <tbody>
                                         @foreach (var tr in td.Velocidad.Tramos)
                                         {
@@ -237,6 +239,7 @@
                                                 <td>@tr.Desde.ToString("HH:mm")</td>
                                                 <td>@tr.ProductoNombre</td>
                                                 <td class="text-end">@(tr.MetrosPorManga is { } mpm ? EficienciaUi.Numero(mpm) : "sin dato")</td>
+                                                <td class="text-end" data-testid="tramo-velocidad-esperada">@(tr.VelocidadEsperadaCuenta ?? $"sin referencia: falta {tr.VelocidadEsperadaFalta}")</td>
                                             </tr>
                                         }
                                     </tbody>

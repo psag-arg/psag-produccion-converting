@@ -60,8 +60,8 @@ public static class TableroIndicadoresReglas
     /// <summary>Por encima de este % la eficiencia es VERDE (verde &gt; 85 %); entre 65 y 85 inclusive, AMARILLA.</summary>
     public const decimal EficienciaVerdeArribaDe = 85m;
 
-    /// <summary>Velocidad normal de marcha de referencia (m/min) que se marca en el gráfico (lámina 3 de Ferretti).</summary>
-    public const decimal VelocidadReferenciaMetrosMinuto = 670m;
+    // T-1216: la velocidad de referencia del gráfico ya no es 670 m/min fijo: sale de la parametrización línea + producto
+    // del tramo (VelocidadEsperadaReglas).
 
     /// <summary>Tope de la serie de velocidad (un turno largo con extensión no pasa de esto).</summary>
     public const int MinutosMaximosSerie = 24 * 60;

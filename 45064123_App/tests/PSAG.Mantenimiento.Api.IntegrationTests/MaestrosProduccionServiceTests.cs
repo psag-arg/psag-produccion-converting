@@ -145,4 +145,34 @@ public class MaestrosProduccionServiceTests : IDisposable
         Assert.True(corregida.IsSuccess, corregida.ErrorMessage);
         Assert.Equal(11300, corregida.Value!.MangasObjetivoTurno);
     }
+
+    [Fact]
+    public async Task T1216_Parametro_TraeLaVelocidadEsperada_ConLaCuenta_OQueFalta()
+    {
+        var sh30 = await Sh30Async();
+        var sinMetros = await _servicio.CrearProductoAsync(new GuardarProductoMaestroRequest { Codigo = "NUEVO", Nombre = "Nuevo" }, Admin, RolAdmin);
+        Assert.True(sinMetros.IsSuccess, sinMetros.ErrorMessage);
+
+        var tango2Sh30 = await _servicio.CrearParametroAsync(new GuardarParametroLineaProductoRequest
+        {
+            LineaId = _tango2.LineaId, ProductoMaestroId = sh30.ProductoMaestroId, VigenteDesde = Hoy(), MangasObjetivoTurno = 11200
+        }, RolAdmin);
+        Assert.True(tango2Sh30.IsSuccess, tango2Sh30.ErrorMessage);
+        Assert.Equal((30m, 700m), (tango2Sh30.Value!.MetrosPorManga!.Value, tango2Sh30.Value.VelocidadEsperada!.Value));
+        Assert.Equal("11.200 mangas × 30 m ÷ 480 min = 700 m/min", tango2Sh30.Value.VelocidadEsperadaCuenta);
+
+        var otroTurno = await _servicio.CrearParametroAsync(new GuardarParametroLineaProductoRequest
+        {
+            LineaId = _tango2.LineaId, ProductoMaestroId = sh30.ProductoMaestroId, VigenteDesde = Hoy().AddDays(1), MangasObjetivoTurno = 11200, MinutosTurnoReferencia = 500
+        }, RolAdmin);
+        Assert.Equal(672m, otroTurno.Value!.VelocidadEsperada);
+
+        await _servicio.CrearParametroAsync(new GuardarParametroLineaProductoRequest
+        {
+            LineaId = _tango2.LineaId, ProductoMaestroId = sinMetros.Value!.ProductoMaestroId, VigenteDesde = Hoy()
+        }, RolAdmin);
+        var fila = (await _servicio.ObtenerParametrosAsync(_tango2.LineaId)).Single(p => p.ProductoMaestroId == sinMetros.Value.ProductoMaestroId);
+        Assert.Null(fila.VelocidadEsperada);
+        Assert.Equal("objetivo de mangas y metros por manga", fila.VelocidadEsperadaFalta);
+    }
 }

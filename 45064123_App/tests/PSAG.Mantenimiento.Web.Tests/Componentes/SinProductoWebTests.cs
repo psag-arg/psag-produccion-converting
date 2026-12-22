@@ -77,7 +77,8 @@ public class SinProductoWebTests : TestContext
         Assert.Contains("mangas/min", cut.Find("[data-testid=velocidad-actual]").TextContent);
         Assert.Equal("mangas/min", cut.Find("[data-testid=velocidad-unidad]").TextContent.Trim());
         Assert.NotNull(cut.Find("[data-testid=velocidad-sin-producto]"));
-        Assert.DoesNotContain("normal", cut.Markup);   // sin la raya de 670 m/min
+        Assert.Empty(cut.FindAll("[data-testid=velocidad-raya-referencia]"));   // sin raya de referencia (T-1216)
+        Assert.Contains("sin referencia", cut.Find("[data-testid=velocidad-sin-referencia]").TextContent);
     }
 
     [Fact]

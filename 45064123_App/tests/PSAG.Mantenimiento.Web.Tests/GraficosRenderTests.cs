@@ -68,12 +68,12 @@ public class GraficosRenderTests
         {
             ["Velocidad"] = new VelocidadTableroDto
             {
-                Desde = desde, EjeDesde = desde, EjeHasta = desde.AddHours(8), MetrosPorMinuto = [600m, 0m, null, 650.5m], Referencia = 670m,
-                Actual = 650.5m, Tramos = [new TramoVelocidadDto { Desde = desde, ProductoNombre = "SH 30", MetrosPorManga = 30 }]
+                Desde = desde, EjeDesde = desde, EjeHasta = desde.AddHours(8), MetrosPorMinuto = [600m, 0m, null, 650.5m], Referencia = 700m,
+                Actual = 650.5m, Tramos = [new TramoVelocidadDto { Desde = desde, ProductoNombre = "SH 30", MetrosPorManga = 30, VelocidadEsperada = 700m }]
             }
         });
         Assert.Contains("<polyline", v);
-        Assert.Contains("normal 670 m/min", v);
+        Assert.Contains("esperada 700 m/min", v);   // T-1216: la del producto, no 670 fijo
         Assert.DoesNotMatch("points=\"[^\"]*\\d,\\d+,", v);   // sin comas decimales dentro de las coordenadas
 
         // T-1115: con rangos, un punto por rango de 3 min (no uno por minuto) y la parada en 0

@@ -6,6 +6,14 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 
+  <!-- T-1216: la regla de la velocidad esperada es UNA sola (Domain); la Web la compila enlazada, como interna. -->
+  <PropertyGroup>
+    <DefineConstants>$(DefineConstants);PSAG_WEB</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\PSAG.Mantenimiento.Domain\Services\VelocidadEsperadaReglas.cs" Link="Shared\Dominio\VelocidadEsperadaReglas.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Blazored.LocalStorage" Version="4.5.0" />
     <PackageReference Include="Microsoft.AspNetCore.Components.Authorization" Version="9.0.0" />

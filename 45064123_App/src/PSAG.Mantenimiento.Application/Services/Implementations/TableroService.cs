@@ -308,7 +308,9 @@ public class TableroService : ITableroService
     /// T-1115 · Velocidad en rangos de 3 min de corrida: la MISMA llamada que los indicadores
     /// (<see cref="IndicadoresService.VelocidadDelTurno"/>), así el gráfico, "Ahora" y la media salen de los mismos rangos.
     /// T-1143 (P4): turno SIN producto: mangas por minuto de corrida (<see cref="IndicadoresService.VelocidadSinProducto"/>),
-    /// con su unidad y sin la referencia de 670 m/min.
+    /// con su unidad y sin referencia.
+    /// T-1216: la referencia ya no es 670 m/min fijo: es la velocidad esperada de cada tramo de producto
+    /// (<see cref="VelocidadEsperadaReglas"/>, con el SNAPSHOT del tramo), en escalón por tramo; <c>Referencia</c> = la del tramo vigente.
     /// </summary>
     private VelocidadTableroDto Velocidad(IndicadoresTurnoDto ind, IReadOnlyList<TurnoProduccionProducto> tramos, IReadOnlyList<MinutoConteo> minutos,
         int? camaraId, DateTimeOffset inicioTurno, DateTimeOffset finTurno, TurnoProduccion tp, DateTimeOffset ahora)
@@ -322,6 +324,11 @@ public class TableroService : ITableroService
         var cantidad = finTurno <= inicioSerie ? 0
             : (int)Math.Min(TableroIndicadoresReglas.MinutosMaximosSerie, Math.Ceiling((finTurno - inicioSerie).TotalMinutes));
         var finEje = finTurno > tp.FinProgramado ? finTurno : tp.FinProgramado;
+        // T-1216: snapshot del tramo (objetivo, minutos de referencia y metros por manga al declararlo), no el parámetro de hoy.
+        static VelocidadEsperada Esperada(TurnoProduccionProducto t) =>
+            VelocidadEsperadaReglas.Evaluar(t.MangasObjetivoTurno, t.MetrosPorManga, t.MinutosTurnoReferencia);
+        var tramoVigente = tramos.LastOrDefault(t => t.Hasta == null) ?? tramos.LastOrDefault();
+        var vigente = tramoVigente == null ? null : Esperada(tramoVigente);
         return new VelocidadTableroDto
         {
             Desde = HoraPlanta.En(inicioSerie, _zonaPlanta)!.Value,
@@ -339,15 +346,27 @@ public class TableroService : ITableroService
             EjeHasta = HoraPlanta.En(finEje, _zonaPlanta)!.Value,
             Promedio = sinProducto ? velocidad.Promedio : ind.VelocidadMetrosMinuto,
             Actual = velocidad.Actual,
-            Referencia = sinProducto ? 0m : TableroIndicadoresReglas.VelocidadReferenciaMetrosMinuto,
+            Referencia = vigente?.MetrosPorMinuto ?? 0m,
+            ReferenciaCuenta = vigente?.Cuenta,
+            ReferenciaFalta = sinProducto ? "sin producto" : vigente?.Falta,
             Unidad = sinProducto ? VelocidadTableroDto.UnidadMangas : VelocidadTableroDto.UnidadMetros,
             SinProducto = sinProducto,
             FaltaMetraje = tramos.Any(t => t.MetrosPorManga == null),
-            Tramos = tramos.Select(t => new TramoVelocidadDto
+            Tramos = tramos.Select(t =>
             {
-                Desde = HoraPlanta.En(t.Desde, _zonaPlanta)!.Value,
-                ProductoNombre = t.ProductoMaestro?.Nombre ?? string.Empty,
-                MetrosPorManga = t.MetrosPorManga
+                var esperada = Esperada(t);
+                return new TramoVelocidadDto
+                {
+                    Desde = HoraPlanta.En(t.Desde, _zonaPlanta)!.Value,
+                    Hasta = HoraPlanta.En(t.Hasta, _zonaPlanta),
+                    ProductoNombre = t.ProductoMaestro?.Nombre ?? string.Empty,
+                    MetrosPorManga = t.MetrosPorManga,
+                    MangasObjetivoTurno = t.MangasObjetivoTurno,
+                    MinutosTurnoReferencia = t.MinutosTurnoReferencia,
+                    VelocidadEsperada = esperada.MetrosPorMinuto,
+                    VelocidadEsperadaCuenta = esperada.Cuenta,
+                    VelocidadEsperadaFalta = esperada.Falta
+                };
             }).ToList()
         };
     }

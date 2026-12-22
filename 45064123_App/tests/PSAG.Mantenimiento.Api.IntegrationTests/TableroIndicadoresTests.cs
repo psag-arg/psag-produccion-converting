@@ -246,7 +246,7 @@ public class TableroIndicadoresTests : IDisposable
         Assert.All(v.MetrosPorMinuto.Skip(210).Take(5), x => Assert.Null(x));        // 16:30–16:35 sin datos
         Assert.Equal(650m, v.MetrosPorMinuto[239]);
         Assert.Equal(650m, v.Actual);
-        Assert.Equal(670m, v.Referencia);
+        Assert.Equal(700m, v.Referencia);                         // T-1216: SH 50 6.720 × 50 ÷ 480 (ya no 670 fijo)
         Assert.False(v.FaltaMetraje);
         Assert.Equal([30m, 50m], v.Tramos.Select(x => x.MetrosPorManga!.Value));
         Assert.Equal(t.Indicadores.VelocidadMetrosMinuto, v.Promedio);
@@ -441,5 +441,72 @@ public class TableroIndicadoresTests : IDisposable
         Assert.Equal(t.CifrasDetenciones.Declaradas.Minutos, ind.Detenciones.Where(d => d.Cuenta && !d.PendienteDeclaracion).Sum(d => d.MinutosEfectivos));
         Assert.Equal(t.CifrasDetenciones.Programadas.Minutos, ind.Detenciones.Where(d => d.Programada).Sum(d => d.MinutosEfectivos));
         Assert.Equal(t.CifrasDetenciones.Pendientes.Cantidad, ind.Detenciones.Count(d => d.PendienteDeclaracion));
+    }
+
+    // ===================== T-1216 · Velocidad esperada por línea + producto =====================
+
+    [Fact]
+    public async Task T1216_Referencia_PorTramo_ConCambioDeProducto_DosValores_YLaVigenteEnLaLeyenda()
+    {
+        // SH 50 con una vigencia nueva (6.000 mangas) antes del turno: 6.000 × 50 ÷ 480 = 625 m/min; SH 30: 11.200 × 30 ÷ 480 = 700.
+        _context.ParametrosLineaProducto.Add(new ParametroLineaProducto
+        {
+            LineaId = _tango2.LineaId, ProductoMaestroId = _sh50.ProductoMaestroId, VigenteDesde = new DateOnly(2026, 11, 10), MangasObjetivoTurno = 6000
+        });
+        _context.SaveChanges();
+        _context.ChangeTracker.Clear();
+
+        var t = await TableroAsync(await TurnoConDatosAsync());
+        var v = t.Velocidad;
+
+        Assert.Equal([700m, 625m], v.Tramos.Select(x => x.VelocidadEsperada!.Value));
+        Assert.Equal("11.200 mangas × 30 m ÷ 480 min = 700 m/min", v.Tramos[0].VelocidadEsperadaCuenta);
+        Assert.Equal((H(13), H(16)), (v.Tramos[0].Desde, v.Tramos[0].Hasta!.Value));
+        Assert.Null(v.Tramos[1].Hasta);                                                    // vigente
+        Assert.Equal(625m, v.Referencia);
+        Assert.Equal("6.000 mangas × 50 m ÷ 480 min = 625 m/min", v.ReferenciaCuenta);
+        Assert.Null(v.ReferenciaFalta);
+    }
+
+    [Fact]
+    public async Task T1216_Referencia_EsElSnapshotDelTramo_NoElParametroDeHoy()
+    {
+        var turno = await TurnoConDatosAsync();
+        // Después de declarar los productos alguien corrige el objetivo y los metros: el tramo guardó su copia.
+        var parametro = _context.ParametrosLineaProducto.Single(p => p.ProductoMaestroId == _sh50.ProductoMaestroId);
+        parametro.MangasObjetivoTurno = 1000;
+        _context.ProductosMaestro.Single(p => p.ProductoMaestroId == _sh50.ProductoMaestroId).MetrosPorManga = 10;
+        _context.SaveChanges();
+
+        var v = (await TableroAsync(turno)).Velocidad;
+        Assert.Equal(700m, v.Referencia);
+        Assert.Equal([700m, 700m], v.Tramos.Select(x => x.VelocidadEsperada!.Value));
+    }
+
+    [Fact]
+    public async Task T1216_ProductoSinMetrosPorManga_SinReferencia_YDiceQueFalta()
+    {
+        var sinMetros = new ProductoMaestro { Codigo = "SIN-METRAJE", Nombre = "SIN METRAJE", Orden = 3, CreadoPorUsuarioId = Admin, ModificadoPorUsuarioId = Admin };
+        _context.ProductosMaestro.Add(sinMetros);
+        _context.SaveChanges();
+        _context.ParametrosLineaProducto.Add(new ParametroLineaProducto
+        {
+            LineaId = _tango2.LineaId, ProductoMaestroId = sinMetros.ProductoMaestroId, VigenteDesde = new DateOnly(2026, 11, 1), MangasObjetivoTurno = 11200
+        });
+        _context.SaveChanges();
+        _context.ChangeTracker.Clear();
+
+        _reloj = H(13);
+        var abierto = await _turnos.AbrirAsync(_tango2.LineaId, Oper1, OrigenAperturaTurno.LOGIN, sinMetros.ProductoMaestroId, true, RolOperario, [_tango2.LineaId]);
+        Assert.True(abierto.IsSuccess, abierto.ErrorMessage);
+        _reloj = H(14);
+
+        var v = (await TableroAsync(abierto.Value!.Turno!.TurnoProduccionId)).Velocidad;
+        Assert.Equal(0m, v.Referencia);                                   // nunca 670 inventado
+        Assert.Null(v.ReferenciaCuenta);
+        Assert.Equal(VelocidadEsperadaReglas.FaltaMetros, v.ReferenciaFalta);
+        var tramo = Assert.Single(v.Tramos);
+        Assert.Null(tramo.VelocidadEsperada);
+        Assert.Equal((11200, 480), (tramo.MangasObjetivoTurno!.Value, tramo.MinutosTurnoReferencia));
     }
 }

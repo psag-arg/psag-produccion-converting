@@ -249,24 +249,35 @@ public class MaestrosProduccionService : IMaestrosProduccionService
             .OrderBy(p => p.Linea.Orden).ThenBy(p => p.Linea.Nombre)
             .ThenBy(p => p.ProductoMaestro.Orden).ThenBy(p => p.ProductoMaestro.Nombre)
             .ThenByDescending(p => p.VigenteDesde)
-            .Select(p => new ParametroLineaProductoDto
-            {
-                ParametroLineaProductoId = p.ParametroLineaProductoId,
-                LineaId = p.LineaId,
-                LineaNombre = p.Linea.Nombre,
-                ProductoMaestroId = p.ProductoMaestroId,
-                ProductoCodigo = p.ProductoMaestro.Codigo,
-                ProductoNombre = p.ProductoMaestro.Nombre,
-                ProductoActivo = p.ProductoMaestro.Activo,
-                VigenteDesde = p.VigenteDesde,
-                Habilitado = p.Habilitado,
-                MangasObjetivoTurno = p.MangasObjetivoTurno,
-                BolsonesObjetivoTurno = p.BolsonesObjetivoTurno,
-                MinutosTurnoReferencia = p.MinutosTurnoReferencia,
-                EstadoVigencia = vigentes.Contains(p.ParametroLineaProductoId) ? EstadoVigenciaParametro.Vigente
-                    : p.VigenteDesde > hoy ? EstadoVigenciaParametro.Futura
-                    : EstadoVigenciaParametro.Reemplazada
-            }).ToList();
+            .Select(p => ParametroDto(p, vigentes, hoy)).ToList();
+    }
+
+    private static ParametroLineaProductoDto ParametroDto(ParametroLineaProducto p, HashSet<int> vigentes, DateOnly hoy)
+    {
+        // T-1216: velocidad esperada con la MISMA regla del tablero (los metros por manga, los del producto hoy).
+        var esperada = VelocidadEsperadaReglas.Evaluar(p.MangasObjetivoTurno, p.ProductoMaestro.MetrosPorManga, p.MinutosTurnoReferencia);
+        return new ParametroLineaProductoDto
+        {
+            ParametroLineaProductoId = p.ParametroLineaProductoId,
+            LineaId = p.LineaId,
+            LineaNombre = p.Linea.Nombre,
+            ProductoMaestroId = p.ProductoMaestroId,
+            ProductoCodigo = p.ProductoMaestro.Codigo,
+            ProductoNombre = p.ProductoMaestro.Nombre,
+            ProductoActivo = p.ProductoMaestro.Activo,
+            VigenteDesde = p.VigenteDesde,
+            Habilitado = p.Habilitado,
+            MangasObjetivoTurno = p.MangasObjetivoTurno,
+            BolsonesObjetivoTurno = p.BolsonesObjetivoTurno,
+            MinutosTurnoReferencia = p.MinutosTurnoReferencia,
+            MetrosPorManga = p.ProductoMaestro.MetrosPorManga,
+            VelocidadEsperada = esperada.MetrosPorMinuto,
+            VelocidadEsperadaCuenta = esperada.Cuenta,
+            VelocidadEsperadaFalta = esperada.Falta,
+            EstadoVigencia = vigentes.Contains(p.ParametroLineaProductoId) ? EstadoVigenciaParametro.Vigente
+                : p.VigenteDesde > hoy ? EstadoVigenciaParametro.Futura
+                : EstadoVigenciaParametro.Reemplazada
+        };
     }
 
     public async Task<Result<ParametroLineaProductoDto>> CrearParametroAsync(GuardarParametroLineaProductoRequest request, IReadOnlyCollection<string> roles, CancellationToken cancellationToken = default)

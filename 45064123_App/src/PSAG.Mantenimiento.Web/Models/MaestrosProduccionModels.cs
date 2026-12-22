@@ -50,6 +50,12 @@ public class ParametroLineaProductoDto
     public int? BolsonesObjetivoTurno { get; set; }
     public int MinutosTurnoReferencia { get; set; } = 480;
 
+    /// <summary>T-1216: metros por manga del producto; velocidad esperada calculada por la API (no se guarda).</summary>
+    public decimal? MetrosPorManga { get; set; }
+    public decimal? VelocidadEsperada { get; set; }
+    public string? VelocidadEsperadaCuenta { get; set; }
+    public string? VelocidadEsperadaFalta { get; set; }
+
     /// <summary>VIGENTE, FUTURA o REEMPLAZADA.</summary>
     public string EstadoVigencia { get; set; } = string.Empty;
 }

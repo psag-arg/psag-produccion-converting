@@ -45,7 +45,7 @@ Base del análisis: `main` en `158d535`, más las ramas sin mergear T-783, T-784
 | Turnos de Tango 2 | T1 05–13, T2 13–21, T3 21–05 (**8 h cada uno**) | Francisco 10/11, confirmado por Emiliano | `DefinicionesTurno` de Tango 2. **En producción el T3 está cargado de 21 a 06** (por eso el día suma 25 h, T-541): la migración lo corrige a 21–05. |
 | Rollos por manga (tronco), SH 30 | **28** | Ferretti 04/11 | `ProductosMaestro.RollosPorManga`. SH 50: **sin dato** (abierto). |
 | Metros por manga (tronco) | 30 m en SH 30 (largo del tronco = largo de cada rollo que sale de él) | Ferretti 04/11 | `ProductosMaestro.MetrosPorManga`. Velocidad = mangas/min × metros por manga. |
-| Velocidad normal de marcha de Tango 2 | **670 m/min** (≈ 22 mangas/min) | Ferretti 04/11 | Referencia de velocidad. El objetivo de 11.200 (100 %) equivale a 700 m/min. |
+| Velocidad normal de marcha de Tango 2 | ~~670 m/min~~ → **calculada** (T-1216) | Ferretti 04/11; Emiliano 22/12 | Desde T-1216 la referencia del gráfico es la velocidad esperada del parámetro línea + producto: mangas objetivo × metros por manga ÷ minutos del turno (SH 30: 11.200 × 30 ÷ 480 = 700 m/min). Ver sección T-1216. |
 | Producto habitual | SH 30 el 95 % del tiempo | Ferretti 04/11 | Los cambios de producto son raros: el tramo único es el caso normal. |
 | Qué cuenta la máquina | Troncos o mangas, no rollos de la cortadora | Ferretti 04/11 | La magnitud oficial de Tango 2 es **MANGAS**. Los rollos de la cámara 09 quedan como dato de control. |
 | Producción real típica | 9.000–9.500 mangas por turno (11.200 = 100 %) | Ferretti 04/11 | Eficiencia típica esperada: **80–85 %**. Sirve para validar el cálculo. |
@@ -488,8 +488,8 @@ Ejemplos con turnos de 8 h (los de la v2, que siguen valiendo):
 
 - **Eficiencia** = Σ real (MANGAS) ÷ Σ objetivo prorrateado de los tramos.
 - **Producción** = real vs. objetivo, por magnitud (mangas y bolsones). Sin `PRD_ProduccionesTurno` de BOLSONES: "sin datos".
-- **Velocidad** = mangas/min × `MetrosPorManga` del tramo vigente (normal: 670 m/min). Desde T-1115, en **rangos de 3 min de
-  corrida** (ver abajo).
+- **Velocidad** = mangas/min × `MetrosPorManga` del tramo vigente. Desde T-1115, en **rangos de 3 min de corrida** (ver
+  abajo). Referencia (T-1216): la velocidad esperada del tramo = mangas objetivo × metros por manga ÷ minutos del turno.
 - **Indisponibilidad** = Σ minutos de las detenciones **que cuentan** (`CuentaParaIndicadores`) ÷ Σ minutos programados de los turnos.
 - **Presupuesto vs. real**: por línea, turno, producto y período.
   - Presupuesto = Σ objetivo prorrateado de los tramos (o, si el turno no tiene producto, "sin objetivo").
@@ -578,13 +578,39 @@ cálculo, puro: `Domain/Services/VelocidadCorridaReglas` (lo usan el tablero ope
 - **Media** = Σ mangas de corrida × metros ÷ Σ minutos de corrida (ponderada por tiempo; igual por rangos o por minutos).
 - **"Ahora"** = la del último rango (el de la corrida en curso, de 3 a 5 min) o 0 si lo último es una parada.
 - **Gráfico**: un punto por rango (en su centro); las paradas en 0 de punta a punta; los huecos sin datos cortan la línea;
-  raya de 670 m/min. La API manda `Velocidad.Rangos` y, por compatibilidad, `MetrosPorMinuto` en escalones (cada minuto con la
+  raya de referencia (670 m/min hasta T-1216; ahora la velocidad esperada de cada tramo). La API manda `Velocidad.Rangos` y, por compatibilidad, `MetrosPorMinuto` en escalones (cada minuto con la
   velocidad de su rango).
 - **Histórico**: la velocidad no se guarda en ninguna tabla (se calcula al vuelo desde `CAM_ConteosMinuto`): los turnos viejos
   se ven con el cálculo nuevo. `PRD_ProduccionesTurno` guarda mangas, no velocidad.
 - **Ojo con la referencia de la reunión** (4.200 mangas ÷ 480 min × 80 m = 700 m/min): son 336.000 m por turno, lo mismo que
   el objetivo 11.200 mangas × 30 m de SH 30 (= 700 m/min sobre los 480 min del turno). Dividir por el turno entero (con
   paradas) es productividad, no velocidad de corrida: con paradas, la velocidad de corrida siempre da más que metros ÷ 480.
+
+## T-1216 · Velocidad de marcha esperada por línea + producto (22/12/2026)
+
+Pedido de Emiliano (N12 de la planilla T-1143): la raya de referencia del gráfico de velocidad deja de ser 670 m/min fijo.
+
+- **Regla única** (`Domain/Services/VelocidadEsperadaReglas`): velocidad esperada (m/min) = `MangasObjetivoTurno` ×
+  `MetrosPorManga` ÷ `MinutosTurnoReferencia`. **Redondeo a 1 decimal**, punto medio hacia arriba; se muestra sin decimales si
+  es entero ("700 m/min") y con uno si no ("638,3 m/min"). Control: TANGO 2 + SH 30 = 11.200 × 30 ÷ 480 = **700 m/min**.
+  Sin objetivo (vacío o 0), sin metros por manga (vacío o 0) o sin minutos (≤ 0): **sin valor**, dice qué falta; nunca se
+  inventa un fijo. Es calculada: **sin columna ni SQL**. La Web compila el mismo archivo enlazado (`PSAG_WEB`, interno) para
+  el preview: no hay segunda fórmula.
+- **Tablero (operador y gerencial, todas las líneas)**: se calcula con el **snapshot del tramo** (`PRD_TurnosProduccionProductos`:
+  objetivo, minutos y metros al declararlo), como el resto de los indicadores: corregir el parámetro o el producto después no
+  cambia la raya de un turno ya empezado. Con cambio de producto: **escalón por tramo** (cada tramo con su valor, desde su
+  inicio hasta el tramo siguiente; el vigente, hasta el fin del eje) y la leyenda muestra el del **tramo vigente** con la
+  cuenta. API: `Velocidad.Referencia` (vigente; 0 = sin referencia), `ReferenciaCuenta`, `ReferenciaFalta`, y por tramo
+  `VelocidadEsperada`, `VelocidadEsperadaCuenta`, `VelocidadEsperadaFalta`, `Hasta`. Sin producto, sin objetivo o sin metros:
+  sin raya y el texto "sin referencia: falta objetivo o metros por manga" (con lo que falta). El modal de detalle agrega la
+  columna "Velocidad esperada" por tramo.
+- **Maestros → Parámetros línea + producto**: campo no editable "Velocidad de marcha esperada" que se recalcula en vivo al
+  cargar producto, mangas y minutos (metros del producto elegido), con la cuenta ("11.200 mangas × 30 m ÷ 480 min = 700 m/min")
+  o qué falta; columna en el listado (la API la manda calculada con los metros por manga de hoy del producto).
+- **Otros usos del 670**: no había en Presupuesto vs. real, Excel ni PDF (ahí sólo va la velocidad real). Se sacó la constante
+  `TableroIndicadoresReglas.VelocidadReferenciaMetrosMinuto`.
+- **Producción**: `deploy/velocidad_esperada_prod.sql` (sólo SELECT) lista por línea + producto + vigencia los datos, la
+  velocidad esperada y qué falta, más las líneas activas sin parámetro vigente.
 
 ## T-1143 P4 · La producción de la cámara se ve aunque no haya operador ni producto (21/12/2026)
 
@@ -607,7 +633,7 @@ sólo [Desde, Hasta) del tramo, así que con "Desde ahora" los minutos previos q
   medidor), barra de turno, Presupuesto vs. real (fila con badge "Sin producto", nota en el real y en los totales), detalle,
   Turnos de producción, Excel y PDF.
 - **Velocidad sin producto (decisión)**: no hay metros por manga. El gráfico del tablero muestra **mangas por minuto de
-  corrida** (T-1115 con factor 1), con la unidad "mangas/min" y sin la raya de 670 m/min, y lo avisa. Las columnas en m/min
+  corrida** (T-1115 con factor 1), con la unidad "mangas/min" y sin raya de referencia, y lo avisa. Las columnas en m/min
   (Presupuesto vs. real, detalle, Excel, PDF) quedan "sin producto": mezclar unidades en una columna m/min o sumarlas en un
   total sería engañoso.
 - **No cambia**: el objetivo (T-805), los permisos, lo histórico (no se recalculan filas viejas: sólo las que B1 alcanza en su
