@@ -11,10 +11,13 @@ public interface ITableroService
     /// <summary>El tablero del turno propio (obligado a turno) o de la línea (supervisor). Null si la línea no tiene turno. Lanza si la API falla.</summary>
     Task<TableroTurnoDto?> GetTurnoAsync(int? lineaId);
 
-    /// <summary>Modo gerencial: el tablero de un turno de producción cualquiera (sólo lectura). Lanza si la API falla.</summary>
+    /// <summary>
+    /// El tablero de un turno de producción por id, en sólo lectura: el gerencial, o "Ver otro turno" del tablero del turno
+    /// (T-1143 2d: el obligado, sólo de sus líneas). Lanza si la API falla.
+    /// </summary>
     Task<TableroTurnoDto?> GetTurnoGerencialAsync(long turnoProduccionId);
 
-    /// <summary>Modo gerencial: líneas a tu alcance y sus turnos de producción de la fecha.</summary>
+    /// <summary>Líneas a tu alcance y sus turnos de producción de la fecha (gerencial y "Ver otro turno").</summary>
     Task<TurnosTableroDto> GetTurnosAsync(DateOnly fecha);
 }
 

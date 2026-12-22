@@ -16,7 +16,8 @@ namespace PSAG.Mantenimiento.Api.Controllers;
 /// T-770 · Tablero del operador (tablet). Una sola llamada con todo el turno en proceso. El obligado a turno ve SU turno
 /// (el filtro de turno obligatorio fija la línea; sin turno, 409). Los demás (supervisor) eligen la línea y lo ven en
 /// sólo lectura: el turno abierto de la línea o, si no hay, el de la hora actual. Modo gerencial (T-770 iteración 2):
-/// cualquier turno por <c>turnoProduccionId</c>, con <c>PRODUCCION.TABLERO_GERENCIAL</c>. Los cambios en línea llegan por SignalR
+/// cualquier turno por <c>turnoProduccionId</c>, con <c>PRODUCCION.TABLERO_GERENCIAL</c>. T-1143 (2d rehecho): con sólo
+/// <c>PRODUCCION.TABLERO</c>, otros turnos de SUS líneas ("Ver otro turno" del tablero del operador). Los cambios en línea llegan por SignalR
 /// (<c>/hubs/tablero</c>, ver TiempoReal/TableroHub.cs).
 /// </summary>
 [Route("api/tablero")]
@@ -44,11 +45,14 @@ public class TableroController : ApiControllerBase
     /// <summary>
     /// Tablero del turno (los mismos 4 indicadores en los dos modos).
     /// <list type="bullet">
-    /// <item>Obligado a turno (operador): el suyo, editable. T-1143 (2d): con VER del tablero gerencial, además cualquier turno
-    /// de SUS líneas asignadas por <paramref name="turnoProduccionId"/>, en sólo lectura y sin declarar (PuedeDeclarar =
-    /// false). La acción está exenta del ajuste del filtro ([SinAjusteAlTurno]) y resuelve el alcance acá.</item>
-    /// <item>Modo gerencial (<paramref name="turnoProduccionId"/>, VER de <c>PRODUCCION.TABLERO_GERENCIAL</c>): cualquier turno
-    /// (en curso o cerrado) de una línea a su alcance, sólo lectura. 404 si no existe.</item>
+    /// <item>Obligado a turno (operador): el suyo, editable. T-1143 (2d rehecho): además cualquier turno de SUS líneas asignadas
+    /// por <paramref name="turnoProduccionId"/> ("Ver otro turno" del tablero), en sólo lectura y sin declarar (PuedeDeclarar =
+    /// false); alcanza el VER del propio tablero (<c>PRODUCCION.TABLERO</c>), no hace falta el gerencial. Otra línea, 403.
+    /// La acción está exenta del ajuste del filtro ([SinAjusteAlTurno]) y resuelve el alcance acá. En la tolerancia de su
+    /// turno, lo mismo en sólo lectura ([PermitidoEnTolerancia(SoloLectura)]): por defecto, el turno que terminó.</item>
+    /// <item>Otro turno (<paramref name="turnoProduccionId"/>) para quien no es obligado: con VER de
+    /// <c>PRODUCCION.TABLERO_GERENCIAL</c>, cualquier turno (en curso o cerrado) de una línea a su alcance (regla de T-802);
+    /// con sólo <c>PRODUCCION.TABLERO</c>, sólo de sus líneas asignadas (sin líneas, ninguna). Sólo lectura; 404 si no existe.</item>
     /// <item>Por línea (<paramref name="lineaId"/>): el turno abierto de la línea o el de esta hora, sólo lectura; 204 si no
     /// hay. El que es sólo operario (no obligado), únicamente en sus líneas.</item>
     /// </list>
@@ -63,6 +67,7 @@ public class TableroController : ApiControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [Permiso(AccionPermiso.Ver, Opciones.ProduccionTablero, Opciones.ProduccionTableroGerencial)]
     [SinAjusteAlTurno]
+    [PermitidoEnTolerancia(SoloLectura = true)]
     public async Task<IActionResult> GetTurno([FromQuery] int? lineaId, [FromQuery] long? turnoProduccionId)
     {
         if (string.IsNullOrEmpty(CurrentUserId))
@@ -73,15 +78,14 @@ public class TableroController : ApiControllerBase
         var lecturaDelObligado = false;
         if (TurnoObligado is { } propio)
         {
-            // T-1143 (2d): con el tablero gerencial, el obligado ve (sólo lectura, sin declarar) los turnos de SUS líneas.
-            // Sin ese permiso, como siempre: su turno (la acción no pasa por el ajuste del filtro: lo resuelve acá).
-            if (turnoProduccionId is { } pedido && pedido != propio.TurnoProduccionId
-                && await TienePermisoAsync(Opciones.ProduccionTableroGerencial, AccionPermiso.Ver, () => false))
+            // T-1143 (2d rehecho): el obligado ve (sólo lectura, sin declarar) los turnos de SUS líneas con el permiso del
+            // propio tablero (la acción ya exigió VER de TABLERO o GERENCIAL). Sin pedir otro, su turno.
+            if (turnoProduccionId is { } pedido && pedido != propio.TurnoProduccionId)
             {
                 var tp = await _unitOfWork.TurnosProduccion.GetByIdAsync(pedido);
                 if (tp == null)
                     return NotFound(new ProblemDetails { Title = "Turno no encontrado", Detail = "El turno de producción no existe.", Status = StatusCodes.Status404NotFound });
-                if (!await AlcanzaAsync(tp.LineaId))
+                if (!await AlcanzaAsync(tp.LineaId, soloSusLineas: true))
                     return Prohibido("Línea no asignada", "Esa línea no está entre las tuyas.");
                 turnoId = pedido;
                 lecturaDelObligado = true;
@@ -94,13 +98,11 @@ public class TableroController : ApiControllerBase
         }
         else if (turnoProduccionId is { } elegido)
         {
-            if (!await TienePermisoAsync(Opciones.ProduccionTableroGerencial, AccionPermiso.Ver,
-                    () => Roles.Any(r => r is RolesSistema.Administrador or RolesSistema.Supervisor or RolesSistema.Gerencia)))
-                return Prohibido("Sin permiso", "Para ver otros turnos hace falta el tablero gerencial (Configuración → Roles y permisos).");
             var tp = await _unitOfWork.TurnosProduccion.GetConDetalleAsync(elegido);
             if (tp == null)
                 return NotFound(new ProblemDetails { Title = "Turno no encontrado", Detail = "El turno de producción no existe.", Status = StatusCodes.Status404NotFound });
-            if (!await AlcanzaAsync(tp.LineaId))
+            // Con el gerencial, la regla de siempre; con sólo el tablero del turno, sus líneas asignadas.
+            if (!await AlcanzaAsync(tp.LineaId, soloSusLineas: !await TieneGerencialAsync()))
                 return Prohibido("Línea no asignada", "Esa línea no está entre las tuyas.");
             turnoId = elegido;
         }
@@ -129,20 +131,29 @@ public class TableroController : ApiControllerBase
     }
 
     /// <summary>
-    /// Modo gerencial: líneas a tu alcance y sus turnos de producción de la fecha (por defecto hoy, en hora de planta),
-    /// para elegir qué turno ver en el tablero.
+    /// Líneas a tu alcance y sus turnos de producción de la fecha (por defecto hoy, en hora de planta), para elegir qué turno
+    /// ver en el tablero ("Ver otro turno" del tablero del turno, o el gerencial). T-1143 (2d rehecho): alcanza VER de
+    /// <c>PRODUCCION.TABLERO</c> o del gerencial. Con el gerencial (y sin ser obligado a turno), la regla de T-802; el obligado
+    /// a turno y quien tiene sólo el tablero del turno, sus líneas asignadas (sin líneas, ninguna).
     /// </summary>
     [HttpGet("turnos")]
     [ProducesResponseType(typeof(TurnosTableroDto), StatusCodes.Status200OK)]
-    [Permiso(Opciones.ProduccionTableroGerencial, AccionPermiso.Ver)]
+    [Permiso(AccionPermiso.Ver, Opciones.ProduccionTablero, Opciones.ProduccionTableroGerencial)]
     [SinAjusteAlTurno]
+    [PermitidoEnTolerancia(SoloLectura = true)]
     public async Task<IActionResult> GetTurnos([FromQuery] DateOnly? fecha)
     {
         if (string.IsNullOrEmpty(CurrentUserId))
             return Unauthorized();
         var dia = fecha ?? HoraPlanta.Hoy(_zonaPlanta);
-        return Ok(await _tablero.ListarTurnosAsync(dia, Roles, await LineasAsignadasAsync(_unitOfWork.OperadoresLinea), await ObligadoAsync()));
+        var soloSusLineas = await ObligadoAsync() || !await TieneGerencialAsync();
+        return Ok(await _tablero.ListarTurnosAsync(dia, Roles, await LineasAsignadasAsync(_unitOfWork.OperadoresLinea), soloSusLineas));
     }
+
+    /// <summary>VER del tablero gerencial (sin contenedor de servicios: la regla por rol de la matriz migrada).</summary>
+    private Task<bool> TieneGerencialAsync() =>
+        TienePermisoAsync(Opciones.ProduccionTableroGerencial, AccionPermiso.Ver,
+            () => Roles.Any(r => r is RolesSistema.Administrador or RolesSistema.Supervisor or RolesSistema.Gerencia));
 
     /// <summary>T-1143 (2d): el usuario es obligado a turno (algún rol con ObligadoATurno).</summary>
     private async Task<bool> ObligadoAsync() =>
@@ -151,12 +162,13 @@ public class TableroController : ApiControllerBase
             && (await PermisosDeRequest.ObtenerAsync(HttpContext, User)).ObligadoATurno);
 
     /// <summary>
-    /// Alcance por línea del que mira un tablero ajeno: el obligado a turno y el que es sólo operario, sus líneas (sin líneas,
-    /// ninguna); el resto, la regla de T-802. La misma regla que la lista de turnos (T-1143, 2d:
+    /// Alcance por línea del que mira un tablero ajeno: el obligado a turno, el que es sólo operario y quien mira otro turno
+    /// con sólo el tablero del turno (<paramref name="soloSusLineas"/>), sus líneas (sin líneas, ninguna); el resto, la regla de T-802. La misma regla que la lista de turnos (T-1143, 2d:
     /// <see cref="TableroIndicadoresReglas.AlcanzaLineaAjena"/>).
     /// </summary>
-    private async Task<bool> AlcanzaAsync(int lineaId) =>
-        TableroIndicadoresReglas.AlcanzaLineaAjena(Roles, await LineasAsignadasAsync(_unitOfWork.OperadoresLinea), lineaId, await ObligadoAsync());
+    private async Task<bool> AlcanzaAsync(int lineaId, bool soloSusLineas = false) =>
+        TableroIndicadoresReglas.AlcanzaLineaAjena(Roles, await LineasAsignadasAsync(_unitOfWork.OperadoresLinea), lineaId,
+            soloSusLineas || await ObligadoAsync());
 
     /// <summary>T-1143 (N2): Alta de "Ver detenciones" + regla de carga por línea (<see cref="DetencionCargaReglas.PuedeDeclararDesdeTableroAjeno"/>).</summary>
     private async Task<bool> PuedeDeclararAjenoAsync(int lineaId)

@@ -48,9 +48,10 @@ public sealed class TableroHub : Hub
                 .FirstOrDefault()?.TurnoProduccionId;
         // T-770 iteración 2: el tablero gerencial también sigue en línea los turnos en curso que mira.
         var puedeVer = permisos.Tiene(Opciones.ProduccionTablero, AccionPermiso.Ver) || permisos.Tiene(Opciones.ProduccionTableroGerencial, AccionPermiso.Ver);
-        // T-1143 (2d): el obligado con el gerencial mira (sólo lectura) turnos de sus líneas asignadas.
+        // T-1143 (2d rehecho): el obligado mira (sólo lectura, "Ver otro turno") turnos de sus líneas asignadas con el permiso
+        // del tablero (TABLERO o GERENCIAL); así un turno abierto de otra línea suya también se refresca en línea.
         var lecturaDeSuLinea = false;
-        if (permisos.ObligadoATurno && propio != turnoProduccionId && permisos.Tiene(Opciones.ProduccionTableroGerencial, AccionPermiso.Ver))
+        if (permisos.ObligadoATurno && propio != turnoProduccionId && puedeVer)
         {
             var pedido = await _unitOfWork.TurnosProduccion.GetByIdAsync(turnoProduccionId, Context.ConnectionAborted);
             var lineas = await _unitOfWork.OperadoresLinea.GetLineaIdsAsync(usuarioId, Context.ConnectionAborted);

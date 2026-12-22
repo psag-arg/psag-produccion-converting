@@ -230,4 +230,11 @@ public static class TableroUi
             partes.Add(ProduccionUi.TextoEstado(t.Estado));
         return string.Join(" · ", partes);
     }
+
+    /// <summary>
+    /// T-1143 (2d rehecho) · Cartel del operador que mira otro turno desde su tablero ("Ver otro turno"):
+    /// "Estás viendo T2 del 21/12/2026 · TANGO 2 · sólo lectura".
+    /// </summary>
+    public static string TextoViendoOtroTurno(TableroTurnoDto t) =>
+        $"Estás viendo {t.TurnoCodigo} del {t.FechaProduccion:dd/MM/yyyy} · {t.LineaNombre} · sólo lectura";
 }

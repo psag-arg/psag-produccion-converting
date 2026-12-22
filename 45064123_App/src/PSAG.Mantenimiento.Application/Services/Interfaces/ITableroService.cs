@@ -14,8 +14,10 @@ public interface ITableroService
 
     /// <summary>
     /// Modo gerencial: líneas activas al alcance del usuario (administrador y mantenimiento, todas; el resto, sus líneas o
-    /// todas si no tiene asignadas) y sus turnos de producción de la fecha (en curso o cerrados).
+    /// todas si no tiene asignadas) y sus turnos de producción de la fecha (en curso o cerrados). Con
+    /// <paramref name="soloSusLineas"/> (obligado a turno, o quien mira con sólo el tablero del turno: T-1143 2d), SÓLO sus
+    /// líneas asignadas (sin líneas, ninguna).
     /// </summary>
     Task<TurnosTableroDto> ListarTurnosAsync(DateOnly fecha, IReadOnlyCollection<string> roles, IReadOnlyCollection<int> lineasAsignadas,
-        bool obligadoATurno = false, CancellationToken cancellationToken = default);
+        bool soloSusLineas = false, CancellationToken cancellationToken = default);
 }

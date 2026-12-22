@@ -1,5 +1,4 @@
 @page "/produccion/tablero"
-@page "/produccion/tablero/gerencial"
 @using Microsoft.AspNetCore.Authorization
 @using Blazored.LocalStorage
 @using PSAG.Mantenimiento.Web.Models
@@ -16,7 +15,7 @@
 @inject IndicadoresEnPantalla EnPantalla
 @implements IAsyncDisposable
 
-<PageTitle>Tablero del turno - PSAG Produccion</PageTitle>
+<PageTitle>@(Gerencial ? "Tablero de producción (gerencial)" : "Tablero del turno") - PSAG Produccion</PageTitle>
 
 @* T-770 · Tablero del operador (tablet). Pantalla central del obligado a turno: después de tomar el turno cae acá.
    Presupuesto vs. real SOLO de su turno en proceso, detenciones reales (superan el umbral) separadas de los microcortes,
@@ -27,6 +26,11 @@
    en barras, velocidad en línea, detenciones por tipo de falla); abajo los bloques de antes.
    Modo GERENCIAL (/produccion/tablero/gerencial, PRODUCCION.TABLERO_GERENCIAL): fecha + línea + turno, cualquier turno
    (en curso o cerrado) en sólo lectura, mismos indicadores; los turnos en curso también se actualizan en línea.
+   T-1143 (2d rehecho): el gerencial es otra página (TableroGerencial.razor, Gerencial = true) que usa este componente; así
+   al navegar por el menú de un tablero al otro el router crea la página nueva y el modo no queda "pegado". UN SOLO tablero
+   para el operador: en /produccion/tablero, "Ver otro turno" (fecha, SUS líneas y turno; GET api/tablero/turnos y
+   api/tablero/turno?turnoProduccionId=, con el permiso del propio tablero) muestra otro turno en sólo lectura con el
+   cartel "Estás viendo …" y "Volver a mi turno"; sin Declarar ni aviso de pendientes; un turno cerrado no se refresca.
    Ajustes 23/11 (Emiliano): cada tema (Eficiencia, Producción, Velocidad, Detenciones) en UN SOLO bloque con su color de
    acento (también en sus modales); se sacaron las tarjetas viejas que repetían el mismo número (mangas, eficiencia
    parcial, bolsones, velocidad, detenciones, microcortes, pendientes). Detenciones: 4 cifras (pendientes → declarar;
@@ -62,10 +66,10 @@
                     }
                 </div>
                 <span class="badge text-bg-secondary fs-6"><i class="bi bi-eye me-1"></i>Gerencial · sólo lectura</span>
-                @* Misma página con otra ruta: se recarga entera para que arranque en el otro modo. *@
+                @* T-1143 (2d rehecho): son dos páginas distintas; navegar alcanza (no hace falta recargar). *@
                 @if (veTablero)
                 {
-                    <button type="button" class="btn btn-link" @onclick="@(() => Navigation.NavigateTo("produccion/tablero", forceLoad: true))">Tablero de línea</button>
+                    <button type="button" class="btn btn-link" @onclick="@(() => Navigation.NavigateTo("produccion/tablero"))">Tablero de línea</button>
                 }
             </div>
         }
@@ -82,8 +86,65 @@
                 <span class="badge text-bg-secondary fs-6"><i class="bi bi-eye me-1"></i>Sólo lectura</span>
                 @if (veGerencial)
                 {
-                    <button type="button" class="btn btn-link" @onclick="@(() => Navigation.NavigateTo("produccion/tablero/gerencial", forceLoad: true))">Otros turnos (gerencial)</button>
+                    <button type="button" class="btn btn-link" @onclick="@(() => Navigation.NavigateTo("produccion/tablero/gerencial"))">Otros turnos (gerencial)</button>
                 }
+            </div>
+        }
+
+        @* T-1143 (2d rehecho): "Ver otro turno" en el mismo tablero (el obligado; y quien no tiene el gerencial). *@
+        @if (VeOtroTurno)
+        {
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-3" data-testid="ver-otro-turno">
+                @if (!selectorOtro)
+                {
+                    <button type="button" class="btn btn-outline-primary btn-lg" data-testid="boton-ver-otro" @onclick="@(async () => await AbrirVerOtroAsync())">
+                        <i class="bi bi-clock-history me-1"></i>Ver otro turno
+                    </button>
+                }
+                else
+                {
+                    <label class="fw-semibold mb-0" for="otro-fecha">Fecha</label>
+                    <input id="otro-fecha" type="date" class="form-control form-control-lg w-auto" value="@otraFecha.ToString("yyyy-MM-dd")"
+                           @onchange="@(async e => await ElegirOtraFecha(e))" />
+                    <label class="fw-semibold mb-0" for="otro-linea">Línea</label>
+                    <select id="otro-linea" class="form-select form-select-lg w-auto" value="@otraLineaId" @onchange="@(e => ElegirOtraLinea(e))">
+                        @foreach (var l in otrosDelDia?.Lineas ?? [])
+                        {
+                            <option value="@l.LineaId">@l.Nombre</option>
+                        }
+                    </select>
+                    <div class="btn-group" role="group" aria-label="Turno" data-testid="otro-turnos">
+                        @foreach (var tu in TurnosDeOtraLinea())
+                        {
+                            <button type="button" class="btn btn-lg @(tu.TurnoProduccionId == (otroTurnoId ?? miTurnoId) ? "btn-primary" : "btn-outline-primary")"
+                                    data-turno="@tu.TurnoProduccionId" @onclick="@(async () => await ElegirOtroTurno(tu.TurnoProduccionId))">
+                                @tu.TurnoCodigo@(tu.Abierto ? " ●" : "")@(tu.TurnoProduccionId == miTurnoId ? " (mío)" : "")
+                            </button>
+                        }
+                    </div>
+                    @if ((otrosDelDia?.Lineas.Count ?? 0) == 0)
+                    {
+                        <span class="text-body-secondary">No tenés líneas asignadas.</span>
+                    }
+                    else if (!TurnosDeOtraLinea().Any())
+                    {
+                        <span class="text-body-secondary">La línea no tiene turnos ese día.</span>
+                    }
+                    @if (otroTurnoId == null)
+                    {
+                        <button type="button" class="btn btn-link" @onclick="@(() => selectorOtro = false)">Cerrar</button>
+                    }
+                }
+            </div>
+        }
+        @if (otroTurnoId != null && tablero is { } visto && visto.TurnoProduccionId == otroTurnoId)
+        {
+            <div class="alert alert-warning d-flex flex-wrap align-items-center gap-3 fs-5" role="status" data-testid="cartel-otro-turno">
+                <i class="bi bi-eye fs-3"></i>
+                <strong class="flex-grow-1">@TableroUi.TextoViendoOtroTurno(visto)</strong>
+                <button type="button" class="btn btn-warning btn-lg boton-tablet" data-testid="volver-mi-turno" @onclick="@(async () => await VolverAMiTurno())">
+                    <i class="bi bi-arrow-return-left me-1"></i>@(obligado ? "Volver a mi turno" : "Volver al turno en curso")
+                </button>
             </div>
         }
 
@@ -406,6 +467,9 @@
     private IDisposable? fuente;
     private long? turnoFuente;
 
+    /// <summary>Modo gerencial: lo pone la página /produccion/tablero/gerencial (TableroGerencial.razor).</summary>
+    [Parameter] public bool Gerencial { get; set; }
+
     // Modo gerencial
     private bool gerencial;
     private bool veGerencial;
@@ -414,12 +478,26 @@
     private TurnosTableroDto? turnosDia;
     private long? turnoElegido;
 
+    // T-1143 (2d rehecho) · "Ver otro turno" en el tablero del turno (sólo lectura)
+    private bool selectorOtro;
+    private DateOnly otraFecha = DateOnly.FromDateTime(DateTime.Now);
+    private TurnosTableroDto? otrosDelDia;
+    private int? otraLineaId;
+    private long? otroTurnoId;
+    private long? miTurnoId;
+    private bool redirigido;
+
+    /// <summary>
+    /// El control "Ver otro turno": en el tablero del turno, para el obligado (su único tablero) y para quien no tiene el
+    /// gerencial (el que lo tiene usa "Otros turnos (gerencial)"). La API limita a sus líneas asignadas.
+    /// </summary>
+    private bool VeOtroTurno => !gerencial && (obligado || !veGerencial);
+
     protected override async Task OnInitializedAsync()
     {
         try
         {
-            gerencial = Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].TrimEnd('/')
-                .EndsWith("gerencial", StringComparison.OrdinalIgnoreCase);
+            gerencial = Gerencial;
             try
             {
                 var permisos = await PermisosService.ObtenerAsync();
@@ -431,6 +509,14 @@
                 veGerencial = veTablero = false;
             }
             var propio = await TurnoPropio.ObtenerAsync();
+            // T-1143 (2d rehecho): el gerencial es de supervisión y gerencia; el obligado a turno tiene UN solo tablero (el
+            // suyo, con "Ver otro turno"). Si entra al gerencial por la dirección, va a su tablero.
+            if (gerencial && propio.Obligado)
+            {
+                redirigido = true;
+                Navigation.NavigateTo("produccion/tablero", replace: true);
+                return;
+            }
             obligado = propio.Obligado && !gerencial;
             if (gerencial)
             {
@@ -454,6 +540,8 @@
         {
             cargando = false;
         }
+        if (redirigido)
+            return;
 
         if (Http.BaseAddress != null)
         {
@@ -531,6 +619,73 @@
         await SeguirAsync();
     }
 
+    /// <summary>"Ver otro turno": abre el selector en la fecha y la línea del turno que se ve.</summary>
+    private async Task AbrirVerOtroAsync()
+    {
+        selectorOtro = true;
+        otraFecha = tablero?.FechaProduccion ?? DateOnly.FromDateTime(DateTime.Now);
+        await CargarOtrosDelDiaAsync(tablero?.LineaId);
+    }
+
+    /// <summary>Líneas a mi alcance (el obligado: sus líneas asignadas) y sus turnos de la fecha.</summary>
+    private async Task CargarOtrosDelDiaAsync(int? lineaPreferida)
+    {
+        try
+        {
+            otrosDelDia = await TableroService.GetTurnosAsync(otraFecha);
+            var ls = otrosDelDia.Lineas;
+            otraLineaId = lineaPreferida is { } p && ls.Any(l => l.LineaId == p) ? p : ls.Count > 0 ? ls[0].LineaId : null;
+            error = null;
+        }
+        catch (Exception ex)
+        {
+            otrosDelDia = null;
+            error = ex is HttpRequestException h && !string.IsNullOrWhiteSpace(h.Message) ? h.Message : ApiErrores.SinConexion;
+        }
+    }
+
+    private IEnumerable<TurnoTableroItemDto> TurnosDeOtraLinea() =>
+        otrosDelDia?.Turnos.Where(t => t.LineaId == otraLineaId).OrderBy(t => t.InicioProgramado) ?? Enumerable.Empty<TurnoTableroItemDto>();
+
+    private async Task ElegirOtraFecha(ChangeEventArgs e)
+    {
+        if (!DateOnly.TryParse(e.Value?.ToString(), System.Globalization.CultureInfo.InvariantCulture, out var f))
+            return;
+        otraFecha = f;
+        await CargarOtrosDelDiaAsync(otraLineaId);
+    }
+
+    private void ElegirOtraLinea(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var id))
+            otraLineaId = id;
+    }
+
+    /// <summary>Ver un turno en sólo lectura (si es el mío, vuelve a mi turno). Si no se puede (403, sin conexión), sigue lo que se veía.</summary>
+    private async Task ElegirOtroTurno(long turnoProduccionId)
+    {
+        if (turnoProduccionId == miTurnoId)
+        {
+            await VolverAMiTurno();
+            return;
+        }
+        var antes = otroTurnoId;
+        otroTurnoId = turnoProduccionId;
+        await RecargarAsync();
+        if (tablero?.TurnoProduccionId != turnoProduccionId)
+            otroTurnoId = antes;
+        await SeguirAsync();
+    }
+
+    /// <summary>"Volver a mi turno": el tablero del turno propio (editable) o, para quien no es obligado, el turno en curso de la línea.</summary>
+    private async Task VolverAMiTurno()
+    {
+        otroTurnoId = null;
+        selectorOtro = false;
+        await RecargarAsync();
+        await SeguirAsync();
+    }
+
     private async Task<int?> LeerLineaGuardadaAsync()
     {
         if (lineas.Count == 0)
@@ -553,6 +708,7 @@
         if (!int.TryParse(e.Value?.ToString(), out var id))
             return;
         lineaId = id;
+        otroTurnoId = null;
         try { await LocalStorage.SetItemAsync(ClaveLinea, id); } catch { /* no es crítico */ }
         await RecargarAsync();
         await SeguirAsync();
@@ -566,14 +722,18 @@
             tablero = null;
             return;
         }
-        if (!obligado && !gerencial && lineaId == null)
+        if (!obligado && !gerencial && lineaId == null && otroTurnoId == null)
             return;
         await cargaEnCurso.WaitAsync();
         try
         {
             tablero = gerencial
                 ? await TableroService.GetTurnoGerencialAsync(turnoElegido!.Value)
-                : await TableroService.GetTurnoAsync(obligado ? null : lineaId);
+                : otroTurnoId is { } otro
+                    ? await TableroService.GetTurnoGerencialAsync(otro)
+                    : await TableroService.GetTurnoAsync(obligado ? null : lineaId);
+            if (obligado && otroTurnoId == null)
+                miTurnoId = tablero?.TurnoProduccionId;
             error = null;
             ultimaCarga = DateTime.UtcNow;
             PublicarIndicadores();
@@ -641,8 +801,8 @@
     /// <summary>Respaldo cada 10 s sin SignalR; con SignalR, cada 60 s (el objetivo "a la hora" avanza con el reloj).</summary>
     private async Task AlTick()
     {
-        // Gerencial mirando un turno cerrado: no cambia más, no hace falta refrescar.
-        if (gerencial && tablero is { Abierto: false })
+        // Gerencial (o "Ver otro turno") mirando un turno cerrado: no cambia más, no hace falta refrescar.
+        if ((gerencial || otroTurnoId != null) && tablero is { Abierto: false })
             return;
         var conectado = tiempoReal?.Conectado == true;
         var espera = conectado ? TableroUi.RefrescoConectado : TableroUi.RefrescoRespaldo;

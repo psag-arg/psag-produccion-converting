@@ -308,47 +308,193 @@ public sealed class TableroApiTests : IDisposable
         Assert.Empty(despues.PendientesDeclarar);
     }
 
-    [Fact]
-    public async Task Gerencial_ElOperadorNoPuedePedirOtroTurno()
+    /// <summary>
+    /// T-1143 (2d rehecho): turno de la línea 1 abierto por el operario; ayer, un turno CERRADO de la línea 2 (suya) y de la
+    /// línea 3 (no suya).
+    /// </summary>
+    private async Task<(TurnoProduccionDto Turno, DateOnly Fecha, long AyerL2, long AyerL3)> SuTurnoYLosDeAyerAsync()
     {
         var turno = await AbrirAsync();
-        long otro;
-        using (var ctx = _api.NuevoContexto())
-        {
-            var tp = ctx.TurnosProduccion.Single(t => t.TurnoProduccionId == turno.TurnoProduccionId);
-            otro = ctx.TurnoProduccionId(_linea2, tp.TurnoId, tp.FechaProduccion.AddDays(-1));
-        }
-
-        // Pida el turno que pida, el filtro de turno obligatorio (T-802: en las lecturas fija turnoProduccionId al suyo)
-        // le devuelve SU turno, con carga habilitada: nunca ve el otro.
-        foreach (var pedido in new[] { otro, turno.TurnoProduccionId })
-        {
-            var r = await Operario().GetAsync($"api/tablero/turno?turnoProduccionId={pedido}");
-            Assert.True(r.StatusCode == HttpStatusCode.OK, await r.Content.ReadAsStringAsync());
-            var t = (await r.Content.ReadFromJsonAsync<TableroTurnoDto>())!;
-            Assert.Equal(turno.TurnoProduccionId, t.TurnoProduccionId);
-            Assert.False(t.SoloLectura);
-        }
-
-        // Ni el listado del gerencial
-        Assert.Equal(HttpStatusCode.Forbidden, (await Operario().GetAsync("api/tablero/turnos")).StatusCode);
+        using var ctx = _api.NuevoContexto();
+        var tp = ctx.TurnosProduccion.Single(t => t.TurnoProduccionId == turno.TurnoProduccionId);
+        var ayerL2 = ctx.TurnoProduccionId(_linea2, tp.TurnoId, tp.FechaProduccion.AddDays(-1));
+        var ayerL3 = ctx.TurnoProduccionId(_linea3, tp.TurnoId, tp.FechaProduccion.AddDays(-1));
+        return (turno, tp.FechaProduccion, ayerL2, ayerL3);
     }
 
-    /// <summary>T-1143 (2d): da VER del tablero gerencial al rol OPERARIO (en producción es configuración, no script).</summary>
-    private async Task DarGerencialAlOperarioAsync()
+    /// <summary>
+    /// T-1143 (2d rehecho): el obligado (OPERARIO, ObligadoATurno = 1) con SÓLO VER del tablero del turno (la matriz
+    /// migrada: sin el gerencial) usa "Ver otro turno": lista los turnos de una fecha anterior de SUS líneas y abre un turno
+    /// cerrado en sólo lectura y sin declarar; otra línea 403; su turno, editable. El filtro de turno obligatorio no le pisa
+    /// fecha, línea ni turno.
+    /// </summary>
+    [Fact]
+    public async Task T1143_2d_ObligadoConSoloElTablero_VeOtrosTurnosDeSusLineas_SoloLectura()
+    {
+        var (turno, fecha, ayerL2, ayerL3) = await SuTurnoYLosDeAyerAsync();
+        var op = Operario();
+
+        // Lista: la fecha que pide (no la de su turno) y SÓLO sus líneas
+        var r = await op.GetAsync($"api/tablero/turnos?fecha={fecha.AddDays(-1):yyyy-MM-dd}");
+        Assert.True(r.StatusCode == HttpStatusCode.OK, await r.Content.ReadAsStringAsync());
+        var lista = (await r.Content.ReadFromJsonAsync<TurnosTableroDto>())!;
+        Assert.Equal(fecha.AddDays(-1), lista.Fecha);
+        Assert.Equal([_linea1, _linea2], lista.Lineas.Select(l => l.LineaId).OrderBy(x => x).ToArray());
+        Assert.Contains(lista.Turnos, t => t.TurnoProduccionId == ayerL2 && !t.Abierto);
+        Assert.DoesNotContain(lista.Turnos, t => t.TurnoProduccionId == ayerL3);
+
+        // Turno cerrado de su línea: sólo lectura, sin declarar (el filtro no le cambia el turnoProduccionId por el suyo)
+        var o = await op.GetAsync($"api/tablero/turno?turnoProduccionId={ayerL2}");
+        Assert.True(o.StatusCode == HttpStatusCode.OK, await o.Content.ReadAsStringAsync());
+        var otro = (await o.Content.ReadFromJsonAsync<TableroTurnoDto>())!;
+        Assert.Equal(ayerL2, otro.TurnoProduccionId);
+        Assert.Equal(_linea2, otro.LineaId);
+        Assert.Equal(fecha.AddDays(-1), otro.FechaProduccion);
+        Assert.False(otro.Abierto);
+        Assert.True(otro.SoloLectura);
+        Assert.False(otro.PuedeDeclarar);
+
+        // Otra línea: 403; inexistente: 404
+        var ajeno = await op.GetAsync($"api/tablero/turno?turnoProduccionId={ayerL3}");
+        Assert.Equal(HttpStatusCode.Forbidden, ajeno.StatusCode);
+        Assert.Contains("Línea no asignada", await ajeno.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.NotFound, (await op.GetAsync("api/tablero/turno?turnoProduccionId=999999")).StatusCode);
+
+        // Su turno ("Volver a mi turno"), editable; pedir otra línea por lineaId no le cambia nada
+        foreach (var url in new[] { "api/tablero/turno", $"api/tablero/turno?turnoProduccionId={turno.TurnoProduccionId}", $"api/tablero/turno?lineaId={_linea3}" })
+        {
+            var propio = (await (await op.GetAsync(url)).Content.ReadFromJsonAsync<TableroTurnoDto>())!;
+            Assert.Equal(turno.TurnoProduccionId, propio.TurnoProduccionId);
+            Assert.False(propio.SoloLectura);
+            Assert.True(propio.PuedeDeclarar);
+        }
+
+        // El resto sigue atado a su turno (el filtro le fija la línea): no se abrió nada más
+        Assert.Equal(HttpStatusCode.Forbidden, (await op.PostAsJsonAsync($"api/turnos-produccion/{ayerL2}/cerrar", new { })).StatusCode);
+    }
+
+    /// <summary>
+    /// T-1143 (2d rehecho) · Decisión: en la TOLERANCIA de su turno (el turno de máquina cerró, todavía puede declarar) el
+    /// obligado también ve en sólo lectura los turnos de sus líneas ([PermitidoEnTolerancia(SoloLectura)]); sin pedir otro,
+    /// el turno que terminó. Vencida la tolerancia (sin turno), 409 como siempre.
+    /// </summary>
+    [Fact]
+    public async Task T1143_2d_ObligadoEnLaTolerancia_VeSusLineasEnSoloLectura_SinTurno409()
+    {
+        var (turno, fecha, ayerL2, ayerL3) = await SuTurnoYLosDeAyerAsync();
+        using (var ctx = _api.NuevoContexto())
+        {
+            var t = await ctx.TurnosProduccion.SingleAsync(x => x.TurnoProduccionId == turno.TurnoProduccionId);
+            t.Estado = EstadoTurnoProduccion.CERRADO_AUTOMATICO;
+            t.FinReal = DateTimeOffset.UtcNow.AddMinutes(-10);   // tolerancia de la semilla: 30
+            await ctx.SaveChangesAsync();
+        }
+        var op = Operario();
+        Assert.Equal(HttpStatusCode.NoContent, (await op.GetAsync("api/turnos-produccion/mio")).StatusCode);
+
+        var r = await op.GetAsync($"api/tablero/turnos?fecha={fecha.AddDays(-1):yyyy-MM-dd}");
+        Assert.True(r.StatusCode == HttpStatusCode.OK, await r.Content.ReadAsStringAsync());
+        var lista = (await r.Content.ReadFromJsonAsync<TurnosTableroDto>())!;
+        Assert.Equal(fecha.AddDays(-1), lista.Fecha);
+        Assert.Equal([_linea1, _linea2], lista.Lineas.Select(l => l.LineaId).OrderBy(x => x).ToArray());
+
+        var o = await op.GetAsync($"api/tablero/turno?turnoProduccionId={ayerL2}");
+        Assert.True(o.StatusCode == HttpStatusCode.OK, await o.Content.ReadAsStringAsync());
+        var otro = (await o.Content.ReadFromJsonAsync<TableroTurnoDto>())!;
+        Assert.Equal(ayerL2, otro.TurnoProduccionId);
+        Assert.True(otro.SoloLectura);
+        Assert.False(otro.PuedeDeclarar);
+        Assert.Equal(HttpStatusCode.Forbidden, (await op.GetAsync($"api/tablero/turno?turnoProduccionId={ayerL3}")).StatusCode);
+
+        // Sin pedir otro: el turno que terminó (el de su tolerancia, donde todavía declara)
+        var suyo = (await (await op.GetAsync("api/tablero/turno")).Content.ReadFromJsonAsync<TableroTurnoDto>())!;
+        Assert.Equal(turno.TurnoProduccionId, suyo.TurnoProduccionId);
+        Assert.False(suyo.Abierto);
+
+        // Vencida la tolerancia: sin turno → 409 (sólo Inicio de turno)
+        using (var ctx = _api.NuevoContexto())
+        {
+            var t = await ctx.TurnosProduccion.SingleAsync(x => x.TurnoProduccionId == turno.TurnoProduccionId);
+            t.FinReal = DateTimeOffset.UtcNow.AddMinutes(-40);
+            await ctx.SaveChangesAsync();
+        }
+        foreach (var url in new[] { "api/tablero/turnos", $"api/tablero/turno?turnoProduccionId={ayerL2}", "api/tablero/turno" })
+        {
+            var sinTurno = await op.GetAsync(url);
+            Assert.Equal(HttpStatusCode.Conflict, sinTurno.StatusCode);
+            Assert.Contains("TURNO_REQUERIDO", await sinTurno.Content.ReadAsStringAsync());
+        }
+    }
+
+    [Fact]
+    public async Task T1143_2d_ObligadoSinTurno_409EnLaListaYEnOtroTurno()
+    {
+        long ayerL2;
+        using (var ctx = _api.NuevoContexto())
+        {
+            var turnoId = ctx.Turnos.OrderBy(t => t.TurnoId).Select(t => t.TurnoId).First();
+            ayerL2 = ctx.TurnoProduccionId(_linea2, turnoId, DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1));
+        }
+        foreach (var url in new[] { "api/tablero/turnos", $"api/tablero/turno?turnoProduccionId={ayerL2}" })
+        {
+            var r = await Operario().GetAsync(url);
+            Assert.Equal(HttpStatusCode.Conflict, r.StatusCode);
+            Assert.Contains("TURNO_REQUERIDO", await r.Content.ReadAsStringAsync());
+        }
+    }
+
+    /// <summary>Cambia VER de una opción para un rol (Configuración → Roles y permisos, como en producción).</summary>
+    private async Task CambiarVerAsync(string rol, string opcion, bool ver)
     {
         var admin = _api.Cliente("admin-2d", RolesSistema.Administrador);
         var config = await admin.GetFromJsonAsync<PSAG.Mantenimiento.Application.DTOs.Permisos.ConfiguracionPermisosDto>("api/permisos/roles");
-        var dto = config!.Roles.Single(r => r.Nombre == RolesSistema.Operario);
-        var permisos = dto.Permisos.Where(p => p.Codigo != PSAG.Mantenimiento.Domain.Permisos.Opciones.ProduccionTableroGerencial).ToList();
-        permisos.Add(PSAG.Mantenimiento.Application.DTOs.Permisos.PermisoOpcionDto.De(
-            PSAG.Mantenimiento.Domain.Permisos.Opciones.ProduccionTableroGerencial, PSAG.Mantenimiento.Domain.Permisos.AccionPermiso.Ver));
+        var dto = config!.Roles.Single(r => r.Nombre == rol);
+        var permisos = dto.Permisos.Where(p => p.Codigo != opcion).ToList();
+        if (ver)
+            permisos.Add(PSAG.Mantenimiento.Application.DTOs.Permisos.PermisoOpcionDto.De(opcion, PSAG.Mantenimiento.Domain.Permisos.AccionPermiso.Ver));
         var r = await admin.PutAsJsonAsync($"api/permisos/roles/{dto.RoleId}", new PSAG.Mantenimiento.Application.DTOs.Permisos.GuardarPermisosRolRequest
         {
             ObligadoATurno = dto.ObligadoATurno, Descripcion = dto.Descripcion, Permisos = permisos
         });
         Assert.True(r.IsSuccessStatusCode, await r.Content.ReadAsStringAsync());
     }
+
+    /// <summary>
+    /// T-1143 (2d rehecho): el supervisor con el gerencial, sin cambios (regla de T-802: sin líneas asignadas, todas). Decisión:
+    /// quien no es obligado y tiene SÓLO el tablero del turno (sin el gerencial), ve otros turnos de SUS líneas asignadas.
+    /// </summary>
+    [Fact]
+    public async Task T1143_2d_SupervisorConGerencialSinCambios_ConSoloElTablero_SusLineas()
+    {
+        var (_, fecha, ayerL2, ayerL3) = await SuTurnoYLosDeAyerAsync();
+        var dia = $"api/tablero/turnos?fecha={fecha.AddDays(-1):yyyy-MM-dd}";
+
+        var sup = _api.Cliente("sup-2d", RolesSistema.Supervisor);
+        var todas = (await sup.GetFromJsonAsync<TurnosTableroDto>(dia))!;
+        Assert.Contains(todas.Lineas, l => l.LineaId == _linea3);
+        Assert.Contains(todas.Turnos, t => t.TurnoProduccionId == ayerL3);
+        Assert.Equal(HttpStatusCode.OK, (await sup.GetAsync($"api/tablero/turno?turnoProduccionId={ayerL3}")).StatusCode);
+
+        // Sin el gerencial (sólo "Tablero del turno"): sus líneas asignadas
+        await CambiarVerAsync(RolesSistema.Supervisor, PSAG.Mantenimiento.Domain.Permisos.Opciones.ProduccionTableroGerencial, ver: false);
+        AsignarLineas("sup-2d-l2", _linea2);
+        var supL2 = _api.Cliente("sup-2d-l2", RolesSistema.Supervisor);
+        var suyas = (await supL2.GetFromJsonAsync<TurnosTableroDto>(dia))!;
+        Assert.Equal([_linea2], suyas.Lineas.Select(l => l.LineaId).ToArray());
+        var otro = (await (await supL2.GetAsync($"api/tablero/turno?turnoProduccionId={ayerL2}")).Content.ReadFromJsonAsync<TableroTurnoDto>())!;
+        Assert.Equal(ayerL2, otro.TurnoProduccionId);
+        Assert.True(otro.SoloLectura);
+        Assert.Equal(HttpStatusCode.Forbidden, (await supL2.GetAsync($"api/tablero/turno?turnoProduccionId={ayerL3}")).StatusCode);
+        // Sin líneas asignadas y sin el gerencial: ninguna
+        Assert.Empty((await sup.GetFromJsonAsync<TurnosTableroDto>(dia))!.Lineas);
+
+        // Mantenimiento (sin ninguno de los dos tableros): 403
+        Assert.Equal(HttpStatusCode.Forbidden, (await _api.Cliente("mant-2d", RolesSistema.Mantenimiento).GetAsync(dia)).StatusCode);
+    }
+
+    /// <summary>T-1143 (2d): da VER del tablero gerencial al rol OPERARIO (en producción es configuración, no script).</summary>
+    private Task DarGerencialAlOperarioAsync() =>
+        CambiarVerAsync(RolesSistema.Operario, PSAG.Mantenimiento.Domain.Permisos.Opciones.ProduccionTableroGerencial, ver: true);
 
     [Fact]
     public async Task T1143_2d_ElOperarioConElGerencial_VeLosTurnosDeSusLineas_SoloLectura_SinDeclarar()
@@ -420,7 +566,7 @@ public sealed class TableroApiTests : IDisposable
         var tablero = scope.ServiceProvider.GetRequiredService<PSAG.Mantenimiento.Application.Services.Interfaces.ITableroService>();
         var hoy = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(-3));
 
-        var operario = await tablero.ListarTurnosAsync(hoy, [RolesSistema.Operario], [], obligadoATurno: true);
+        var operario = await tablero.ListarTurnosAsync(hoy, [RolesSistema.Operario], [], soloSusLineas: true);
         Assert.Empty(operario.Lineas);
         var operarioNoObligado = await tablero.ListarTurnosAsync(hoy, [RolesSistema.Operario], []);
         Assert.Empty(operarioNoObligado.Lineas);
