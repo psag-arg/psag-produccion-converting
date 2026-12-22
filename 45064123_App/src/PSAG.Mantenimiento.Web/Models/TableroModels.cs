@@ -162,7 +162,15 @@ public class VelocidadTableroDto
     public DateTimeOffset EjeHasta { get; set; }
     public decimal? Promedio { get; set; }
     public decimal? Actual { get; set; }
+    /// <summary>T-1216: velocidad esperada del tramo vigente (m/min); 0 = sin referencia. Ya no es 670 fijo.</summary>
     public decimal Referencia { get; set; }
+
+    /// <summary>T-1216: "11.200 mangas × 30 m ÷ 480 min = 700 m/min"; null sin referencia.</summary>
+    public string? ReferenciaCuenta { get; set; }
+
+    /// <summary>T-1216: qué falta para la referencia vigente; null si la hay.</summary>
+    public string? ReferenciaFalta { get; set; }
+
     public bool FaltaMetraje { get; set; }
     public List<TramoVelocidadDto> Tramos { get; set; } = [];
 
@@ -189,8 +197,19 @@ public class RangoVelocidadDto
 public class TramoVelocidadDto
 {
     public DateTimeOffset Desde { get; set; }
+
+    /// <summary>T-1216: null = sigue (tramo vigente).</summary>
+    public DateTimeOffset? Hasta { get; set; }
+
     public string ProductoNombre { get; set; } = string.Empty;
     public decimal? MetrosPorManga { get; set; }
+    public int? MangasObjetivoTurno { get; set; }
+    public int MinutosTurnoReferencia { get; set; }
+
+    /// <summary>T-1216: velocidad esperada del tramo (escalón de la raya de referencia); null si falta objetivo o metros por manga.</summary>
+    public decimal? VelocidadEsperada { get; set; }
+    public string? VelocidadEsperadaCuenta { get; set; }
+    public string? VelocidadEsperadaFalta { get; set; }
 }
 
 public class DetencionesTipoTableroDto

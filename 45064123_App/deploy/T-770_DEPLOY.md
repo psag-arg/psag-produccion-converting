@@ -100,7 +100,8 @@ sqlcmd -S $srv -d PSAG_Mantenimiento -I -b -f 65001 -i 41_t770_tablero_operador_
 3. **Velocidad** (línea): T-1115, un punto por rango de 3 min de corrida = mangas del rango de la cámara oficial × metros por
    manga del producto ÷ minutos de corrida (ver `docs/diseno/T-798_modelo_produccion.md`, T-1115). Paradas = 0; minutos sin
    datos de la cámara cortan la línea. Raya verde: 670 m/min (constante
-   `VelocidadReferenciaMetrosMinuto`; si cambia por producto, pasarla al parámetro línea + producto).
+   `VelocidadReferenciaMetrosMinuto`; si cambia por producto, pasarla al parámetro línea + producto). **Desde T-1216** ya no
+   es fija: es la velocidad esperada del parámetro línea + producto de cada tramo (ver `docs/diseno/T-798_modelo_produccion.md`).
 4. **Detenciones** (barras por tipo de falla del maestro, todos los activos aunque estén en 0): minutos acumulados del turno,
    **total** y **minutos pendientes de declaración** (tocarlo abre las pendientes). Una pendiente tiene `MinutosEfectivos` = 0,
    así que sus minutos salen de la parada de cámara: `FechaHoraParada` → `FechaHoraArranqueDetectada` (o ahora si sigue

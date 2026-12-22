@@ -163,6 +163,36 @@ public static class GraficosUi
 
     // ===================== Línea de velocidad =====================
 
+    /// <summary>T-1216 · Un escalón de la raya de referencia: la velocidad esperada de un tramo de producto, de Desde a Hasta.</summary>
+    public sealed record EscalonReferencia(DateTimeOffset Desde, DateTimeOffset Hasta, decimal Valor, bool Vigente);
+
+    /// <summary>
+    /// T-1216 · Raya de referencia de la velocidad en escalones: un tramo por producto con su velocidad esperada (la calcula la
+    /// API con <c>VelocidadEsperadaReglas</c> sobre el snapshot del tramo), desde que empieza hasta el tramo siguiente (o su
+    /// fin; el vigente, hasta el fin del eje). Tramos sin velocidad esperada (sin objetivo o sin metros por manga) no tienen
+    /// escalón: nunca se inventa un valor. Sin tramos (API vieja) con <see cref="VelocidadTableroDto.Referencia"/> &gt; 0: todo el eje.
+    /// </summary>
+    public static IReadOnlyList<EscalonReferencia> EscalonesReferencia(VelocidadTableroDto v)
+    {
+        if (v.Tramos.Count == 0)
+            return v.Referencia > 0 ? [new EscalonReferencia(v.EjeDesde, v.EjeHasta, v.Referencia, true)] : [];
+        var ordenados = v.Tramos.OrderBy(t => t.Desde).ToList();
+        var vigente = ordenados.LastOrDefault(t => t.Hasta == null) ?? ordenados[^1];
+        var escalones = new List<EscalonReferencia>();
+        for (var i = 0; i < ordenados.Count; i++)
+        {
+            var t = ordenados[i];
+            if (t.VelocidadEsperada is not > 0)
+                continue;
+            var hasta = i + 1 < ordenados.Count ? ordenados[i + 1].Desde : t.Hasta ?? v.EjeHasta;
+            var desde = t.Desde < v.EjeDesde ? v.EjeDesde : t.Desde;
+            if (hasta > v.EjeHasta) hasta = v.EjeHasta;
+            if (hasta > desde)
+                escalones.Add(new EscalonReferencia(desde, hasta, t.VelocidadEsperada.Value, ReferenceEquals(t, vigente)));
+        }
+        return escalones;
+    }
+
     /// <summary>Escala Y de la velocidad: lo mayor entre la serie y la referencia (+10 %), redondeado; mínimo 100 m/min.</summary>
     public static decimal EscalaVelocidad(IEnumerable<decimal?> serie, decimal referencia)
     {

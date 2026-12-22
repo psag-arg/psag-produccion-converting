@@ -2,6 +2,7 @@
 @using Microsoft.AspNetCore.Authorization
 @using PSAG.Mantenimiento.Web.Models
 @using PSAG.Mantenimiento.Web.Services
+@using PSAG.Mantenimiento.Domain.Services
 @attribute [Authorize]
 @inject IMaestrosProduccionService MaestrosService
 @inject ICatalogosService CatalogosService
@@ -11,7 +12,9 @@
 @* T-798 etapa 6 · PRESUPUESTO: qué producto se puede hacer en cada línea (habilitado) y su objetivo por turno, con
    vigencia. Rige la fila con la fecha "desde" más nueva que ya empezó. Cada tramo de turno guarda una copia del
    objetivo al empezar: cambiar acá no modifica turnos pasados. Sin borrar: para dejar de producir un producto se
-   carga una vigencia nueva sin habilitar. *@
+   carga una vigencia nueva sin habilitar.
+   T-1216: velocidad de marcha esperada = mangas por turno × metros por manga del producto ÷ minutos del turno (calculada,
+   no se guarda; la misma regla que la raya del gráfico de velocidad del tablero: VelocidadEsperadaReglas). *@
 <div class="container-fluid">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
         <h3 class="mb-0">Parámetros línea + producto</h3>
@@ -69,13 +72,14 @@
                             <th class="text-end">Mangas por turno</th>
                             <th class="text-end">Bolsones por turno</th>
                             <th class="text-end d-none d-md-table-cell">Min. turno ref.</th>
+                            <th class="text-end">Velocidad esperada</th>
                             <th class="text-end">Acciones</th>
                         </tr>
                     </thead>
                     <tbody>
                         @if (filas.Count == 0)
                         {
-                            <tr><td colspan="8" class="text-center text-muted py-4">No hay parámetros cargados.</td></tr>
+                            <tr><td colspan="9" class="text-center text-muted py-4">No hay parámetros cargados.</td></tr>
                         }
                         @foreach (var p in filas)
                         {
@@ -95,6 +99,16 @@
                                 <td class="text-end">@(p.MangasObjetivoTurno?.ToString("N0") ?? "Sin objetivo")</td>
                                 <td class="text-end">@(p.BolsonesObjetivoTurno?.ToString("N0") ?? "No se mide")</td>
                                 <td class="text-end d-none d-md-table-cell">@p.MinutosTurnoReferencia</td>
+                                <td class="text-end text-nowrap" data-testid="velocidad-esperada-fila" title="@(p.VelocidadEsperadaCuenta ?? $"Falta {p.VelocidadEsperadaFalta}")">
+                                    @if (p.VelocidadEsperada is { } ve)
+                                    {
+                                        @VelocidadEsperadaReglas.Texto(ve)
+                                    }
+                                    else
+                                    {
+                                        <span class="text-body-secondary small">falta @p.VelocidadEsperadaFalta</span>
+                                    }
+                                </td>
                                 <td class="text-end text-nowrap">
                                     @if (p.EstadoVigencia != "REEMPLAZADA")
                                     {
@@ -136,7 +150,7 @@
                         </div>
                         <div class="col-sm-6">
                             <label class="form-label small mb-1">Producto *</label>
-                            <select class="form-select" @bind="actual.ProductoMaestroId" disabled="@(actual.ParametroLineaProductoId != 0 || esNuevaVigencia)">
+                            <select class="form-select" @bind="actual.ProductoMaestroId" data-testid="select-producto" disabled="@(actual.ParametroLineaProductoId != 0 || esNuevaVigencia)">
                                 <option value="0">(elegir)</option>
                                 @foreach (var pr in productos)
                                 {
@@ -156,7 +170,7 @@
                         </div>
                         <div class="col-4">
                             <label class="form-label small mb-1">Mangas por turno</label>
-                            <input type="number" min="0" class="form-control" @bind="actual.MangasObjetivoTurno" />
+                            <input type="number" min="0" class="form-control" @bind="actual.MangasObjetivoTurno" @bind:event="oninput" data-testid="input-mangas" />
                         </div>
                         <div class="col-4">
                             <label class="form-label small mb-1">Bolsones por turno</label>
@@ -164,11 +178,30 @@
                         </div>
                         <div class="col-4">
                             <label class="form-label small mb-1">Min. del turno</label>
-                            <input type="number" min="1" class="form-control" @bind="actual.MinutosTurnoReferencia" />
+                            <input type="number" min="1" class="form-control" @bind="actual.MinutosTurnoReferencia" @bind:event="oninput" data-testid="input-minutos" />
                         </div>
                         <div class="col-12 form-text mt-0">
                             Vacío = sin objetivo (mangas) o no se mide (bolsones): se muestra "sin datos", nunca 0 %.
                             Los objetivos son para un turno de @actual.MinutosTurnoReferencia min; se reparten por los minutos de cada producto.
+                        </div>
+                        @{ var preview = Preview(actual); }
+                        <div class="col-12">
+                            <label class="form-label small mb-1">Velocidad de marcha esperada (m/min)</label>
+                            <div class="form-control bg-body-tertiary" aria-readonly="true" data-testid="velocidad-esperada-preview">
+                                @if (preview.MetrosPorMinuto is { } vel)
+                                {
+                                    <strong data-testid="velocidad-esperada-valor">@VelocidadEsperadaReglas.Texto(vel)</strong>
+                                    <span class="text-body-secondary ms-2 small" data-testid="velocidad-esperada-cuenta">@preview.Cuenta</span>
+                                }
+                                else
+                                {
+                                    <span class="text-warning-emphasis" data-testid="velocidad-esperada-falta">Sin calcular: @preview.Falta</span>
+                                }
+                            </div>
+                            <div class="form-text mt-0">
+                                No se edita ni se guarda: = mangas por turno × metros por manga del producto ÷ minutos del turno. Es la raya
+                                de referencia del gráfico de velocidad del tablero.
+                            </div>
                         </div>
                     </div>
                     @if (errorModal != null)
@@ -235,6 +268,23 @@
 
     private static DateOnly Hoy() => DateOnly.FromDateTime(DateTime.Today);
 
+    /// <summary>
+    /// T-1216 · Preview en vivo de la velocidad esperada con la regla compartida (VelocidadEsperadaReglas, la misma de la API);
+    /// los metros por manga salen del producto elegido. Sin producto elegido, lo dice.
+    /// </summary>
+    private VelocidadEsperada Preview(ParametroLineaProductoDto p)
+    {
+        if (p.ProductoMaestroId == 0)
+            return new VelocidadEsperada(null, "elegí el producto (de ahí salen los metros por manga)", null);
+        var producto = productos.FirstOrDefault(x => x.ProductoMaestroId == p.ProductoMaestroId);
+        // Un producto inactivo no viene en la lista: entonces valen los metros que mandó la API con la fila.
+        var metros = producto != null ? producto.MetrosPorManga : p.MetrosPorManga;
+        var r = VelocidadEsperadaReglas.Evaluar(p.MangasObjetivoTurno, metros, p.MinutosTurnoReferencia);
+        return r.Falta is { } f && f.Contains(VelocidadEsperadaReglas.FaltaMetros)
+            ? r with { Falta = f + " (cargalo en Maestros → Productos)" }
+            : r;
+    }
+
     private static string TextoVigencia(string estado) => estado switch
     {
         "VIGENTE" => "rige hoy",
@@ -280,7 +330,7 @@
         ParametroLineaProductoId = p.ParametroLineaProductoId, LineaId = p.LineaId, LineaNombre = p.LineaNombre,
         ProductoMaestroId = p.ProductoMaestroId, ProductoNombre = p.ProductoNombre, VigenteDesde = p.VigenteDesde,
         Habilitado = p.Habilitado, MangasObjetivoTurno = p.MangasObjetivoTurno, BolsonesObjetivoTurno = p.BolsonesObjetivoTurno,
-        MinutosTurnoReferencia = p.MinutosTurnoReferencia
+        MinutosTurnoReferencia = p.MinutosTurnoReferencia, MetrosPorManga = p.MetrosPorManga
     };
 
     private async Task Guardar()
