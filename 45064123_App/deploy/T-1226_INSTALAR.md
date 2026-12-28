@@ -10,7 +10,7 @@ Rama `agente-psag-conv/T-1226`, sale de **0e17af5 (lo que está en producción)*
 
 | Pieza | ¿Se reinstala? | Qué |
 |---|---|---|
-| **API** (`PSAG_Mantenimiento_API`) | **Sí** | La detención se cierra siempre que llega la parada cerrada (también con fin incierto, marcada como dudosa, y aunque el operario ya la haya declarado). Control nuevo en el job de turnos. |
+| **API** (`PSAG_Mantenimiento_API`) | **Sí** | La detención se cierra siempre que llega la parada cerrada (también con fin incierto, marcada como dudosa, y aunque el operario ya la haya declarado). Control nuevo en el job de turnos. **Segunda entrega (fin cierto)**: la cerrada que no llega al umbral igual cierra la detención que ya existía; la cerrada que llega después del corte de turno corrige la parte que contiene el fin (y deja en 0 las partes que no corresponden); al cerrar el turno, la detención cuya parada ya terminó se cierra con ese fin en vez de saltearse. |
 | **Web** | Sí (recomendado) | En *Declarar detención*, aviso "Hora de la cámara dudosa" junto al botón "Usar la de la cámara". Sin la Web nueva, todo funciona igual (sólo no se ve el aviso; el historial sí lo dice). |
 | **Servicio `PSAG_ConteoCamara`** | **No** | No cambia ni el servicio ni su `appsettings` (`C:\PSAG\ConteoCamara`). |
 | **Base de datos** | **No** | Sin script SQL (no se usó el número 49). |
@@ -19,6 +19,14 @@ Rama `agente-psag-conv/T-1226`, sale de **0e17af5 (lo que está en producción)*
 cerca del arranque: "salto en la hora de los cuadros" en el log del servicio) la API mandaba el arranque en `null` y la
 detención quedaba "parada" hasta el fin del turno. Además, si el operario la declaraba mientras seguía parada, el cierre no se
 aplicaba nunca.
+
+**Segunda entrega (fin cierto, ~50 de las 74)**: el camino normal (la cerrada llega a tiempo) cierra bien también con el T1
+abierto por el job (probado). Quedaban abiertas por tres caminos, reproducidos en tests (`CierreDetencionFinCiertoTests`):
+(a) la parada quedó guardada en `CAM_Paradas` pero el paso de las detenciones de ese lote no la cerró, y al cerrar el turno
+se la salteaba "porque ya terminó"; (b) la cerrada no llegó al umbral (umbral cambiado, o "hasta" de la en curso posterior al
+fin) y la detención nacida de la en curso no se tocaba; (c) la cerrada llegó después de que el cambio de turno cortara la
+detención: el arranque quedaba en el corte (13:00 → 447 min). Cuál fue en cada caso lo dice la consulta 6 (columna
+`Diagnostico`); hasta tenerla son **hipótesis**.
 
 **Datos viejos**: al instalar **no se toca nada de antes** (ver 2). Las 74 detenciones desde el 21/12 se tratan aparte, cuando
 decidas (consultas del punto 4).
@@ -62,6 +70,11 @@ Qué hace con cada detención de cámara sin arranque detectado:
   una línea en el historial y en el log. Idempotente: una cerrada ya no vuelve a entrar.
 - sigue en curso → sólo log (una vez por detención).
 
+Además (sin configuración, siempre): al **cerrar un turno** (job a la hora, o al abrir el siguiente), una detención de
+cámara pendiente de ese turno cuya parada ya terminó se cierra con el fin de la parada (log: `La detención DET-… seguía sin
+arranque al cerrar el turno pero su parada … ya terminó: se cierra con ese fin`). Sólo toca el turno que se está cerrando:
+al instalar no cambia nada de turnos ya cerrados.
+
 ## 3. Verificación
 
 1. En el log de la API, al arrancar:
@@ -72,7 +85,10 @@ Qué hace con cada detención de cámara sin arranque detectado:
    HH:mm:ss (DUDOSO: …)" y, en *Declarar detención*, el aviso "Hora de la cámara dudosa".
 4. Una detención declarada antes de que la máquina arranque: queda REGISTRADA con lo que declaró el operario; el historial
    dice "La detención ya estaba declarada: no cambia lo declarado".
-5. En el log, si el control tuvo que cerrar alguna: `Control de detenciones de cámara: DET-… seguía abierta y su parada … ya
+5. Segunda entrega: si en el log aparece `arranque detectado corregido`, `no corresponde, queda en 0 min`, `terminó sin
+   llegar al umbral pero ya tenía la detención` o `seguía sin arranque al cerrar el turno`, mandámelo con la hora: dice por
+   cuál de los caminos (c), (b) o (a) iba a quedar abierta.
+6. En el log, si el control tuvo que cerrar alguna: `Control de detenciones de cámara: DET-… seguía abierta y su parada … ya
    terminó a las …: se cerró con ese fin`. Si aparece seguido, avisame (quiere decir que la ingesta no la cerró).
 
 ## 4. Consultas de solo lectura (las 74)
@@ -85,9 +101,15 @@ Sólo SELECT. Mandame `T-1226_resultado.txt`. La columna `Diagnostico` separa `H
 `SIN_PARADA_CON_ESE_ID` (H2 o en curso) y `OTRA`. Para las `H1_FIN_INCIERTO` sin segundos sin señal ni alertas, buscar en el
 log del servicio ConteoCamara a esa hora: `salto en la hora de los cuadros; se descarta la ventana en curso`.
 
+**Consulta 6 (fin cierto, segunda entrega)**: una fila por parte, incluidas las que SÍ tienen arranque detectado (cortadas
+en el cambio de turno). `MinutosMostrados` = lo que se ve en pantalla. `Diagnostico`: `LLEGO_TARDE_DESPUES_DEL_CORTE` (c),
+`CERRADA_BAJO_UMBRAL` (b), `PARADA_GUARDADA_SIN_CIERRE` (a) u `OTRA`. Para (a), buscar en el log de la API a la hora de
+`LlegoLaCerrada`: `Lote de conteo por cámara rechazado`, `Error de negocio` (409 "Otro usuario modificó…") o
+`Error no manejado`, y en el servidor del servicio la carpeta `pendientes\<cámara>\rechazados`.
+
 ## 5. Vuelta atrás
 
 - Sólo apagar el control: `"ControlDetencionesCamara": { "Habilitado": false }` en `appsettings.Production.json` y reiniciar la API.
 - Todo: volver a publicar API + Web desde 0e17af5 (lo de antes) y reiniciar. No hay script que deshacer.
-- Lo que el arreglo ya escribió (arranque detectado y la línea del historial) queda: es una sugerencia para el operario, no
+- Lo que el arreglo ya escribió (arranque detectado, arranque corregido, partes en 0 y las líneas del historial) queda: es una sugerencia para el operario, no
   cambia lo declarado ni los minutos (pendiente = 0 efectivos). Insert-only: no se borra.

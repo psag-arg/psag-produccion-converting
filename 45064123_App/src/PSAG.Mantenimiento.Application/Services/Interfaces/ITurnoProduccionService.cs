@@ -66,6 +66,9 @@ public interface ITurnoProduccionService
     /// "hasta" de la parada en curso que mandó la cámara, o la hora del cierre del turno). Devuelve cuántas partes nuevas creó.
     /// T-1226: con la parada cerrada el arranque se pone SIEMPRE (con <paramref name="arranqueDudoso"/> = fin incierto queda
     /// escrito en el historial) y también en una detención ya declarada (no se toca lo declarado ni se corta en partes).
+    /// T-1226 (fin cierto): con la parada cerrada no va a la última parte sino a la que contiene el fin: si la cerrada llegó
+    /// después de un corte de turno y terminó antes, la parte cortada pasa del corte al fin real y las que empiezan después
+    /// del fin quedan en 0 min (historial; no se borran).
     /// </summary>
     Task<int> ContinuarDetencionAsync(Detencion detencion, DateTimeOffset? finParada, DateTimeOffset? arranque, DateTimeOffset ahora,
         bool arranqueDudoso = false, CancellationToken cancellationToken = default);

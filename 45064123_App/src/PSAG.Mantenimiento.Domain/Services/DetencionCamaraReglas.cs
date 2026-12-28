@@ -101,6 +101,21 @@ public static class DetencionCamaraReglas
     }
 
     /// <summary>
+    /// T-1226 (fin cierto): la parada cerrada llegó después de que el cambio de turno cortara la detención, y terminó antes
+    /// del corte. El arranque detectado pasa del corte al fin real de la parada.
+    /// </summary>
+    public static string ObservacionArranqueCorregido(DateTimeOffset finPlanta, DateTimeOffset cortePlanta) =>
+        $"La cámara cerró la parada a las {finPlanta:HH:mm:ss}, antes del corte de las {cortePlanta:HH:mm} (la parada cerrada llegó " +
+        "después del cambio de turno): el arranque detectado pasa a esa hora.";
+
+    /// <summary>
+    /// T-1226 (fin cierto): parte de una parada cortada por turno que empieza después de que la parada terminó (la cerrada
+    /// llegó tarde). No se borra (insert-only): queda en 0 min, sin arranque declarado.
+    /// </summary>
+    public static string ObservacionParteNoCorresponde(DateTimeOffset finPlanta) =>
+        $"La parada de la cámara terminó a las {finPlanta:HH:mm:ss}, antes de que empezara esta parte: no corresponde (0 min detectados).";
+
+    /// <summary>
     /// T-1226: el arranque detectado de la detención es dudoso: es el fin de su parada de cámara y la parada terminó con
     /// <see cref="ParadaCamara.FinIncierto"/>. Una parte que terminó en el corte del turno no es dudosa.
     /// </summary>

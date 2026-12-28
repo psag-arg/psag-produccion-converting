@@ -17,6 +17,9 @@
      3. Paradas cerradas que superan el umbral y no tienen detención cerrada (o no tienen detención).
      4. Detenciones cuyo id no tiene parada, con la parada más cercana de la misma cámara (pista de H2).
      5. Dos detenciones de cámara (no continuaciones) que se superponen en la misma cámara (síntoma de H2).
+     6. (28/12, segunda causa) FIN CIERTO sin declarar: cada parte que se ve más larga que su parada, incluidas las que sí
+        tienen arranque (cortadas en el cambio de turno) → Diagnostico LLEGO_TARDE_DESPUES_DEL_CORTE / CERRADA_BAJO_UMBRAL /
+        PARADA_GUARDADA_SIN_CIERRE / OTRA.
    Las horas se muestran en hora de la planta (-03:00).
    ===================================================================================================================== */
 
@@ -200,3 +203,59 @@ LEFT JOIN mnt.CAM_Camaras c ON c.CamaraId = d1.CamaraId
 WHERE d1.OrigenRegistro = 'CAMARA' AND d1.Eliminada = 0 AND d1.DetencionAnteriorId IS NULL
   AND d1.FechaHoraParada >= @Desde
 ORDER BY c.Codigo, d1.FechaHoraParada;
+
+/* ---------------------------------------------------------------------------------------------------------------------
+   6. (segunda causa, 28/12) Detenciones de cámara SIN DECLARAR cuya parada terminó con FIN CIERTO y que se ven más largas
+      que la parada (incluye las que SÍ tienen arranque detectado: cortadas por el cambio de turno). Una fila por parte.
+      Diagnostico:
+        LLEGO_TARDE_DESPUES_DEL_CORTE  la cerrada llegó (LlegoLaCerrada) después de que el cambio de turno cortó la detención:
+                                       el arranque quedó en el corte (p. ej. 13:00) y la parte del turno siguiente no
+                                       corresponde. Reproducido en CierreDetencionFinCiertoTests (test 4).
+        CERRADA_BAJO_UMBRAL            la cerrada no llegó al umbral (SuperaUmbral = 0) pero la detención existía (nació de la
+                                       en curso): no se cerraba. Mirar UmbralAlLlegar vs UmbralHoy (¿lo cambiaron?). Test 2.
+        PARADA_GUARDADA_SIN_CIERRE     la parada está en CAM_Paradas y llegó antes del fin del turno, pero la detención no
+                                       recibió el arranque: el lote se cortó después de guardar las paradas (error en el paso
+                                       de detenciones y el lote no se volvió a procesar bien). Buscar en el log de la API, a la
+                                       hora de LlegoLaCerrada, "Lote de conteo por cámara rechazado", "Error de negocio" (409
+                                       "Otro usuario modificó...") o "Error no manejado", y en el servicio la carpeta
+                                       pendientes\<cámara>\rechazados. Test 3.
+        OTRA                           ninguna de las anteriores.
+      MinutosMostrados = lo que muestran las pantallas (parada → arranque detectado, o fin del turno si no hay).
+   --------------------------------------------------------------------------------------------------------------------- */
+SELECT d.Codigo,
+       l.Nombre                                            AS Linea,
+       c.Codigo                                            AS Camara,
+       CASE WHEN d.DetencionAnteriorId IS NULL THEN 0 ELSE 1 END AS EsContinuacion,
+       (SELECT COUNT(*) FROM mnt.DET_Detenciones s WHERE s.DetencionAnteriorId = d.DetencionId) AS TieneContinuacion,
+       SWITCHOFFSET(d.FechaHoraParada, '-03:00')           AS ParadaDetencion,
+       SWITCHOFFSET(d.FechaHoraArranqueDetectada, '-03:00') AS ArranqueDetectado,
+       SWITCHOFFSET(p.FechaHoraInicio, '-03:00')           AS InicioParada,
+       SWITCHOFFSET(p.FechaHoraFin, '-03:00')              AS FinParada,
+       CAST(p.DuracionSegundos / 60.0 AS decimal(8, 1))    AS MinutosParada,
+       DATEDIFF(second, d.FechaHoraParada, COALESCE(d.FechaHoraArranqueDetectada, tp.FinReal, tp.FinProgramado)) / 60 AS MinutosMostrados,
+       p.SuperaUmbral,
+       p.UmbralSegundos                                    AS UmbralAlLlegar,
+       c.UmbralDetencionSegundos                           AS UmbralHoy,
+       SWITCHOFFSET(d.FechaHoraCreacion, '-03:00')         AS NacioLaDetencion,
+       SWITCHOFFSET(p.FechaHoraCreacion, '-03:00')         AS LlegoLaCerrada,
+       DATEDIFF(minute, p.FechaHoraFin, p.FechaHoraCreacion) AS MinutosDeAtrasoDeLaCerrada,
+       SWITCHOFFSET(tp.FinProgramado, '-03:00')            AS FinTurno,
+       SWITCHOFFSET(tp.FinReal, '-03:00')                  AS FinRealTurno,
+       tp.Estado                                           AS EstadoTurno,
+       CASE WHEN d.FechaHoraArranqueDetectada IS NOT NULL AND d.FechaHoraArranqueDetectada > p.FechaHoraFin
+                 AND p.FechaHoraCreacion >= d.FechaHoraArranqueDetectada                            THEN 'LLEGO_TARDE_DESPUES_DEL_CORTE'
+            WHEN d.FechaHoraParada >= p.FechaHoraFin                                                THEN 'LLEGO_TARDE_DESPUES_DEL_CORTE'
+            WHEN d.FechaHoraArranqueDetectada IS NULL AND p.SuperaUmbral = 0                        THEN 'CERRADA_BAJO_UMBRAL'
+            WHEN d.FechaHoraArranqueDetectada IS NULL AND p.FechaHoraCreacion < tp.FinProgramado    THEN 'PARADA_GUARDADA_SIN_CIERRE'
+            ELSE 'OTRA' END                                AS Diagnostico
+FROM mnt.DET_Detenciones d
+JOIN mnt.ABM_Lineas l ON l.LineaId = d.LineaId
+LEFT JOIN mnt.CAM_Camaras c ON c.CamaraId = d.CamaraId
+JOIN mnt.CAM_Paradas p ON p.IdentificadorExterno = LEFT(d.IdentificadorParadaCamara, CHARINDEX('#', d.IdentificadorParadaCamara + '#') - 1)
+LEFT JOIN mnt.PRD_TurnosProduccion tp ON tp.TurnoProduccionId = d.TurnoProduccionId
+WHERE d.OrigenRegistro = 'CAMARA' AND d.Eliminada = 0
+  AND d.FechaHoraParada >= @Desde
+  AND d.EstadoActual = 'PENDIENTE_JUSTIFICACION'
+  AND p.FechaHoraFin IS NOT NULL AND p.FinIncierto = 0
+  AND (d.FechaHoraArranqueDetectada IS NULL OR d.FechaHoraArranqueDetectada > p.FechaHoraFin OR d.FechaHoraParada >= p.FechaHoraFin)
+ORDER BY l.Nombre, p.FechaHoraInicio, d.FechaHoraParada;

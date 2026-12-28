@@ -1279,12 +1279,23 @@ public class TurnoProduccionService : ITurnoProduccionService
         var abiertas = await _unitOfWork.Detenciones.GetPendientesAbiertasDeCamaraAsync([cerrado.TurnoProduccionId], cancellationToken);
         if (abiertas.Count == 0)
             return 0;
-        // Las paradas que ya llegaron cerradas (CAM_Paradas) no siguen: terminaron (la del fin incierto no trae arranque).
-        var terminadas = await _unitOfWork.ParadasCamara.GetIdentificadoresExistentesAsync(
-            abiertas.Select(d => RaizParada(d.IdentificadorParadaCamara)).OfType<string>().ToList(), cancellationToken);
+        // Las paradas que ya llegaron cerradas (CAM_Paradas) no siguen: terminaron. T-1226: y su detención se cierra acá con el
+        // fin de la parada (antes se salteaba y quedaba sin arranque: "seguía parada" hasta el fin del turno). Pasa si la
+        // parada se guardó pero el paso de las detenciones del lote no la cerró (lote cortado a mitad, rechazado después).
+        var terminadas = (await _unitOfWork.ParadasCamara.GetPorIdentificadoresAsync(
+                abiertas.Select(d => RaizParada(d.IdentificadorParadaCamara)).OfType<string>().ToList(), cancellationToken))
+            .GroupBy(p => p.IdentificadorExterno, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         var partes = 0;
-        foreach (var d in abiertas.Where(d => RaizParada(d.IdentificadorParadaCamara) is not { } raiz || !terminadas.Contains(raiz)))
+        foreach (var d in abiertas)
         {
+            if (RaizParada(d.IdentificadorParadaCamara) is { } raiz && terminadas.TryGetValue(raiz, out var parada))
+            {
+                _logger.LogWarning("La detención {Codigo} seguía sin arranque al cerrar el turno pero su parada {Parada} ya terminó: se cierra con ese fin",
+                    d.Codigo, raiz);
+                partes += await ContinuarDetencionAsync(d, parada.FechaHoraFin, parada.FechaHoraFin, ahora, parada.FinIncierto, cancellationToken);
+                continue;
+            }
             // Sólo si la cámara siguió mandando datos hasta cerca del fin del turno: una parada "abierta" de una cámara que
             // dejó de mandar no se arrastra de turno en turno (la alerta SIN_DATOS ya avisa).
             var camara = d.CamaraId is { } cid ? await _unitOfWork.Camaras.GetByIdAsync(cid, cancellationToken) : null;
@@ -1303,14 +1314,60 @@ public class TurnoProduccionService : ITurnoProduccionService
         Detencion detencion, DateTimeOffset? finParada, DateTimeOffset? arranque, DateTimeOffset ahora,
         bool arranqueDudoso = false, CancellationToken cancellationToken = default)
     {
-        // La última parte de la cadena (si ya se cortó antes).
+        // La última parte de la cadena (si ya se cortó antes). T-1226: con la parada cerrada, la parte que contiene su fin: si la
+        // cerrada llegó después de que el cambio de turno cortara la detención, el fin puede ser anterior al corte (antes iba a
+        // la última parte y la primera quedaba "parada" hasta el corte: 447 min en vez de 10). Las partes que empiezan después
+        // del fin no corresponden.
         var parte = detencion;
-        while (await _unitOfWork.Detenciones.GetContinuacionAsync(parte.DetencionId, cancellationToken) is { } siguiente)
-            parte = siguiente;
+        var posteriores = new List<Detencion>();
+        if (finParada is { } finConocido)
+        {
+            while (parte.DetencionAnteriorId is { } anteriorId
+                   && await _unitOfWork.Detenciones.GetByIdAsync(anteriorId, cancellationToken) is { } anterior)
+                parte = anterior;
+            while (await _unitOfWork.Detenciones.GetContinuacionAsync(parte.DetencionId, cancellationToken) is { FechaHoraParada: { } inicioSiguiente } siguiente
+                   && inicioSiguiente < finConocido)
+                parte = siguiente;
+            for (var p = parte; await _unitOfWork.Detenciones.GetContinuacionAsync(p.DetencionId, cancellationToken) is { } otra; p = otra)
+                posteriores.Add(otra);
+        }
+        else
+        {
+            while (await _unitOfWork.Detenciones.GetContinuacionAsync(parte.DetencionId, cancellationToken) is { } siguiente)
+                parte = siguiente;
+        }
 
         var creadas = 0;
         await EnTransaccionAsync(async () =>
         {
+            if (finParada is { } finReal && parte.OrigenRegistro == OrigenRegistroDetencion.CAMARA
+                && parte.FechaHoraArranqueDetectada is { } cortado && cortado > finReal
+                && parte.FechaHoraParada is { } inicioParte && inicioParte < finReal)
+            {
+                // Cortada por el cambio de turno antes de que llegara la cerrada, que terminó antes del corte.
+                parte.FechaHoraArranqueDetectada = arranque ?? finReal;
+                parte.ModificadoPorUsuarioId = DetencionCamaraReglas.UsuarioSistemaCamara;
+                AgregarObservacionCamara(parte, DetencionCamaraReglas.ObservacionArranqueCorregido(
+                    HoraPlanta.En(finReal, _zonaPlanta)!.Value, HoraPlanta.En(cortado, _zonaPlanta)!.Value));
+                if (arranqueDudoso)
+                    AgregarObservacionCamara(parte, DetencionCamaraReglas.ObservacionArranqueDetectado(
+                        HoraPlanta.En(arranque ?? finReal, _zonaPlanta)!.Value, true, yaDeclarada: false)!);
+                _logger.LogWarning("Detención {Codigo}: la parada terminó a las {Fin:HH:mm:ss}, antes del corte {Corte:HH:mm}: arranque detectado corregido",
+                    parte.Codigo, HoraPlanta.En(finReal, _zonaPlanta), HoraPlanta.En(cortado, _zonaPlanta));
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+            }
+            foreach (var sobra in posteriores.Where(p => p.OrigenRegistro == OrigenRegistroDetencion.CAMARA && p.EsPendienteDeclaracion
+                                                          && p.FechaHoraParada is { } inicio && p.FechaHoraArranqueDetectada != inicio))
+            {
+                // Empieza después del fin de la parada: 0 min detectados (no se borra: insert-only).
+                sobra.FechaHoraArranqueDetectada = sobra.FechaHoraParada;
+                sobra.ModificadoPorUsuarioId = DetencionCamaraReglas.UsuarioSistemaCamara;
+                AgregarObservacionCamara(sobra, DetencionCamaraReglas.ObservacionParteNoCorresponde(HoraPlanta.En(finParada!.Value, _zonaPlanta)!.Value));
+                _logger.LogWarning("Detención {Codigo}: empieza después del fin de su parada ({Fin:HH:mm:ss}): no corresponde, queda en 0 min",
+                    sobra.Codigo, HoraPlanta.En(finParada, _zonaPlanta));
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+            }
+
             while (parte.OrigenRegistro == OrigenRegistroDetencion.CAMARA
                    && parte.FechaHoraArranqueDetectada == null && parte.FechaHoraParada is { } desde)
             {
@@ -1373,18 +1430,22 @@ public class TurnoProduccionService : ITurnoProduccionService
         var observacion = DetencionCamaraReglas.ObservacionArranqueDetectado(
             HoraPlanta.En(arranque, _zonaPlanta)!.Value, dudoso, yaDeclarada: !parte.EsPendienteDeclaracion);
         if (observacion != null)
-            parte.HistorialEstados.Add(new DetencionEstadoHistorial
-            {
-                EstadoAnterior = parte.EstadoActual,
-                EstadoNuevo = parte.EstadoActual,
-                FechaHora = _ahora(),
-                UsuarioId = DetencionCamaraReglas.UsuarioSistemaCamara,
-                Observacion = observacion,
-                OrigenAccion = "CAMARA"
-            });
+            AgregarObservacionCamara(parte, observacion);
         if (dudoso)
             _logger.LogWarning("Detención {Codigo}: arranque detectado {Arranque:HH:mm:ss} con fin incierto (dudoso)", parte.Codigo, HoraPlanta.En(arranque, _zonaPlanta));
     }
+
+    /// <summary>Línea en el historial de la detención, sin cambio de estado (insert-only).</summary>
+    private void AgregarObservacionCamara(Detencion detencion, string observacion) =>
+        detencion.HistorialEstados.Add(new DetencionEstadoHistorial
+        {
+            EstadoAnterior = detencion.EstadoActual,
+            EstadoNuevo = detencion.EstadoActual,
+            FechaHora = _ahora(),
+            UsuarioId = DetencionCamaraReglas.UsuarioSistemaCamara,
+            Observacion = observacion,
+            OrigenAccion = "CAMARA"
+        });
 
     private async Task<Detencion> NuevaParteAsync(Detencion anterior, TurnoProduccion turno, DateTimeOffset desde, CancellationToken cancellationToken)
     {

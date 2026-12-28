@@ -251,13 +251,36 @@ public class ConteoCamaraService : IConteoCamaraService
         var candidatas = new Dictionary<string, (DateTimeOffset Inicio, DateTimeOffset? Fin, DateTimeOffset? Arranque, DateTimeOffset Hasta, bool InicioIncierto, bool FinIncierto)>(StringComparer.Ordinal);
         foreach (var p in enCurso.Where(p => DetencionCamaraReglas.SuperaUmbral(p.Inicio, p.Hasta, umbral)))
             candidatas[p.IdentificadorExterno.Trim()] = (p.Inicio, null, null, p.Hasta, p.InicioIncierto, false);
-        foreach (var p in cerradas.Where(p => DetencionCamaraReglas.SuperaUmbral(p.Inicio, p.Fin, umbral)))
-            candidatas[p.IdentificadorExterno.Trim()] = (p.Inicio, p.Fin, p.Fin, p.Fin, p.InicioIncierto, p.FinIncierto);
-        if (candidatas.Count == 0)
+        // T-1226 (fin cierto): una cerrada que NO llega al umbral no crea detención, pero si ya había una (nacida de la en
+        // curso: el umbral cambió en Maestros entre las dos, o la en curso informó un "hasta" posterior al fin), igual la
+        // cierra. Antes quedaba fuera y la detención "seguía parada" hasta el fin del turno. Gana sobre la en curso del lote.
+        var soloCierre = new Dictionary<string, (DateTimeOffset Fin, bool FinIncierto)>(StringComparer.Ordinal);
+        foreach (var p in cerradas)
+        {
+            var id = p.IdentificadorExterno.Trim();
+            if (DetencionCamaraReglas.SuperaUmbral(p.Inicio, p.Fin, umbral))
+                candidatas[id] = (p.Inicio, p.Fin, p.Fin, p.Fin, p.InicioIncierto, p.FinIncierto);
+            else
+            {
+                candidatas.Remove(id);
+                soloCierre[id] = (p.Fin, p.FinIncierto);
+            }
+        }
+        if (candidatas.Count == 0 && soloCierre.Count == 0)
             return;
 
-        var existentes = (await _unitOfWork.Detenciones.GetPorParadasCamaraAsync(candidatas.Keys.ToList(), cancellationToken))
+        var existentes = (await _unitOfWork.Detenciones.GetPorParadasCamaraAsync(candidatas.Keys.Concat(soloCierre.Keys).ToList(), cancellationToken))
             .ToDictionary(d => d.IdentificadorParadaCamara!, StringComparer.Ordinal);
+
+        foreach (var (id, c) in soloCierre)
+        {
+            if (!existentes.TryGetValue(id, out var existente))
+                continue;
+            respuesta.DetencionesExistentes++;
+            _logger.LogWarning("La parada {Id} de la cámara {Camara} terminó sin llegar al umbral pero ya tenía la detención {Codigo}: se cierra con su fin",
+                id, camara.Codigo, existente.Codigo);
+            await _turnosProduccion.ContinuarDetencionAsync(existente, c.Fin, c.Fin, c.Fin, c.FinIncierto, cancellationToken);
+        }
 
         foreach (var (id, c) in candidatas.OrderBy(c => c.Value.Inicio))
         {

@@ -322,6 +322,11 @@ Validar un cambio de parámetros con video grabado (en la PC de desarrollo, no e
    `CAM_Paradas.FinIncierto`), y también si el operario ya la declaró (no cambia lo declarado). Control: el job de
    turnos cierra las que hayan quedado abiertas con su parada ya cerrada y avisa en el log de las en curso sin novedades
    (`ControlDetencionesCamara`, ver `deploy/T-1226_INSTALAR.md`).
+   **T-1226 (fin cierto)**: la cerrada que no llega al umbral no crea detención, pero si ya existía (nació de la en curso)
+   la cierra; si la cerrada llega después de que el cambio de turno cortó la detención, el arranque va a la parte cuyo turno
+   contiene el fin (la cortada en el corte pasa al fin real) y las partes que empiezan después del fin quedan en 0 min con una
+   línea en el historial (no se borran); al cerrar el turno, una pendiente cuya parada ya está en `CAM_Paradas` se cierra con
+   ese fin (antes se salteaba y quedaba "parada" hasta el fin del turno).
 5. Todas las paradas quedan en `mnt.CAM_Paradas`, micro y grandes, con el umbral efectivo de ese momento
    (`UmbralSegundos`) y la marca `SuperaUmbral` (T-784; columnas creadas por el script 31 de T-798). Es un snapshot: si después cambia el umbral, la
    marca no cambia. Las que no llegan al umbral son **microparadas**: no crean detención ni se le piden declarar.
