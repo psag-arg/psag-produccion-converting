@@ -316,6 +316,12 @@ Validar un cambio de parámetros con video grabado (en la PC de desarrollo, no e
    misma parada cerrada no la duplican; una detención eliminada no se vuelve a crear.
 4. Cuando la máquina arranca, la parada cerrada guarda el arranque visto en `FechaHoraArranqueDetectada`. Es **sólo
    una sugerencia**: la hora de arranque la declara el operador (botón "Usar la de la cámara").
+   **T-1226**: se guarda **siempre** que llega la parada cerrada: también con `FinIncierto` (corte, imagen congelada o
+   re-anclado del reloj de los cuadros cerca del arranque; antes quedaba vacío y la detención "seguía parada" hasta el
+   fin del turno), y entonces queda **dudosa** (línea en el historial; aviso en *Declarar detención*, calculado desde
+   `CAM_Paradas.FinIncierto`), y también si el operario ya la declaró (no cambia lo declarado). Control: el job de
+   turnos cierra las que hayan quedado abiertas con su parada ya cerrada y avisa en el log de las en curso sin novedades
+   (`ControlDetencionesCamara`, ver `deploy/T-1226_INSTALAR.md`).
 5. Todas las paradas quedan en `mnt.CAM_Paradas`, micro y grandes, con el umbral efectivo de ese momento
    (`UmbralSegundos`) y la marca `SuperaUmbral` (T-784; columnas creadas por el script 31 de T-798). Es un snapshot: si después cambia el umbral, la
    marca no cambia. Las que no llegan al umbral son **microparadas**: no crean detención ni se le piden declarar.

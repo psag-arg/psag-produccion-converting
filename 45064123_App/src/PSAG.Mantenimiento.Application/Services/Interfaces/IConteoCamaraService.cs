@@ -23,6 +23,16 @@ public interface IConteoCamaraService
     /// </summary>
     Task<int> VigilarSinDatosAsync(DateTimeOffset ahora, int minutosSinDatos, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Job (T-1226): control de detenciones de cámara sin arranque detectado con hora de parada en las últimas
+    /// <see cref="ControlDetencionesCamaraOpciones.HorasAtras"/> horas. Si su parada ya está cerrada en CAM_Paradas y llegó
+    /// desde <paramref name="desdeLlegada"/>, la cierra con ese fin (dudosa si FinIncierto), igual que la ingesta; idempotente
+    /// (una cerrada ya no vuelve a entrar) y con log de cada cierre. Las que siguen en curso sin novedades sólo se devuelven
+    /// para avisar (no se inventa un fin).
+    /// </summary>
+    Task<ResultadoControlDetencionesCamara> ControlarDetencionesAbiertasAsync(
+        DateTimeOffset ahora, ControlDetencionesCamaraOpciones opciones, DateTimeOffset desdeLlegada, CancellationToken cancellationToken = default);
+
     /// <summary>Alertas de cámara abiertas y las cerradas en las últimas horas.</summary>
     Task<IReadOnlyList<AlertaCamaraDto>> ObtenerAlertasAsync(int? lineaId, int horas = 24, CancellationToken cancellationToken = default);
 }

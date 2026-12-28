@@ -1294,13 +1294,14 @@ public class TurnoProduccionService : ITurnoProduccionService
                     d.Codigo, camara.Codigo, ultimo);
                 continue;
             }
-            partes += await ContinuarDetencionAsync(d, null, null, ahora, cancellationToken);
+            partes += await ContinuarDetencionAsync(d, null, null, ahora, false, cancellationToken);
         }
         return partes;
     }
 
     public async Task<int> ContinuarDetencionAsync(
-        Detencion detencion, DateTimeOffset? finParada, DateTimeOffset? arranque, DateTimeOffset ahora, CancellationToken cancellationToken = default)
+        Detencion detencion, DateTimeOffset? finParada, DateTimeOffset? arranque, DateTimeOffset ahora,
+        bool arranqueDudoso = false, CancellationToken cancellationToken = default)
     {
         // La última parte de la cadena (si ya se cortó antes).
         var parte = detencion;
@@ -1310,7 +1311,7 @@ public class TurnoProduccionService : ITurnoProduccionService
         var creadas = 0;
         await EnTransaccionAsync(async () =>
         {
-            while (parte.EsPendienteDeclaracion && parte.OrigenRegistro == OrigenRegistroDetencion.CAMARA
+            while (parte.OrigenRegistro == OrigenRegistroDetencion.CAMARA
                    && parte.FechaHoraArranqueDetectada == null && parte.FechaHoraParada is { } desde)
             {
                 var turno = await _unitOfWork.TurnosProduccion.GetByIdAsync(parte.TurnoProduccionId, cancellationToken);
@@ -1319,9 +1320,22 @@ public class TurnoProduccionService : ITurnoProduccionService
                 var corte = turno.FinProgramado;
                 if (finParada is { } fin && fin <= corte)
                 {
-                    // Terminó dentro de este turno: el arranque (sugerencia) va a esta parte.
-                    parte.FechaHoraArranqueDetectada = arranque;
+                    // Terminó dentro de este turno: el arranque (sugerencia) va a esta parte. T-1226: SIEMPRE que llega la
+                    // parada cerrada, también con fin incierto (antes quedaba null y la detención "seguía parada" hasta el
+                    // fin del turno) y aunque el operario ya la haya declarado (no se toca lo declarado).
+                    CerrarConArranque(parte, arranque ?? fin, arranqueDudoso);
                     await _unitOfWork.SaveChangesAsync(cancellationToken);
+                    break;
+                }
+                if (!parte.EsPendienteDeclaracion)
+                {
+                    // Ya declarada (D.13: cada parte la declara su operario): no se corta en partes. Si la parada terminó
+                    // después del fin de su turno, el arranque detectado de esta parte es el corte.
+                    if (finParada != null)
+                    {
+                        CerrarConArranque(parte, corte, false);
+                        await _unitOfWork.SaveChangesAsync(cancellationToken);
+                    }
                     break;
                 }
                 if (finParada == null && (ahora < corte || turno.EstaAbierto))
@@ -1346,6 +1360,30 @@ public class TurnoProduccionService : ITurnoProduccionService
             return true;
         }, cancellationToken);
         return creadas;
+    }
+
+    /// <summary>
+    /// T-1226: pone el arranque detectado de la parte. Si el fin de la parada es incierto (la cámara perdió, congeló o
+    /// re-ancló el video cerca del arranque) o la detención ya estaba declarada, lo deja escrito en el historial
+    /// (sin cambio de estado; insert-only). No toca la hora de arranque declarada ni los minutos.
+    /// </summary>
+    private void CerrarConArranque(Detencion parte, DateTimeOffset arranque, bool dudoso)
+    {
+        parte.FechaHoraArranqueDetectada = arranque;
+        var observacion = DetencionCamaraReglas.ObservacionArranqueDetectado(
+            HoraPlanta.En(arranque, _zonaPlanta)!.Value, dudoso, yaDeclarada: !parte.EsPendienteDeclaracion);
+        if (observacion != null)
+            parte.HistorialEstados.Add(new DetencionEstadoHistorial
+            {
+                EstadoAnterior = parte.EstadoActual,
+                EstadoNuevo = parte.EstadoActual,
+                FechaHora = _ahora(),
+                UsuarioId = DetencionCamaraReglas.UsuarioSistemaCamara,
+                Observacion = observacion,
+                OrigenAccion = "CAMARA"
+            });
+        if (dudoso)
+            _logger.LogWarning("Detención {Codigo}: arranque detectado {Arranque:HH:mm:ss} con fin incierto (dudoso)", parte.Codigo, HoraPlanta.En(arranque, _zonaPlanta));
     }
 
     private async Task<Detencion> NuevaParteAsync(Detencion anterior, TurnoProduccion turno, DateTimeOffset desde, CancellationToken cancellationToken)

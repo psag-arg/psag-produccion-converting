@@ -531,4 +531,15 @@ public class DetencionRepository : RepositoryBase<Detencion>, IDetencionReposito
                         && d.FechaHoraParada != null)
             .ToListAsync(cancellationToken);
     }
+
+    public async Task<IReadOnlyList<Detencion>> GetAbiertasDeCamaraAsync(DateTimeOffset paradaDesde, CancellationToken cancellationToken = default)
+    {
+        var abiertas = await _dbSet
+            .Where(d => d.OrigenRegistro == OrigenRegistroDetencion.CAMARA
+                        && d.FechaHoraArranqueDetectada == null
+                        && d.FechaHoraParada != null
+                        && d.IdentificadorParadaCamara != null)
+            .ToListAsync(cancellationToken);
+        return abiertas.Where(d => d.FechaHoraParada >= paradaDesde).OrderBy(d => d.FechaHoraParada).ToList();
+    }
 }

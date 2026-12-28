@@ -244,13 +244,15 @@ public class ConteoCamaraService : IConteoCamaraService
         IngestaConteoCamaraRespuesta respuesta, CancellationToken cancellationToken)
     {
         var umbral = DetencionCamaraReglas.UmbralSegundos(camara);
-        // Fin: el de la parada cerrada (null si sigue). Arranque: la sugerencia para el operador (null si el fin es incierto).
+        // Fin: el de la parada cerrada (null si sigue). Arranque: la sugerencia para el operador. T-1226: también con fin
+        // incierto (antes quedaba null y la detención no se cerraba nunca: "seguía parada" hasta el fin del turno); en ese
+        // caso queda marcada como dudosa (FinIncierto, historial).
         // Hasta: hasta cuándo se sabe que estuvo parada (el "hasta" de la parada en curso; el fin de la cerrada).
-        var candidatas = new Dictionary<string, (DateTimeOffset Inicio, DateTimeOffset? Fin, DateTimeOffset? Arranque, DateTimeOffset Hasta, bool InicioIncierto)>(StringComparer.Ordinal);
+        var candidatas = new Dictionary<string, (DateTimeOffset Inicio, DateTimeOffset? Fin, DateTimeOffset? Arranque, DateTimeOffset Hasta, bool InicioIncierto, bool FinIncierto)>(StringComparer.Ordinal);
         foreach (var p in enCurso.Where(p => DetencionCamaraReglas.SuperaUmbral(p.Inicio, p.Hasta, umbral)))
-            candidatas[p.IdentificadorExterno.Trim()] = (p.Inicio, null, null, p.Hasta, p.InicioIncierto);
+            candidatas[p.IdentificadorExterno.Trim()] = (p.Inicio, null, null, p.Hasta, p.InicioIncierto, false);
         foreach (var p in cerradas.Where(p => DetencionCamaraReglas.SuperaUmbral(p.Inicio, p.Fin, umbral)))
-            candidatas[p.IdentificadorExterno.Trim()] = (p.Inicio, p.Fin, p.FinIncierto ? null : p.Fin, p.Fin, p.InicioIncierto);
+            candidatas[p.IdentificadorExterno.Trim()] = (p.Inicio, p.Fin, p.Fin, p.Fin, p.InicioIncierto, p.FinIncierto);
         if (candidatas.Count == 0)
             return;
 
@@ -264,7 +266,7 @@ public class ConteoCamaraService : IConteoCamaraService
                 respuesta.DetencionesExistentes++;
                 // Turno automático (D.12): el arranque (sugerencia para el operador; no toca FechaHoraArranque ni los minutos)
                 // va a la ÚLTIMA parte de la parada; si cruzó el fin del turno, se corta y sigue en el turno siguiente.
-                await _turnosProduccion.ContinuarDetencionAsync(existente, c.Fin, c.Arranque, c.Hasta, cancellationToken);
+                await _turnosProduccion.ContinuarDetencionAsync(existente, c.Fin, c.Arranque, c.Hasta, c.FinIncierto, cancellationToken);
                 continue;
             }
 
@@ -319,7 +321,7 @@ public class ConteoCamaraService : IConteoCamaraService
             respuesta.DetencionesCreadas++;
             // Turno automático (D.12): si la parada ya abarca el fin del turno (llegó tarde), se corta en partes por turno;
             // si no, el arranque detectado queda en esta.
-            respuesta.DetencionesCreadas += await _turnosProduccion.ContinuarDetencionAsync(detencion, c.Fin, c.Arranque, c.Hasta, cancellationToken);
+            respuesta.DetencionesCreadas += await _turnosProduccion.ContinuarDetencionAsync(detencion, c.Fin, c.Arranque, c.Hasta, c.FinIncierto, cancellationToken);
             _logger.LogInformation("Detención automática {Codigo} creada por la cámara {Camara} (parada desde {Inicio:HH:mm:ss})",
                 detencion.Codigo, camara.Codigo, inicioPlanta);
         }
@@ -439,6 +441,69 @@ public class ConteoCamaraService : IConteoCamaraService
         if (nuevas > 0)
             await _unitOfWork.SaveChangesAsync(cancellationToken);
         return nuevas;
+    }
+
+    // ===================== Control de detenciones abiertas (job, T-1226) =====================
+
+    public async Task<ResultadoControlDetencionesCamara> ControlarDetencionesAbiertasAsync(
+        DateTimeOffset ahora, ControlDetencionesCamaraOpciones opciones, DateTimeOffset desdeLlegada, CancellationToken cancellationToken = default)
+    {
+        var abiertas = await _unitOfWork.Detenciones.GetAbiertasDeCamaraAsync(ahora.AddHours(-Math.Max(1, opciones.HorasAtras)), cancellationToken);
+        if (abiertas.Count == 0)
+            return ResultadoControlDetencionesCamara.Vacio;
+
+        var raices = abiertas.Select(d => TurnoProduccionService.RaizParada(d.IdentificadorParadaCamara)!).Distinct(StringComparer.Ordinal).ToList();
+        var paradas = (await _unitOfWork.ParadasCamara.GetPorIdentificadoresAsync(raices, cancellationToken))
+            .GroupBy(p => p.IdentificadorExterno, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        var minutosSinActualizar = Math.Max(1, opciones.MinutosSinActualizar);
+        var camaras = new Dictionary<int, Camara?>();
+        int cerradas = 0, dudosas = 0;
+        var avisos = new List<AvisoDetencionCamara>();
+
+        foreach (var d in abiertas)
+        {
+            var raiz = TurnoProduccionService.RaizParada(d.IdentificadorParadaCamara)!;
+            if (paradas.TryGetValue(raiz, out var parada))
+            {
+                // La parada ya terminó. Sólo si llegó desde la instalación (o desde lo que se configuró): lo de antes no se toca.
+                if (parada.FechaHoraCreacion < desdeLlegada)
+                    continue;
+                await _turnosProduccion.ContinuarDetencionAsync(d, parada.FechaHoraFin, parada.FechaHoraFin, parada.FechaHoraFin,
+                    parada.FinIncierto, cancellationToken);
+                if (d.FechaHoraArranqueDetectada == null)
+                    continue;   // no se pudo (sin turno): queda para la vuelta siguiente
+                cerradas++;
+                if (parada.FinIncierto) dudosas++;
+                _logger.LogWarning(
+                    "Control de detenciones de cámara: {Codigo} seguía abierta y su parada {Parada} ya terminó a las {Fin:HH:mm:ss}{Dudoso}: se cerró con ese fin",
+                    d.Codigo, raiz, HoraPlanta.En(parada.FechaHoraFin, _zonaPlanta), parada.FinIncierto ? " (fin incierto: DUDOSO)" : "");
+                continue;
+            }
+
+            // Sigue en curso: sólo avisar si no se actualiza (no se inventa un fin).
+            if (d.FechaHoraParada is not { } inicio || (ahora - inicio).TotalMinutes < minutosSinActualizar || d.CamaraId is not { } camaraId)
+                continue;
+            if (!camaras.TryGetValue(camaraId, out var camara))
+                camaras[camaraId] = camara = await _unitOfWork.Camaras.GetByIdAsync(camaraId, cancellationToken);
+            string? motivo = null;
+            if (camara?.UltimoDatoRecibido is not { } ultimo || (ahora - ultimo).TotalMinutes > minutosSinActualizar)
+                motivo = camara?.UltimoDatoRecibido is { } u
+                    ? $"la cámara {camara.Codigo} no manda datos desde las {HoraPlanta.En(u, _zonaPlanta):HH:mm}"
+                    : "la cámara no mandó datos";
+            else
+            {
+                var minutos = await _unitOfWork.ConteosCamaraMinuto.GetMinutosAsync([camaraId], inicio, ahora, cancellationToken);
+                // Minutos con la línea en marcha (todos los carriles al menos medio minuto).
+                var enMarcha = minutos.GroupBy(m => m.Minuto).Count(g => g.Min(m => m.SegundosMarcha) >= 30);
+                if (enMarcha >= minutosSinActualizar)
+                    motivo = $"la cámara {camara.Codigo} vio {enMarcha} min de marcha desde la parada y no llegó la parada cerrada";
+            }
+            if (motivo != null)
+                avisos.Add(new AvisoDetencionCamara(d.DetencionId, d.Codigo,
+                    $"parada desde las {HoraPlanta.En(inicio, _zonaPlanta):HH:mm:ss} sin novedades: {motivo}. No se cierra sola (no se inventa el fin)."));
+        }
+        return new ResultadoControlDetencionesCamara(cerradas, dudosas, avisos);
     }
 
     private static Result<IngestaConteoCamaraRespuesta> Fallo(string mensaje) =>

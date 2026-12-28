@@ -66,6 +66,9 @@ public interface IParadaCamaraRepository : IRepository<ParadaCamara>
 {
     Task<HashSet<string>> GetIdentificadoresExistentesAsync(IReadOnlyCollection<string> identificadores, CancellationToken cancellationToken = default);
 
+    /// <summary>T-1226: paradas con esos identificadores externos. Sólo lectura.</summary>
+    Task<IReadOnlyList<ParadaCamara>> GetPorIdentificadoresAsync(IReadOnlyCollection<string> identificadores, CancellationToken cancellationToken = default);
+
     /// <summary>Paradas que empiezan en [desde, hasta) de las cámaras de la línea (o de todas), de la más reciente a la más vieja, con cámara (y su línea) y turno de producción. Sólo lectura.</summary>
     Task<IReadOnlyList<ParadaCamara>> GetRangoAsync(
         DateTimeOffset desde, DateTimeOffset hasta, int? lineaId = null, CancellationToken cancellationToken = default);

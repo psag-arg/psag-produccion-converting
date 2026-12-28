@@ -84,6 +84,30 @@ public static class DetencionCamaraReglas
         (inicioIncierto ? " (la cámara arrancó con la máquina parada: pudo empezar antes)." : ".");
 
     /// <summary>
+    /// T-1226: observación del historial cuando la cámara cierra la detención (pone el arranque detectado). Sólo si hay
+    /// algo que avisar: el fin de la parada es incierto (la cámara perdió, congeló o re-ancló el video cerca del arranque:
+    /// la hora es la última que vio parada) o la detención ya estaba declarada (lo declarado no cambia). Null si no.
+    /// </summary>
+    public static string? ObservacionArranqueDetectado(DateTimeOffset arranquePlanta, bool dudoso, bool yaDeclarada)
+    {
+        if (!dudoso && !yaDeclarada)
+            return null;
+        var texto = $"La cámara cerró la parada: arranque detectado a las {arranquePlanta:HH:mm:ss}";
+        if (dudoso)
+            texto += " (DUDOSO: la cámara perdió o re-ancló el video cerca del arranque; es la última hora que la vio parada)";
+        if (yaDeclarada)
+            texto += ". La detención ya estaba declarada: no cambia lo declarado";
+        return texto + ".";
+    }
+
+    /// <summary>
+    /// T-1226: el arranque detectado de la detención es dudoso: es el fin de su parada de cámara y la parada terminó con
+    /// <see cref="ParadaCamara.FinIncierto"/>. Una parte que terminó en el corte del turno no es dudosa.
+    /// </summary>
+    public static bool EsArranqueDudoso(Detencion detencion, ParadaCamara? parada) =>
+        parada is { FinIncierto: true } p && detencion.FechaHoraArranqueDetectada is { } a && a == p.FechaHoraFin;
+
+    /// <summary>
     /// Motivo por el que la declaración no se puede guardar, o null. Mismas exigencias que una detención manual
     /// (descripción obligatoria, minutos positivos) más la hora de arranque, que tiene que ser posterior a la parada
     /// y no futura.

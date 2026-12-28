@@ -139,6 +139,15 @@ public class ParadaCamaraRepository : RepositoryBase<ParadaCamara>, IParadaCamar
         return existentes.ToHashSet(StringComparer.Ordinal);
     }
 
+    public async Task<IReadOnlyList<ParadaCamara>> GetPorIdentificadoresAsync(IReadOnlyCollection<string> identificadores, CancellationToken cancellationToken = default)
+    {
+        var resultado = new List<ParadaCamara>();
+        // En tandas: SQL Server admite hasta 2100 parámetros por consulta.
+        foreach (var tanda in identificadores.Distinct(StringComparer.Ordinal).Chunk(500))
+            resultado.AddRange(await _dbSet.AsNoTracking().Where(p => tanda.Contains(p.IdentificadorExterno)).ToListAsync(cancellationToken));
+        return resultado;
+    }
+
     public async Task<IReadOnlyList<ParadaCamara>> GetRangoAsync(
         DateTimeOffset desde, DateTimeOffset hasta, int? lineaId = null, CancellationToken cancellationToken = default)
     {

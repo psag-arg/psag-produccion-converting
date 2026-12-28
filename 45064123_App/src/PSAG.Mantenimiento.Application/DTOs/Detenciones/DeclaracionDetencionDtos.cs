@@ -16,6 +16,12 @@ public class DeclaracionDetencionDto
     /// <summary>Arranque que vio la cámara: sugerencia, no es la hora declarada.</summary>
     public DateTimeOffset? FechaHoraArranqueDetectada { get; set; }
 
+    /// <summary>
+    /// T-1226: el arranque detectado es dudoso: la parada de cámara terminó con fin incierto (se perdió, congeló o re-ancló
+    /// el video cerca del arranque). Calculado desde CAM_Paradas.FinIncierto (sin columna nueva).
+    /// </summary>
+    public bool ArranqueDetectadoDudoso { get; set; }
+
     public string OrigenRegistro { get; set; } = string.Empty;
     public string? CamaraCodigo { get; set; }
     public string? CamaraNombre { get; set; }

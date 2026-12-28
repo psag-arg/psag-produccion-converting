@@ -140,4 +140,11 @@ public interface IDetencionRepository : IRepository<Detencion>
     /// con seguimiento. Son las que se cortan al cerrar el turno de máquina.
     /// </summary>
     Task<IReadOnlyList<Detencion>> GetPendientesAbiertasDeCamaraAsync(IReadOnlyCollection<long> turnoProduccionIds, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// T-1226 (control): detenciones de cámara (pendientes o ya declaradas, no eliminadas) sin arranque detectado, con hora de
+    /// parada desde <paramref name="paradaDesde"/>, con seguimiento. El filtro de fecha se aplica en memoria (SQLite de los
+    /// tests no compara DateTimeOffset en la base); son pocas: las que siguen paradas y las que quedaron sin cerrar.
+    /// </summary>
+    Task<IReadOnlyList<Detencion>> GetAbiertasDeCamaraAsync(DateTimeOffset paradaDesde, CancellationToken cancellationToken = default);
 }

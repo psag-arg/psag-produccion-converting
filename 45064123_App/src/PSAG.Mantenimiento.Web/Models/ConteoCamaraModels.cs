@@ -101,6 +101,9 @@ public class DeclaracionDetencionDto
     public DateOnly Fecha { get; set; }
     public DateTimeOffset? FechaHoraParada { get; set; }
     public DateTimeOffset? FechaHoraArranqueDetectada { get; set; }
+
+    /// <summary>T-1226: la parada terminó con fin incierto (la hora de la cámara puede no ser exacta).</summary>
+    public bool ArranqueDetectadoDudoso { get; set; }
     public string OrigenRegistro { get; set; } = string.Empty;
     public string? CamaraCodigo { get; set; }
     public string? CamaraNombre { get; set; }

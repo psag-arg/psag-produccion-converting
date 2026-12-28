@@ -126,6 +126,12 @@ else
                                 </button>
                             }
                         </div>
+                        @if (detencion.FechaHoraArranqueDetectada != null && detencion.ArranqueDetectadoDudoso)
+                        {
+                            <div class="form-text text-warning-emphasis" data-testid="arranque-dudoso">
+                                <i class="bi bi-exclamation-triangle me-1"></i>Hora de la cámara dudosa: se cortó o re-ancló el video cerca del arranque. Revisala.
+                            </div>
+                        }
                         <div class="form-text">
                             @if (detencion.FechaHoraArranqueDetectada == null)
                             {

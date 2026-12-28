@@ -64,8 +64,11 @@ public interface ITurnoProduccionService
     /// (<paramref name="finParada"/>) dentro del turno de la última parte, le pone el arranque detectado. Idempotente: parte
     /// de la última parte de la cadena. <paramref name="ahora"/> = hasta cuándo se sabe que la máquina siguió parada (el
     /// "hasta" de la parada en curso que mandó la cámara, o la hora del cierre del turno). Devuelve cuántas partes nuevas creó.
+    /// T-1226: con la parada cerrada el arranque se pone SIEMPRE (con <paramref name="arranqueDudoso"/> = fin incierto queda
+    /// escrito en el historial) y también en una detención ya declarada (no se toca lo declarado ni se corta en partes).
     /// </summary>
-    Task<int> ContinuarDetencionAsync(Detencion detencion, DateTimeOffset? finParada, DateTimeOffset? arranque, DateTimeOffset ahora, CancellationToken cancellationToken = default);
+    Task<int> ContinuarDetencionAsync(Detencion detencion, DateTimeOffset? finParada, DateTimeOffset? arranque, DateTimeOffset ahora,
+        bool arranqueDudoso = false, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Turno automático (B.6): el turno ya cerrado en el que el usuario sigue en su tolerancia (tramo vigente y no pasó

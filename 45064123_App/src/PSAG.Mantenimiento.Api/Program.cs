@@ -6,6 +6,7 @@ using PSAG.Mantenimiento.Api.Configuration;
 using PSAG.Mantenimiento.Api.Jobs;
 using PSAG.Mantenimiento.Api.Middleware;
 using PSAG.Mantenimiento.Application.DTOs.Camaras;
+using PSAG.Mantenimiento.Application.DTOs.ConteoCamara;
 using PSAG.Mantenimiento.Application.DTOs.Produccion;
 using PSAG.Mantenimiento.Application;
 using PSAG.Mantenimiento.Infrastructure;
@@ -44,6 +45,8 @@ builder.Services.AddSingleton(zonaPlanta);
 
 // Turnos de producción (T-798 etapa 2; turno automático): job que abre y cierra el turno de máquina a sus horas y vence la tolerancia del operario.
 builder.Services.AddSingleton(configuration.GetSection(TurnosProduccionOpciones.Seccion).Get<TurnosProduccionOpciones>() ?? new TurnosProduccionOpciones());
+// T-1226: control de detenciones de cámara abiertas (lo corre el mismo job).
+builder.Services.AddSingleton(configuration.GetSection(ControlDetencionesCamaraOpciones.Seccion).Get<ControlDetencionesCamaraOpciones>() ?? new ControlDetencionesCamaraOpciones());
 builder.Services.AddHostedService<TurnosProduccionJob>();
 
 // T-1143 (punto 3): combinaciones de método y magnitud validadas además de las de video (sólo ésas pueden ser producción oficial).

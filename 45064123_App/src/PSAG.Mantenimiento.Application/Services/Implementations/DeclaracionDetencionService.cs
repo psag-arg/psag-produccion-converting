@@ -52,6 +52,10 @@ public class DeclaracionDetencionService : IDeclaracionDetencionService
         var anterior = d.DetencionAnteriorId is { } aid ? await _unitOfWork.Detenciones.GetByIdAsync(aid, cancellationToken) : null;
         var siguiente = await _unitOfWork.Detenciones.GetContinuacionAsync(d.DetencionId, cancellationToken);
         var ahora = _ahora();
+        // T-1226: arranque dudoso (fin incierto de la parada de cámara).
+        var parada = d.IdentificadorParadaCamara is { } idParada && d.FechaHoraArranqueDetectada != null
+            ? (await _unitOfWork.ParadasCamara.GetPorIdentificadoresAsync([TurnoProduccionService.RaizParada(idParada)!], cancellationToken)).FirstOrDefault()
+            : null;
 
         return Result<DeclaracionDetencionDto>.Success(new DeclaracionDetencionDto
         {
@@ -70,6 +74,7 @@ public class DeclaracionDetencionService : IDeclaracionDetencionService
             Fecha = d.TurnoProduccion?.FechaProduccion ?? default,
             FechaHoraParada = HoraPlanta.En(d.FechaHoraParada, _zonaPlanta),
             FechaHoraArranqueDetectada = HoraPlanta.En(d.FechaHoraArranqueDetectada, _zonaPlanta),
+            ArranqueDetectadoDudoso = DetencionCamaraReglas.EsArranqueDudoso(d, parada),
             OrigenRegistro = d.OrigenRegistro.ToString(),
             CamaraCodigo = camara?.Codigo,
             CamaraNombre = camara?.Nombre,
