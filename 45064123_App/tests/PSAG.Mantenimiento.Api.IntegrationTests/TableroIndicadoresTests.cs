@@ -446,6 +446,47 @@ public class TableroIndicadoresTests : IDisposable
         Assert.Equal(t.CifrasDetenciones.Pendientes.Cantidad, ind.Detenciones.Count(d => d.PendienteDeclaracion));
     }
 
+    // ===================== T-1252 · Paradas del gráfico de velocidad con sus detenciones =====================
+
+    [Fact]
+    public async Task Velocidad_ParadaQueLlegaAlUmbral_TraeSuDetencion_ElUmbralYLosMinutos()
+    {
+        var t = await TableroAsync(await TurnoConDatosAsync());
+        var v = t.Velocidad;
+
+        // Umbral de la cámara oficial de mangas (sin cargar: 5 min por defecto)
+        Assert.Equal(DetencionCamaraReglas.SegundosUmbralPorDefecto, v.UmbralDetencionSegundos);
+        Assert.Equal("5 min", v.UmbralDetencionTexto);
+        Assert.False(v.CamaraCreaDetenciones);
+        var parada = Assert.Single(v.Rangos, r => r.Parada);
+        Assert.Equal(600, parada.SegundosParada);                      // 14:00–14:10, vecinos de 60 s de marcha
+        Assert.True(parada.SuperaUmbral);
+        var pen1 = t.Detenciones.Single(d => d.Codigo == "DET-T770-PEN1");
+        Assert.Equal([pen1.DetencionId], parada.DetencionIds);         // la pendiente de cámara de 14:00 a 14:10; las manuales sin hora, no
+        Assert.Equal(600, pen1.SegundosDetectados);                    // los minutos que muestra el gráfico son los de la detención
+        Assert.All(v.Rangos.Where(r => !r.Parada), r => { Assert.Null(r.SegundosParada); Assert.Empty(r.DetencionIds); });
+    }
+
+    [Fact]
+    public async Task Velocidad_UmbralDeLaCamaraMayor_NoLlega_PeroLaDetencionDeCamaraSigueCruzada()
+    {
+        var turno = await TurnoConDatosAsync();
+        var camara = await _context.Camaras.SingleAsync(c => c.CamaraId == _camaraMangas.CamaraId);
+        camara.DetectaParadas = true;                                  // el umbral es de una cámara que detecta paradas (CHECK del 46)
+        camara.CreaDetenciones = true;
+        camara.UmbralDetencionSegundos = 15 * 60;
+        await _context.SaveChangesAsync();
+
+        var v = (await TableroAsync(turno)).Velocidad;
+
+        Assert.Equal(900, v.UmbralDetencionSegundos);
+        Assert.Equal("15 min", v.UmbralDetencionTexto);
+        Assert.True(v.CamaraCreaDetenciones);
+        var parada = Assert.Single(v.Rangos, r => r.Parada);
+        Assert.False(parada.SuperaUmbral);                             // 10 min < 15 min configurados
+        Assert.Single(parada.DetencionIds);                            // la creó la cámara: igual se cruza
+    }
+
     // ===================== T-1216 · Velocidad esperada por línea + producto =====================
 
     [Fact]

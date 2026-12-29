@@ -251,6 +251,19 @@ public class VelocidadTableroDto
     /// <summary>T-1143 (P4): turno sin producto (la serie va en mangas/min, ver <see cref="Unidad"/>).</summary>
     public bool SinProducto { get; set; }
 
+    /// <summary>
+    /// T-1252 · Mínimo para crear una detención (segundos): el umbral efectivo de la cámara oficial de mangas de la línea
+    /// (<c>CAM_Camaras.UmbralDetencionSegundos</c> vía <c>DetencionCamaraReglas.UmbralSegundos</c>; vacío o fuera de rango,
+    /// 5 min). Con él se marcan las paradas del gráfico (<see cref="RangoVelocidadDto.SuperaUmbral"/>). Null sin cámara.
+    /// </summary>
+    public int? UmbralDetencionSegundos { get; set; }
+
+    /// <summary>T-1252 · El umbral legible ("5 min", "45 s"); null sin cámara.</summary>
+    public string? UmbralDetencionTexto { get; set; }
+
+    /// <summary>T-1252 · La cámara oficial de mangas crea detenciones (si no, una parada larga queda "sin detención registrada").</summary>
+    public bool CamaraCreaDetenciones { get; set; }
+
     public const string UnidadMetros = "m/min";
     public const string UnidadMangas = "mangas/min";
 }
@@ -274,6 +287,21 @@ public class RangoVelocidadDto
 
     /// <summary>Minutos de corrida (Σ segundos de marcha ÷ 60).</summary>
     public decimal MinutosCorrida { get; set; }
+
+    /// <summary>
+    /// T-1252 · Sólo en una parada: su duración estimada en segundos (minutos del segmento × 60 + los segundos sin marcha de
+    /// los minutos parciales vecinos, <c>ParadasVelocidadReglas</c>). Null en un rango de corrida.
+    /// </summary>
+    public int? SegundosParada { get; set; }
+
+    /// <summary>T-1252 · Parada que llega al umbral de detención de la cámara (<see cref="VelocidadTableroDto.UmbralDetencionSegundos"/>).</summary>
+    public bool SuperaUmbral { get; set; }
+
+    /// <summary>
+    /// T-1252 · Detenciones del turno (<see cref="TableroTurnoDto.Detenciones"/>) que se superponen con esta parada; vacío si no
+    /// hay (o si es un rango de corrida). Los minutos que se muestran son los de esas detenciones.
+    /// </summary>
+    public List<long> DetencionIds { get; set; } = [];
 }
 
 public class TramoVelocidadDto

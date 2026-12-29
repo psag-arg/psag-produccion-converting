@@ -181,6 +181,15 @@ public class VelocidadTableroDto
     public string Unidad { get; set; } = "m/min";
 
     public bool SinProducto { get; set; }
+
+    /// <summary>T-1252: mínimo para crear una detención (segundos), el de la cámara oficial de mangas; null sin cámara.</summary>
+    public int? UmbralDetencionSegundos { get; set; }
+
+    /// <summary>T-1252: el umbral legible ("5 min").</summary>
+    public string? UmbralDetencionTexto { get; set; }
+
+    /// <summary>T-1252: la cámara oficial de mangas crea detenciones.</summary>
+    public bool CamaraCreaDetenciones { get; set; }
 }
 
 /// <summary>T-1115 · Un rango de corrida o una parada de la serie de velocidad.</summary>
@@ -192,6 +201,15 @@ public class RangoVelocidadDto
     public decimal MetrosPorMinuto { get; set; }
     public decimal Mangas { get; set; }
     public decimal MinutosCorrida { get; set; }
+
+    /// <summary>T-1252: sólo en una parada, su duración estimada (segundos, con los minutos parciales vecinos).</summary>
+    public int? SegundosParada { get; set; }
+
+    /// <summary>T-1252: la parada llega al umbral de detención de la cámara.</summary>
+    public bool SuperaUmbral { get; set; }
+
+    /// <summary>T-1252: detenciones del turno (TableroTurnoDto.Detenciones) que se superponen con la parada.</summary>
+    public List<long> DetencionIds { get; set; } = [];
 }
 
 public class TramoVelocidadDto

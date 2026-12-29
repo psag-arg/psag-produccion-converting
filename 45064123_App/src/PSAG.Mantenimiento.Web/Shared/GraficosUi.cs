@@ -286,6 +286,75 @@ public static class GraficosUi
         }
     }
 
+    // ===================== T-1252 · Paradas del gráfico de velocidad =====================
+
+    /// <summary>Lo que se dice de una parada larga sin detención (todavía no llegó, o la cámara no crea detenciones).</summary>
+    public const string TextoSinDetencion = "sin detención registrada";
+
+    /// <summary>
+    /// T-1252 · Una parada marcada del gráfico de velocidad: el tramo que se dibuja (Desde–Hasta del segmento), su duración,
+    /// las detenciones registradas que se superponen (del tablero, <see cref="TableroTurnoDto.Detenciones"/>), el número que
+    /// se muestra y el texto del tooltip.
+    /// </summary>
+    public sealed record ParadaGrafico(
+        DateTimeOffset Desde, DateTimeOffset Hasta, int Segundos, IReadOnlyList<DetencionTableroDto> Detenciones, string TextoMinutos, string Tooltip)
+    {
+        public bool SinDetencion => Detenciones.Count == 0;
+    }
+
+    /// <summary>
+    /// Minutos de una detención tal como los muestra la lista de detenciones del tablero (modal Totales): la pendiente, lo
+    /// que detectó la cámara ("12 min a declarar", o "40 s" si es menos de un minuto: <see cref="ProduccionUi.TextoDuracionDetectada"/>);
+    /// la declarada, sus minutos efectivos (<see cref="EficienciaUi.Minutos"/>). Nunca MinutosDeclarados.
+    /// </summary>
+    public static string TextoMinutosDetencion(DetencionTableroDto d) =>
+        d.PendienteDeclaracion
+            ? $"{ProduccionUi.TextoDuracionDetectada(d.SegundosDetectados) ?? "-"} a declarar"
+            : EficienciaUi.Minutos(d.MinutosEfectivos);
+
+    /// <summary>Duración de una parada del gráfico: "40 s" o "12 min" (el formato de DetencionCamaraReglas.TextoDuracion).</summary>
+    public static string TextoDuracionParada(int segundos) => ProduccionUi.TextoDuracionDetectada(segundos)!;
+
+    /// <summary>Minutos de una detención para sumar varias: la pendiente, los detectados redondeados; la declarada, los efectivos.</summary>
+    public static int MinutosDetencion(DetencionTableroDto d) =>
+        d.PendienteDeclaracion
+            ? d.SegundosDetectados is { } s && s > 0 ? (int)Math.Round(s / 60m, MidpointRounding.AwayFromZero) : 0
+            : d.MinutosEfectivos;
+
+    /// <summary>
+    /// T-1252 · Las paradas del gráfico que se marcan: las que la API marcó porque llegan al umbral de detención de la cámara
+    /// oficial de mangas (<see cref="RangoVelocidadDto.SuperaUmbral"/>, el umbral de Maestros → Cámaras, no fijo) o porque
+    /// se superponen con una detención de cámara (<see cref="RangoVelocidadDto.DetencionIds"/>). El número es el de la
+    /// detención (<see cref="TextoMinutosDetencion"/>; varias: la suma); sin detención registrada, la duración del tramo del
+    /// gráfico y "sin detención registrada". Las paradas que no llegan al umbral no se marcan. Una API vieja (sin esos campos) no marca nada.
+    /// </summary>
+    public static IReadOnlyList<ParadaGrafico> ParadasMarcadas(VelocidadTableroDto v, IReadOnlyList<DetencionTableroDto> detenciones)
+    {
+        var lista = new List<ParadaGrafico>();
+        foreach (var r in v.Rangos.Where(r => r.Parada && r.Minutos > 0 && (r.SuperaUmbral || r.DetencionIds.Count > 0)).OrderBy(r => r.Desde))
+        {
+            var dets = r.DetencionIds
+                .Select(id => detenciones.FirstOrDefault(d => d.DetencionId == id))
+                .OfType<DetencionTableroDto>()
+                .ToList();
+            var segundos = r.SegundosParada ?? r.Minutos * 60;
+            var hasta = r.Desde.AddMinutes(r.Minutos);
+            var texto = dets.Count switch
+            {
+                0 => TextoDuracionParada(segundos),
+                1 => TextoMinutosDetencion(dets[0]),
+                _ => EficienciaUi.Minutos(dets.Sum(MinutosDetencion))
+            };
+            var renglones = new List<string> { $"Parada {r.Desde:HH:mm}–{hasta:HH:mm} · {TextoDuracionParada(segundos)}" };
+            if (dets.Count == 0)
+                renglones.Add(TextoSinDetencion + (v.CamaraCreaDetenciones ? "" : " (la cámara no crea detenciones)"));
+            else
+                renglones.AddRange(dets.Select(d => $"{d.Codigo}: {TextoMinutosDetencion(d)}").Append("Clic para ver las detenciones"));
+            lista.Add(new ParadaGrafico(r.Desde, hasta, segundos, dets, texto, string.Join("\n", renglones)));
+        }
+        return lista;
+    }
+
     /// <summary>Horas enteras del eje X entre desde y hasta (para las marcas "06:00", "07:00"…), cada <paramref name="cadaHoras"/>.</summary>
     public static IReadOnlyList<DateTimeOffset> MarcasHora(DateTimeOffset desde, DateTimeOffset hasta, int cadaHoras = 1)
     {

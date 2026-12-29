@@ -593,6 +593,26 @@ cálculo, puro: `Domain/Services/VelocidadCorridaReglas` (lo usan el tablero ope
   el objetivo 11.200 mangas × 30 m de SH 30 (= 700 m/min sobre los 480 min del turno). Dividir por el turno entero (con
   paradas) es productividad, no velocidad de corrida: con paradas, la velocidad de corrida siempre da más que metros ÷ 480.
 
+> **T-1252 (29/12): minutos de cada parada y acceso a sus detenciones.** En el gráfico de velocidad (tablero operador y
+> gerencial, y su modal) las paradas que llegan al **mínimo para crear una detención** se marcan con una franja roja: al pasar
+> el mouse (tooltip SVG) dicen cuántos minutos duraron; en la tablet el primer toque muestra el número y el segundo abre; con
+> el mouse el clic abre un modal del tablero con **las detenciones registradas de ese tramo** (misma presentación que
+> Totales; declarar sólo con el turno abierto y la regla de hoy `SoloLectura`/`PuedeDeclarar`; turno cerrado, sólo lectura).
+> - **Mínimo**: el umbral efectivo de la cámara oficial de mangas de la línea (`CAM_Camaras.UmbralDetencionSegundos` vía
+>   `DetencionCamaraReglas.UmbralSegundos`; vacío o fuera de rango, 5 min). No está fijo en el código. Va en
+>   `Velocidad.UmbralDetencionSegundos` / `UmbralDetencionTexto` / `CamaraCreaDetenciones`.
+> - **Duración de la parada del gráfico** (`Domain/Services/ParadasVelocidadReglas`): minutos enteros sin marcha × 60 + los
+>   segundos sin marcha de los minutos parciales vecinos (el que paró y el que arrancó); un hueco sin datos no suma. Marcada si
+>   llega al umbral (inclusive) o si se superpone con una detención **de cámara** (la cámara mide al segundo).
+> - **Detenciones del tramo**: las del turno (`TableroTurnoDto.Detenciones`) cuyo intervalo parada → arranque (declarado; si
+>   no, el detectado; pendiente que sigue, hasta ahora/fin del turno; declarada sin horas, sus minutos efectivos) se superpone
+>   con la parada. Debajo del umbral sólo se cruzan las de cámara (una manual larga no marca cada microcorte). Van en
+>   `Rangos[i].DetencionIds` (y `SegundosParada`, `SuperaUmbral`), sólo en las paradas.
+> - **Minutos que se muestran = los de la detención**, igual que la lista del tablero: pendiente, los detectados
+>   (`SegundosDetectados`, "12 min a declarar"); declarada, `MinutosEfectivos`. Varias: la suma. Sin detención registrada
+>   (no llegó todavía, o la cámara no crea detenciones): la duración del tramo y "sin detención registrada"; el clic no abre.
+> - Sin SQL y sin tocar ConteoCamara.
+
 ## T-1216 · Velocidad de marcha esperada por línea + producto (22/12/2026)
 
 Pedido de Emiliano (N12 de la planilla T-1143): la raya de referencia del gráfico de velocidad deja de ser 670 m/min fijo.

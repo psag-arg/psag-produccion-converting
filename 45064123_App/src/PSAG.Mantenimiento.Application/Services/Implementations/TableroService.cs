@@ -206,6 +206,8 @@ public class TableroService : ITableroService
         dto.Eficiencia = Eficiencia(ind);
         dto.Produccion = Produccion(ind);
         dto.Velocidad = Velocidad(ind, tramosVivos, minutos, oficialMangas?.CamaraId, inicioTurno, finTurno, tp, ahora);
+        // T-1252: las paradas del gráfico que llegan al umbral de la cámara oficial de mangas, con sus detenciones registradas.
+        MarcarParadas(dto.Velocidad, oficialMangas, detenciones, hastaSiSigue);
         var tipos = (await _unitOfWork.TiposFalla.GetAllAsync(cancellationToken))
             .Select(t => new TipoFallaTablero(t.TipoFallaId, t.Nombre, t.Orden, t.CuentaParaIndicadores, t.Activo));
         var detencionesTablero = detenciones.Select(d => d.EsPendienteDeclaracion
@@ -369,6 +371,34 @@ public class TableroService : ITableroService
                 };
             }).ToList()
         };
+    }
+
+    /// <summary>
+    /// T-1252 · Marca las paradas del gráfico (<see cref="ParadasVelocidadReglas"/>): duración estimada, si llega al umbral de
+    /// la cámara oficial de mangas (el de Maestros → Cámaras, no fijo) y las detenciones del turno que se superponen. Los
+    /// segmentos PARADA de <see cref="VelocidadTableroDto.Rangos"/> salen en el mismo orden que los de la regla.
+    /// </summary>
+    private static void MarcarParadas(VelocidadTableroDto v, Camara? oficialMangas, IReadOnlyList<Detencion> detenciones, DateTimeOffset hastaSiSigue)
+    {
+        if (oficialMangas == null)
+            return;
+        var umbral = DetencionCamaraReglas.UmbralSegundos(oficialMangas);
+        v.UmbralDetencionSegundos = umbral;
+        v.UmbralDetencionTexto = DetencionCamaraReglas.TextoUmbral(umbral);
+        v.CamaraCreaDetenciones = oficialMangas.CreaDetenciones;
+        var segmentos = v.Rangos.Select(r => new SegmentoVelocidad(
+                r.Parada ? TipoSegmentoVelocidad.PARADA : TipoSegmentoVelocidad.RANGO, r.Desde, r.Minutos, r.Mangas, r.MinutosCorrida, null, -1))
+            .ToList();
+        var intervalos = detenciones.Select(d => ParadasVelocidadReglas.Intervalo(d, hastaSiSigue)).OfType<DetencionEnGrafico>();
+        var paradas = ParadasVelocidadReglas.Paradas(segmentos, umbral, intervalos);
+        var k = 0;
+        foreach (var r in v.Rangos.Where(r => r.Parada))
+        {
+            var p = paradas[k++];
+            r.SegundosParada = p.Segundos;
+            r.SuperaUmbral = p.SuperaUmbral;
+            r.DetencionIds = p.DetencionIds.ToList();
+        }
     }
 
     public async Task<TurnosTableroDto> ListarTurnosAsync(DateOnly fecha, IReadOnlyCollection<string> roles, IReadOnlyCollection<int> lineasAsignadas,

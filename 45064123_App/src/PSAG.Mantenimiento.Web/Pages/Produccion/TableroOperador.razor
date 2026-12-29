@@ -164,7 +164,7 @@
                 </TarjetaGrafico>
                 <TarjetaGrafico Titulo="Velocidad" Tema="TableroUi.Tema.Velocidad" Icono="bi-graph-up" TestId="ind-velocidad" Subtitulo="@($"{t.Velocidad.Unidad} por minuto (cámara de mangas)")"
                                 AlVerDetalle="@(() => Abrir(Detalle.Velocidad))">
-                    <LineaVelocidad Velocidad="t.Velocidad" />
+                    <LineaVelocidad Velocidad="t.Velocidad" Detenciones="t.Detenciones" AlElegirParada="@(p => AbrirParada(p, desdeVelocidad: false))" />
                 </TarjetaGrafico>
                 <TarjetaGrafico Titulo="Detenciones" Tema="TableroUi.Tema.Detenciones" Icono="bi-stop-circle" TestId="ind-detenciones" Subtitulo="del turno · tocá una cifra"
                                 AlVerDetalle="@(() => Abrir(Detalle.Totales))">
@@ -184,7 +184,7 @@
 {
     var tema = TemaDetalle(detalle);
     <div class="modal d-block" tabindex="-1" style="background-color: var(--psag-velo);" data-testid="modal-detalle"
-         data-tema="@TableroUi.ClaveTema(tema)" data-solo-lectura="@(detalle is Detalle.Pendientes or Detalle.Declarar && (!td.SoloLectura || td.PuedeDeclarar) ? "false" : "true")">
+         data-tema="@TableroUi.ClaveTema(tema)" data-solo-lectura="@(((detalle is Detalle.Pendientes or Detalle.Declarar && (!td.SoloLectura || td.PuedeDeclarar)) || (detalle == Detalle.ParadaVelocidad && PuedeDeclararParada(td))) ? "false" : "true")">
         <div class="modal-dialog modal-xl modal-dialog-scrollable modal-fullscreen-md-down">
             <div class="modal-content" style="@TableroUi.EstiloAcento(tema)">
                 <div class="modal-header">
@@ -228,7 +228,7 @@
                                 esperada de cada producto = mangas objetivo por turno × metros por manga ÷ minutos del turno (de la
                                 parametrización línea + producto al declararlo); si cambia el producto, cambia el escalón.
                             </p>
-                            <LineaVelocidad Velocidad="td.Velocidad" Ancho="1000" Alto="320" />
+                            <LineaVelocidad Velocidad="td.Velocidad" Ancho="1000" Alto="320" Detenciones="td.Detenciones" AlElegirParada="@(p => AbrirParada(p, desdeVelocidad: true))" />
                             <div class="table-responsive mt-3">
                                 <table class="table align-middle">
                                     <thead><tr><th>Desde</th><th>Producto</th><th class="text-end">Metros por manga</th><th class="text-end">Velocidad esperada</th></tr></thead>
@@ -263,33 +263,7 @@
                             <div class="list-group" data-testid="lista-detenciones">
                                 @foreach (var d in td.Detenciones.Where(d => d.Cuenta && (totales || !d.PendienteDeclaracion)))
                                 {
-                                    <div class="list-group-item d-flex flex-wrap align-items-center gap-2 py-3" data-testid="item-detencion">
-                                        <button type="button" class="btn btn-link p-0 fw-bold codigo-detencion" title="Ver la detención (sólo lectura)"
-                                                @onclick="() => resumenId = d.DetencionId">@d.Codigo</button>
-                                        <span>@(d.FechaHoraParada?.ToString("HH:mm") ?? "-")@(d.FechaHoraArranque is { } a ? $"–{a:HH:mm}" : "")</span>
-                                        <span class="badge @(d.PendienteDeclaracion ? "bg-danger-subtle text-danger-emphasis" : "text-bg-secondary")">@d.EstadoActualDescripcion</span>
-                                        <span class="text-body-secondary">@(d.EquipoNombre ?? "")@(d.TipoFallaNombre is { } tf ? $" · {tf}" : "")</span>
-                                        @if (d.VieneDelTurnoAnterior)
-                                        {
-                                            <span class="badge bg-info-subtle text-info-emphasis" data-testid="viene-turno-anterior">viene del turno anterior</span>
-                                        }
-                                        <span class="ms-auto fw-bold">
-                                            @if (d.PendienteDeclaracion)
-                                            {
-                                                <DuracionDetectada Segundos="d.SegundosDetectados" />
-                                                <span>a declarar</span>
-                                            }
-                                            else
-                                            {
-                                                @EficienciaUi.Minutos(d.MinutosEfectivos)
-                                            }
-                                        </span>
-                                        @* N1 (T-1143): detalle de falla y la descripción que cargó el operador (una línea; entera en el tooltip). *@
-                                        @if (TableroUi.TextoDetalleDescripcion(d) is { } texto)
-                                        {
-                                            <div class="w-100 small text-body-secondary text-truncate" title="@texto" data-testid="detencion-descripcion">@texto</div>
-                                        }
-                                    </div>
+                                    @ItemDetencion((d, false))
                                 }
                                 @if (!td.Detenciones.Any(d => d.Cuenta && (totales || !d.PendienteDeclaracion)))
                                 {
@@ -305,6 +279,33 @@
                                         <li><button type="button" class="btn btn-link btn-sm p-0 align-baseline" @onclick="() => resumenId = d.DetencionId">@d.Codigo</button>@(d.TipoFallaNombre is { } tf ? $" · {tf}" : "") · @EficienciaUi.Minutos(d.MinutosEfectivos)</li>
                                     }
                                 </ul>
+                            }
+                            break;
+                        case Detalle.ParadaVelocidad when paradaElegida is { } pe:
+                            @* T-1252: clic en una parada del gráfico de velocidad: sus detenciones registradas (las del tablero, con la
+                               misma presentación que Totales). Declarar sólo con el turno abierto y la misma regla de hoy
+                               (operador de su turno, o PuedeDeclarar); turno cerrado o tablero ajeno sin permiso: sólo lectura. *@
+                            var delaParada = td.Detenciones.Where(d => pe.Detenciones.Any(x => x.DetencionId == d.DetencionId)).ToList();
+                            var declararParada = PuedeDeclararParada(td);
+                            <p class="text-body-secondary small">
+                                Detenciones registradas del turno que se superponen con esta parada del gráfico de velocidad (la línea paró
+                                @TableroUi.TextoDuracion(pe.Segundos) según la cámara de mangas; se marca desde @(td.Velocidad.UmbralDetencionTexto ?? "el umbral de la cámara")).
+                                Los minutos son los de cada detención: declarada, sus minutos; pendiente, lo que detectó la cámara.
+                            </p>
+                            <div class="fs-4 mb-2" data-testid="modal-parada">Parada @pe.Desde.ToString("HH:mm")–@pe.Hasta.ToString("HH:mm") · <strong>@pe.TextoMinutos</strong></div>
+                            <div class="list-group" data-testid="lista-detenciones-parada">
+                                @foreach (var d in delaParada)
+                                {
+                                    @ItemDetencion((d, declararParada))
+                                }
+                                @if (delaParada.Count == 0)
+                                {
+                                    <div class="list-group-item text-muted">@GraficosUi.TextoSinDetencion</div>
+                                }
+                            </div>
+                            @if (!declararParada && delaParada.Any(d => d.PendienteDeclaracion))
+                            {
+                                <p class="small text-body-secondary mt-2 mb-0" data-testid="parada-solo-lectura">Sólo lectura: @(td.Abierto ? "las declara el operador del turno o un supervisor." : "el turno está cerrado.")</p>
                             }
                             break;
                         case Detalle.Microcortes:
@@ -372,6 +373,12 @@
                 @if (detalle != Detalle.Declarar)
                 {
                     <div class="modal-footer">
+                        @if (detalle == Detalle.ParadaVelocidad && paradaDesdeVelocidad)
+                        {
+                            <button class="btn btn-outline-secondary btn-lg me-auto" data-testid="volver-velocidad" @onclick="@(() => Abrir(Detalle.Velocidad))">
+                                <i class="bi bi-arrow-left me-1"></i>Volver a velocidad
+                            </button>
+                        }
                         <button class="btn btn-secondary btn-lg" @onclick="CerrarDetalle">Cerrar</button>
                     </div>
                 }
@@ -387,7 +394,7 @@
     private const string ClaveLinea = "tablero.lineaId";
     private const string ClaveLineaGerencial = "tablero.gerencial.lineaId";
 
-    private enum Detalle { Ninguno, Mangas, Tramos, Velocidad, Totales, Declaradas, Microcortes, Pendientes, Declarar }
+    private enum Detalle { Ninguno, Mangas, Tramos, Velocidad, Totales, Declaradas, Microcortes, Pendientes, Declarar, ParadaVelocidad }
 
     private bool cargando = true;
     private bool obligado;
@@ -399,6 +406,10 @@
     private Detalle detalle;
     private long? declarandoId;
     private long? resumenId;
+
+    // T-1252: parada del gráfico de velocidad elegida (sus detenciones) y si se abrió desde el modal de Velocidad.
+    private GraficosUi.ParadaGrafico? paradaElegida;
+    private bool paradaDesdeVelocidad;
 
     private TableroTiempoReal? tiempoReal;
     private bool enLinea;
@@ -683,6 +694,61 @@
         _ => TableroUi.Tema.Detenciones
     };
 
+    /// <summary>T-1252: clic en una parada del gráfico de velocidad: el modal con sus detenciones registradas.</summary>
+    private void AbrirParada(GraficosUi.ParadaGrafico parada, bool desdeVelocidad)
+    {
+        paradaElegida = parada;
+        paradaDesdeVelocidad = desdeVelocidad;
+        Abrir(Detalle.ParadaVelocidad);
+    }
+
+    /// <summary>
+    /// T-1252: en el modal de la parada se declara con la regla de hoy (el operador de su turno; en sólo lectura, quien
+    /// PuedeDeclarar) y sólo con el turno abierto (turno cerrado: sólo lectura).
+    /// </summary>
+    private static bool PuedeDeclararParada(TableroTurnoDto t) => t.Abierto && (!t.SoloLectura || t.PuedeDeclarar);
+
+    /// <summary>
+    /// Un renglón de la lista de detenciones del tablero (Totales/Declaradas y la parada de velocidad, T-1252): código (abre
+    /// el resumen en sólo lectura), horas, estado, equipo · falla, minutos (pendiente: los detectados "a declarar"; declarada:
+    /// los efectivos) y, si <c>Declarar</c> y es pendiente, el botón Declarar.
+    /// </summary>
+    private RenderFragment<(DetencionTableroDto D, bool Declarar)> ItemDetencion => x => __builder =>
+    {
+        var d = x.D;
+        <div class="list-group-item d-flex flex-wrap align-items-center gap-2 py-3" data-testid="item-detencion">
+            <button type="button" class="btn btn-link p-0 fw-bold codigo-detencion" title="Ver la detención (sólo lectura)"
+                    @onclick="() => resumenId = d.DetencionId">@d.Codigo</button>
+            <span>@(d.FechaHoraParada?.ToString("HH:mm") ?? "-")@(d.FechaHoraArranque is { } a ? $"–{a:HH:mm}" : "")</span>
+            <span class="badge @(d.PendienteDeclaracion ? "bg-danger-subtle text-danger-emphasis" : "text-bg-secondary")">@d.EstadoActualDescripcion</span>
+            <span class="text-body-secondary">@(d.EquipoNombre ?? "")@(d.TipoFallaNombre is { } tf ? $" · {tf}" : "")</span>
+            @if (d.VieneDelTurnoAnterior)
+            {
+                <span class="badge bg-info-subtle text-info-emphasis" data-testid="viene-turno-anterior">viene del turno anterior</span>
+            }
+            <span class="ms-auto fw-bold" data-testid="item-detencion-minutos">
+                @if (d.PendienteDeclaracion)
+                {
+                    <DuracionDetectada Segundos="d.SegundosDetectados" />
+                    <span>a declarar</span>
+                }
+                else
+                {
+                    @EficienciaUi.Minutos(d.MinutosEfectivos)
+                }
+            </span>
+            @if (x.Declarar && d.PendienteDeclaracion)
+            {
+                <button class="btn btn-primary btn-lg boton-declarar" @onclick="() => AbrirDeclarar(d.DetencionId)">Declarar</button>
+            }
+            @* N1 (T-1143): detalle de falla y la descripción que cargó el operador (una línea; entera en el tooltip). *@
+            @if (TableroUi.TextoDetalleDescripcion(d) is { } texto)
+            {
+                <div class="w-100 small text-body-secondary text-truncate" title="@texto" data-testid="detencion-descripcion">@texto</div>
+            }
+        </div>
+    };
+
     private void AbrirDeclarar(long detencionId)
     {
         declarandoId = detencionId;
@@ -693,6 +759,7 @@
     {
         detalle = Detalle.Ninguno;
         declarandoId = null;
+        paradaElegida = null;
     }
 
     private string TituloDetalle() => detalle switch
@@ -705,6 +772,7 @@
         Detalle.Microcortes => "Microcortes (no llegan al umbral)",
         Detalle.Pendientes => "Pendientes de declarar",
         Detalle.Declarar => "Declarar detención",
+        Detalle.ParadaVelocidad => "Detenciones de la parada (gráfico de velocidad)",
         _ => string.Empty
     };
 

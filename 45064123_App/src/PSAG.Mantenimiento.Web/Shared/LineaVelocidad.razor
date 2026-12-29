@@ -7,7 +7,11 @@
    raya de referencia, y se avisa.
    T-1216: la raya punteada ya no es 670 m/min fijo: es la velocidad ESPERADA de cada tramo de producto (mangas objetivo
    por turno × metros por manga ÷ minutos del turno de referencia, del snapshot del tramo), en escalones si cambia el
-   producto; la leyenda dice la del tramo vigente con su cuenta. Sin objetivo o sin metros por manga: sin raya y se avisa. *@
+   producto; la leyenda dice la del tramo vigente con su cuenta. Sin objetivo o sin metros por manga: sin raya y se avisa.
+   T-1252: las paradas que llegan al mínimo para crear una detención (umbral de la cámara oficial de mangas, lo marca la
+   API) se pintan con una franja: al pasar el mouse dicen cuántos minutos duraron (los de la detención registrada, como la
+   lista del tablero; sin detención, los del tramo y "sin detención registrada"). Con el mouse, el clic abre sus
+   detenciones (AlElegirParada); en la tablet, un toque muestra el número y el segundo toque las abre. *@
 
 @using PSAG.Mantenimiento.Domain.Services
 
@@ -68,6 +72,44 @@
         <polyline points="@tramo" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="stroke: @TableroUi.ColorTema(TableroUi.Tema.Velocidad)" />
     }
     <g><text x="@(X0 + 4)" y="@(Y0 + 8)" font-size="11" style="fill: var(--bs-secondary-color)" data-testid="velocidad-unidad">@v.Unidad</text></g>
+    @if (Detenciones != null)
+    {
+        var paradas = GraficosUi.ParadasMarcadas(v, Detenciones);
+        @foreach (var p in paradas)
+        {
+            var xa = XDe(p.Desde);
+            var xb = XDe(p.Hasta);
+            var anchoParada = Math.Max(AnchoMinimoParada, xb - xa);
+            var xi = Math.Clamp((xa + xb) / 2 - anchoParada / 2, X0, X0 + AnchoPlot - anchoParada);
+            var elegida = seleccionada == p.Desde;
+            <g class="parada-marcada" role="button" tabindex="0" aria-label="@AriaParada(p)" style="cursor: pointer"
+               data-testid="velocidad-parada" data-desde="@(p.Desde.ToString("HH:mm"))" data-minutos="@p.TextoMinutos"
+               data-detenciones="@(string.Join(",", p.Detenciones.Select(d => d.DetencionId)))" data-elegida="@(elegida ? "true" : "false")"
+               @onpointerdown="@(e => ultimoPuntero = e.PointerType)"
+               @onclick="@(async () => await TocarAsync(p))"
+               @onkeydown="@(async e => await TeclaAsync(e, p))">
+                <title>@p.Tooltip</title>
+                <rect x="@GraficosUi.N(xi)" y="@Y0" width="@GraficosUi.N(anchoParada)" height="@GraficosUi.N(alto)"
+                      style="fill: var(--psag-semaforo-rojo); fill-opacity: @(elegida ? "0.25" : "0.1")" />
+                <rect x="@GraficosUi.N(xi)" y="@GraficosUi.N(Y0 + alto - 5)" width="@GraficosUi.N(anchoParada)" height="5"
+                      style="fill: var(--psag-semaforo-rojo)" />
+            </g>
+        }
+        @if (paradas.FirstOrDefault(p => p.Desde == seleccionada) is { } sel)
+        {
+            var cx = (XDe(sel.Desde) + XDe(sel.Hasta)) / 2;
+            var xo = Math.Clamp(cx - AnchoEtiqueta / 2, X0, X0 + AnchoPlot - AnchoEtiqueta);
+            var yo = Y0 + 14;
+            <g data-testid="velocidad-parada-etiqueta" pointer-events="none">
+                <rect x="@GraficosUi.N(xo)" y="@GraficosUi.N(yo)" width="@GraficosUi.N(AnchoEtiqueta)" height="40" rx="4"
+                      style="fill: var(--bs-body-bg); stroke: var(--psag-semaforo-rojo)" />
+                <g><text x="@GraficosUi.N(xo + 6)" y="@GraficosUi.N(yo + 16)" font-size="13" font-weight="bold" style="fill: var(--bs-body-color)">@sel.TextoMinutos</text></g>
+                <g><text x="@GraficosUi.N(xo + 6)" y="@GraficosUi.N(yo + 32)" font-size="11" style="fill: var(--bs-secondary-color)">@(sel.SinDetencion
+                    ? GraficosUi.TextoSinDetencion
+                    : (sel.Detenciones.Count == 1 ? sel.Detenciones[0].Codigo : $"{sel.Detenciones.Count} detenciones") + " · tocá para ver")</text></g>
+            </g>
+        }
+    }
 </svg>
 @if (v.SinProducto)
 {
@@ -97,4 +139,48 @@
     [Parameter] public int Alto { get; set; } = 220;
 
     private double AnchoPlot => Ancho - X0 - 8;
+
+    /// <summary>T-1252: detenciones del turno (las del tablero). Sin ellas no se marcan las paradas.</summary>
+    [Parameter] public IReadOnlyList<DetencionTableroDto>? Detenciones { get; set; }
+
+    /// <summary>T-1252: clic (o segundo toque) en una parada marcada que tiene detenciones registradas.</summary>
+    [Parameter] public EventCallback<GraficosUi.ParadaGrafico> AlElegirParada { get; set; }
+
+    /// <summary>Ancho mínimo de la franja de una parada (que se pueda tocar con el dedo).</summary>
+    private const double AnchoMinimoParada = 12;
+
+    private const double AnchoEtiqueta = 190;
+
+    /// <summary>Parada elegida (su inicio): muestra la etiqueta con los minutos.</summary>
+    private DateTimeOffset? seleccionada;
+
+    /// <summary>Tipo de puntero del último toque ("mouse", "touch", "pen"): en la tablet el primer toque sólo muestra.</summary>
+    private string? ultimoPuntero;
+
+    private async Task TocarAsync(GraficosUi.ParadaGrafico p)
+    {
+        var tactil = ultimoPuntero is "touch" or "pen";
+        ultimoPuntero = null;
+        if (tactil && seleccionada != p.Desde)
+        {
+            seleccionada = p.Desde;   // primer toque: muestra los minutos
+            return;
+        }
+        await AbrirAsync(p);
+    }
+
+    private static string AriaParada(GraficosUi.ParadaGrafico p) => p.Tooltip.Replace("\n", ". ");
+
+    private async Task TeclaAsync(KeyboardEventArgs e, GraficosUi.ParadaGrafico p)
+    {
+        if (e.Key is "Enter" or " ")
+            await AbrirAsync(p);
+    }
+
+    private async Task AbrirAsync(GraficosUi.ParadaGrafico p)
+    {
+        seleccionada = p.Desde;
+        if (!p.SinDetencion && AlElegirParada.HasDelegate)
+            await AlElegirParada.InvokeAsync(p);   // sin detención registrada: la etiqueta lo dice, no abre nada
+    }
 }
