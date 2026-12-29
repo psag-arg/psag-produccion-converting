@@ -59,6 +59,21 @@ public sealed record VelocidadCorrida(IReadOnlyList<SegmentoVelocidad> Segmentos
     /// </summary>
     public decimal? Actual => Segmentos.Count == 0 ? null : Segmentos[^1].MetrosPorMinuto;
 
+    /// <summary>
+    /// T-1251 ajuste · "Ahora" del gráfico: como <see cref="Actual"/>, pero saltando los minutos parciales del final
+    /// (<see cref="VelocidadVisibleReglas.EsParcial"/>): toma el último minuto válido (una parada, 0). Null si no hay ninguno.
+    /// </summary>
+    public decimal? ActualVisible(int segundosMinimos = VelocidadVisibleReglas.SegundosMinimosMinutoPorDefecto)
+    {
+        for (var i = Segmentos.Count - 1; i >= 0; i--)
+        {
+            var s = Segmentos[i];
+            if (s.EsParada || !VelocidadVisibleReglas.EsParcial(s.Minutos, s.MinutosCorrida, segundosMinimos))
+                return s.MetrosPorMinuto;
+        }
+        return null;
+    }
+
     /// <summary>Mangas y minutos de corrida de un tramo de producto (por su índice), para los indicadores por tramo.</summary>
     public (decimal Mangas, decimal MinutosCorrida) DelTramo(int tramo)
     {

@@ -14,6 +14,8 @@
     <Compile Include="..\PSAG.Mantenimiento.Domain\Services\VelocidadEsperadaReglas.cs" Link="Shared\Dominio\VelocidadEsperadaReglas.cs" />
     <!-- T-1217: mínimo entre mangas (efectivo, rango y avisos por ritmo): la misma regla que la API y el servicio. -->
     <Compile Include="..\PSAG.Mantenimiento.Domain\Services\MinimoEntreMangasReglas.cs" Link="Shared\Dominio\MinimoEntreMangasReglas.cs" />
+    <!-- T-1251 ajuste: tope de velocidad y minuto parcial del gráfico (una sola regla). -->
+    <Compile Include="..\PSAG.Mantenimiento.Domain\Services\VelocidadVisibleReglas.cs" Link="Shared\Dominio\VelocidadVisibleReglas.cs" />
   </ItemGroup>
 
   <ItemGroup>

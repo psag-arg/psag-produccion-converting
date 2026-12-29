@@ -193,13 +193,33 @@ public static class GraficosUi
         return escalones;
     }
 
-    /// <summary>Escala Y de la velocidad: lo mayor entre la serie y la referencia (+10 %), redondeado; mínimo 100 m/min.</summary>
-    public static decimal EscalaVelocidad(IEnumerable<decimal?> serie, decimal referencia)
+    /// <summary>
+    /// Escala Y de la velocidad: lo mayor entre la serie y la referencia (+10 %), redondeado; mínimo 100 m/min.
+    /// T-1251 ajuste: con <paramref name="topeEscala"/> (la velocidad máxima de la línea × 1,1 a múltiplo de 50, la manda la API) el eje
+    /// no pasa de ahí (antes un minuto parcial de 1.044 m/min lo estiraba a 2.000); si la referencia quedara arriba, se estira lo
+    /// justo para que la raya se vea.
+    /// </summary>
+    public static decimal EscalaVelocidad(IEnumerable<decimal?> serie, decimal referencia, decimal? topeEscala = null)
     {
         var max = serie.Where(v => v != null).Select(v => v!.Value).DefaultIfEmpty(0).Max();
         var tope = Math.Max(max, referencia * 1.1m);
-        return Math.Max(100m, EscalaRedonda(tope));
+        var escala = Math.Max(100m, EscalaRedonda(tope));
+        if (topeEscala is not { } t || t <= 0)
+            return escala;
+        var techo = Math.Max(t, Math.Ceiling(referencia * 1.05m / 50m) * 50m);
+        return Math.Min(escala, techo);
     }
+
+    /// <summary>T-1251 ajuste · Un minuto parcial del gráfico (menos de 30 s de marcha): no se dibuja su velocidad; punto gris con tooltip.</summary>
+    public sealed record MinutoParcial(DateTimeOffset Desde, int SegundosMarcha, decimal Mangas, string Tooltip);
+
+    /// <summary>T-1251 ajuste · Los minutos parciales de la serie (la API los marca con <see cref="RangoVelocidadDto.Parcial"/>).</summary>
+    public static IReadOnlyList<MinutoParcial> MinutosParciales(VelocidadTableroDto v) =>
+        v.Rangos.Where(r => r.Parcial && !r.Parada && r.Minutos > 0).OrderBy(r => r.Desde)
+            .Select(r => new MinutoParcial(r.Desde, r.SegundosMarcha, r.Mangas,
+                $"{r.Desde:HH:mm} · minuto parcial: {r.SegundosMarcha} s de marcha ({TextoMarca(r.Mangas)} mangas). " +
+                $"Con menos de {(v.SegundosMinimosMinuto > 0 ? v.SegundosMinimosMinuto : 30)} s la velocidad del minuto no es real: no se dibuja."))
+            .ToList();
 
     /// <summary>
     /// Tramos de la polilínea de velocidad minuto a minuto (la de antes de T-1115; queda si la API no manda rangos)
@@ -259,6 +279,10 @@ public static class GraficosUi
             {
                 Punto(r.Desde, 0m);
                 Punto(r.Desde.AddMinutes(r.Minutos), 0m);
+            }
+            else if (r.Parcial)
+            {
+                // T-1251 ajuste: minuto parcial: no se dibuja su velocidad, pero tampoco corta la línea (no es falta de datos).
             }
             else
             {

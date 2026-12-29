@@ -182,9 +182,9 @@
             }
             @foreach (var a in t.Camara.Alertas.Where(a => a.Tipo != "SIN_DATOS" || !t.Camara.SinDatos))
             {
-                <div class="alert alert-warning d-flex align-items-center gap-2" role="alert">
+                <div class="alert alert-warning d-flex align-items-center gap-2" role="alert" data-testid="alerta-camara-tablero">
                     <i class="bi bi-exclamation-triangle fs-4"></i>
-                    <div><strong>@a.TipoDescripcion</strong>: @a.CamaraNombre (@a.CamaraCodigo) desde las @a.FechaHoraInicio.ToString("HH:mm").</div>
+                    <div><strong>@a.TipoDescripcion</strong>: @a.CamaraNombre (@a.CamaraCodigo) @ProduccionUi.TextoDesdeAlerta(a.FechaHoraInicio, t.GeneradoEn).</div>
                 </div>
             }
 

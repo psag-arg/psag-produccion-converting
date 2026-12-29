@@ -8,7 +8,7 @@ namespace PSAG.Mantenimiento.Api.IntegrationTests;
 /// <summary>
 /// Fixture de la colección <see cref="ColeccionBaseDeDatos"/>: en modo SQL Server arma el esquema de la base de TEST
 /// UNA vez por corrida con los mismos scripts y en el mismo orden que producción (ver database/README.md, Desarrollo):
-/// <c>dev/limpiar_base_dev.sql</c>, 02–08, <c>dev/seed_previo_t798_maestros.sql</c>, 17, 18, 11, 12, 19–30, T-798 31–38, T-802 39–40, T-770 41–42, T-803 43, turno automático 44, menú 45, cámaras configurables 46, clips de calibración 47, credenciales de grabadores 48 (T-1150) y mínimo entre mangas por línea + producto 49 (T-1217).
+/// <c>dev/limpiar_base_dev.sql</c>, 02–08, <c>dev/seed_previo_t798_maestros.sql</c>, 17, 18, 11, 12, 19–30, T-798 31–38, T-802 39–40, T-770 41–42, T-803 43, turno automático 44, menú 45, cámaras configurables 46, clips de calibración 47, credenciales de grabadores 48 (T-1150), mínimo entre mangas por línea + producto 49 (T-1217) y solo rodillo 50 (T-1253).
 /// Cada script corre en su propia conexión, por lotes separados por <c>GO</c> (como <c>sqlcmd -I -b -f 65001</c>:
 /// QUOTED_IDENTIFIER ON, se corta en el primer error, UTF-8), con <c>USE [PSAG_Mantenimiento]</c> cambiado por la base de TEST.
 /// Con <c>PSAG_TEST_ESQUEMA=REUSAR</c> no se rearma si la base ya tiene el esquema (para iterar rápido; para entregar, rearmar).
@@ -35,7 +35,8 @@ public sealed class EsquemaSqlServer
         "43_t803_menu_dashboards.sql", "44_turno_automatico.sql",
         "45_horas_programadas_maestros.sql", "46_camaras_configurables.sql", "47_clips_calibracion.sql",
         "48_t1150_grabadores_credenciales.sql",
-        "49_t1217_minimo_entre_mangas.sql"
+        "49_t1217_minimo_entre_mangas.sql",
+        "50_t1253_detencion_solo_rodillo.sql"
     ];
 
     private static readonly Lazy<bool> Armado = new(Armar, LazyThreadSafetyMode.ExecutionAndPublication);

@@ -45,6 +45,13 @@ public class ParadaCamara
     /// <summary>La parada llegó al umbral guardado (las demás son microparadas: no se le piden declarar al operador).</summary>
     public bool? SuperaUmbral { get; set; }
 
+    /// <summary>
+    /// T-1253 · Snapshot al ingresarla: true = NO cuenta (ni detención ni microcorte) porque la línea miraba sólo el rodillo y la
+    /// parada fue con el rodillo girando (SIN_MANGAS); false = la línea miraba sólo el rodillo y cuenta; null = la línea no lo
+    /// tenía tildado (o es anterior al script 50): cuenta, como siempre. Ver <see cref="Services.DetencionSoloRodilloReglas"/>.
+    /// </summary>
+    public bool? NoCuentaSoloRodillo { get; set; }
+
     public DateTimeOffset FechaHoraCreacion { get; set; }
 
     // Navegación

@@ -22,26 +22,34 @@ public class TableroService : ITableroService
     private readonly IIndicadoresService _indicadores;
     private readonly TimeZoneInfo _zonaPlanta;
     private readonly Func<DateTimeOffset> _ahora;
+    private readonly TableroOpciones _opciones;
 
-    public TableroService(IUnitOfWork unitOfWork, IIndicadoresService indicadores, TimeZoneInfo zonaPlanta)
-        : this(unitOfWork, indicadores, zonaPlanta, () => DateTimeOffset.UtcNow)
+    /// <summary>
+    /// El que usa la API (DI): T-1218 conteo provisional (lo registra la API; sin él, el tablero sólo ve los minutos de la base)
+    /// y T-1251 ajuste / T-1253 opciones del tablero (tope de velocidad, histéresis de SIN_VIDEO).
+    /// </summary>
+    public TableroService(IUnitOfWork unitOfWork, IIndicadoresService indicadores, TimeZoneInfo zonaPlanta, ParcialesConteo parciales,
+        TableroOpciones opciones)
+        : this(unitOfWork, indicadores, zonaPlanta, () => DateTimeOffset.UtcNow, parciales, opciones)
     {
     }
 
-    /// <summary>T-1218: con el conteo provisional (lo registra la API; sin él, el tablero sólo ve los minutos de la base).</summary>
-    public TableroService(IUnitOfWork unitOfWork, IIndicadoresService indicadores, TimeZoneInfo zonaPlanta, ParcialesConteo parciales)
-        : this(unitOfWork, indicadores, zonaPlanta, () => DateTimeOffset.UtcNow, parciales)
+    /// <summary>T-1253: con opciones y sin conteo provisional (pruebas).</summary>
+    public TableroService(IUnitOfWork unitOfWork, IIndicadoresService indicadores, TimeZoneInfo zonaPlanta, Func<DateTimeOffset> ahora,
+        TableroOpciones opciones)
+        : this(unitOfWork, indicadores, zonaPlanta, ahora, null, opciones)
     {
     }
 
     public TableroService(IUnitOfWork unitOfWork, IIndicadoresService indicadores, TimeZoneInfo zonaPlanta, Func<DateTimeOffset> ahora,
-        ParcialesConteo? parciales = null)
+        ParcialesConteo? parciales = null, TableroOpciones? opciones = null)
     {
         _parciales = parciales;
         _unitOfWork = unitOfWork;
         _indicadores = indicadores;
         _zonaPlanta = zonaPlanta;
         _ahora = ahora;
+        _opciones = opciones ?? new TableroOpciones();
     }
 
     public async Task<Result<TableroTurnoDto>> ObtenerAsync(long turnoProduccionId, bool soloLectura, CancellationToken cancellationToken = default)
@@ -154,7 +162,8 @@ public class TableroService : ITableroService
             .OrderBy(p => p.FechaHoraInicio)
             .ToList();
         var items = new List<(ParadaCamaraDto Dto, bool Cuenta)>();
-        foreach (var p in paradas)
+        // T-1253: las de rodillo girando en una línea "solo rodillo" no son ni detención real ni microcorte.
+        foreach (var p in paradas.Where(DetencionSoloRodilloReglas.Cuenta))
         {
             var parte = ParadasTurnoReglas.DelTurno(turnoProduccionId, tp.InicioProgramado, tp.FinProgramado,
                 [(p.TurnoProduccionId, p.FechaHoraInicio, p.FechaHoraFin, p.DuracionSegundos)]);
@@ -191,26 +200,31 @@ public class TableroService : ITableroService
 
         // Último dato de cámara y alertas abiertas de la línea
         var ultimo = camaras.Select(c => c.UltimoDatoRecibido).Where(u => u != null).DefaultIfEmpty(null).Max();
-        var alertas = await _unitOfWork.AlertasCamara.GetRecientesAsync(ahora, tp.LineaId, cancellationToken);
+        // T-1253 alertas: SIN_VIDEO con histéresis (no parpadea) y "desde" de la primera de una cadena de cortes seguidos.
+        var histeresis = Math.Max(0, _opciones.MinutosHisteresisAlertaSinVideo);
+        var alertas = AlertaSinVideoReglas.Visibles(
+            await _unitOfWork.AlertasCamara.GetRecientesAsync(ahora.AddMinutes(-Math.Max(60, 3 * histeresis)), tp.LineaId, cancellationToken),
+            ahora, histeresis);
         dto.Camara = new CamaraTableroDto
         {
             TieneCamara = camaras.Count > 0,
             UltimoDato = HoraPlanta.En(ultimo, _zonaPlanta),
             MinutosDesdeUltimoDato = TableroReglas.MinutosDesde(ultimo, ahora),
             SinDatos = camaras.Count > 0 && TableroReglas.SinDatos(tp.EstaAbierto, ultimo, ahora),
-            Alertas = alertas.Where(a => a.FechaHoraFin == null).Select(a => new AlertaCamaraDto
+            Alertas = alertas.Select(v => new AlertaCamaraDto
             {
-                AlertaCamaraId = a.AlertaCamaraId,
-                CamaraId = a.CamaraId,
-                CamaraCodigo = a.Camara?.Codigo ?? string.Empty,
-                CamaraNombre = a.Camara?.Nombre ?? string.Empty,
-                LineaId = a.Camara?.LineaId ?? tp.LineaId,
-                LineaNombre = a.Camara?.Linea?.Nombre ?? ind.LineaNombre,
-                Tipo = a.Tipo.ToString(),
-                TipoDescripcion = DetencionCamaraReglas.DescripcionAlerta(a.Tipo),
-                FechaHoraInicio = HoraPlanta.En(a.FechaHoraInicio, _zonaPlanta)!.Value,
+                AlertaCamaraId = v.Alerta.AlertaCamaraId,
+                CamaraId = v.Alerta.CamaraId,
+                CamaraCodigo = v.Alerta.Camara?.Codigo ?? string.Empty,
+                CamaraNombre = v.Alerta.Camara?.Nombre ?? string.Empty,
+                LineaId = v.Alerta.Camara?.LineaId ?? tp.LineaId,
+                LineaNombre = v.Alerta.Camara?.Linea?.Nombre ?? ind.LineaNombre,
+                Tipo = v.Alerta.Tipo.ToString(),
+                TipoDescripcion = DetencionCamaraReglas.DescripcionAlerta(v.Alerta.Tipo),
+                FechaHoraInicio = HoraPlanta.En(v.Desde, _zonaPlanta)!.Value,
+                FechaHoraFin = HoraPlanta.En(v.Alerta.FechaHoraFin, _zonaPlanta),
                 Activa = true,
-                Detalle = a.Detalle
+                Detalle = v.Alerta.Detalle
             }).ToList()
         };
 
@@ -218,9 +232,10 @@ public class TableroService : ITableroService
         var tramosVivos = tp.Productos.Where(p => !p.Anulado).OrderBy(p => p.Desde).ToList();
         dto.Eficiencia = Eficiencia(ind);
         dto.Produccion = Produccion(ind);
-        dto.Velocidad = Velocidad(ind, tramosVivos, minutos, oficialMangas?.CamaraId, inicioTurno, finTurno, tp, ahora);
+        var linea = tp.Linea ?? await _unitOfWork.Lineas.GetByIdAsync(tp.LineaId, cancellationToken);
+        dto.Velocidad = Velocidad(ind, tramosVivos, minutos, oficialMangas?.CamaraId, inicioTurno, finTurno, tp, ahora, linea?.VelocidadMaximaMetrosMinuto);
         // T-1252: las paradas del gráfico que llegan al umbral de la cámara oficial de mangas, con sus detenciones registradas.
-        MarcarParadas(dto.Velocidad, oficialMangas, detenciones, hastaSiSigue);
+        MarcarParadas(dto.Velocidad, oficialMangas, detenciones, hastaSiSigue, paradas);
         var tipos = (await _unitOfWork.TiposFalla.GetAllAsync(cancellationToken))
             .Select(t => new TipoFallaTablero(t.TipoFallaId, t.Nombre, t.Orden, t.CuentaParaIndicadores, t.Activo));
         var detencionesTablero = detenciones.Select(d => d.EsPendienteDeclaracion
@@ -326,9 +341,13 @@ public class TableroService : ITableroService
     /// con su unidad y sin referencia.
     /// T-1216: la referencia ya no es 670 m/min fijo: es la velocidad esperada de cada tramo de producto
     /// (<see cref="VelocidadEsperadaReglas"/>, con el SNAPSHOT del tramo), en escalón por tramo; <c>Referencia</c> = la del tramo vigente.
+    /// T-1251 ajuste: lo que se MUESTRA no pasa la velocidad máxima de la línea (<see cref="VelocidadVisibleReglas"/>: puntos, "Ahora" y
+    /// promedio topeados; eje hasta <see cref="VelocidadTableroDto.TopeEscala"/>) y un minuto con menos de 30 s de marcha va marcado
+    /// <see cref="RangoVelocidadDto.Parcial"/> (no se dibuja; "Ahora" toma el último minuto válido). Los minutos guardados y la media de
+    /// los indicadores no cambian. En un turno sin producto (mangas/min) no hay tope.
     /// </summary>
     private VelocidadTableroDto Velocidad(IndicadoresTurnoDto ind, IReadOnlyList<TurnoProduccionProducto> tramos, IReadOnlyList<MinutoConteo> minutos,
-        int? camaraId, DateTimeOffset inicioTurno, DateTimeOffset finTurno, TurnoProduccion tp, DateTimeOffset ahora)
+        int? camaraId, DateTimeOffset inicioTurno, DateTimeOffset finTurno, TurnoProduccion tp, DateTimeOffset ahora, decimal? maximaDeLaLinea)
     {
         var sinProducto = tramos.Count == 0;
         var ordenados = camaraId is { } c ? minutos.Where(m => m.CamaraId == c).OrderBy(m => m.Minuto).ToList() : [];
@@ -344,23 +363,32 @@ public class TableroService : ITableroService
             VelocidadEsperadaReglas.Evaluar(t.MangasObjetivoTurno, t.MetrosPorManga, t.MinutosTurnoReferencia);
         var tramoVigente = tramos.LastOrDefault(t => t.Hasta == null) ?? tramos.LastOrDefault();
         var vigente = tramoVigente == null ? null : Esperada(tramoVigente);
+        var segundosMinimos = VelocidadVisibleReglas.SegundosMinimos(_opciones.SegundosMinimosMinutoVelocidad);
+        decimal? maxima = sinProducto ? null : VelocidadVisibleReglas.Maxima(maximaDeLaLinea);
         return new VelocidadTableroDto
         {
             Desde = HoraPlanta.En(inicioSerie, _zonaPlanta)!.Value,
-            MetrosPorMinuto = velocidad.PorMinuto(inicioSerie, cantidad).ToList(),
+            MetrosPorMinuto = velocidad.PorMinuto(inicioSerie, cantidad).Select(x => VelocidadVisibleReglas.Topear(x, maxima)).ToList(),
             Rangos = velocidad.Segmentos.Select(r => new RangoVelocidadDto
             {
                 Desde = HoraPlanta.En(r.Desde, _zonaPlanta)!.Value,
                 Minutos = r.Minutos,
                 Parada = r.EsParada,
-                MetrosPorMinuto = r.MetrosPorMinuto,
+                MetrosPorMinuto = VelocidadVisibleReglas.Topear(r.MetrosPorMinuto, maxima),
                 Mangas = r.Mangas,
-                MinutosCorrida = Math.Round(r.MinutosCorrida, 2, MidpointRounding.AwayFromZero)
+                MinutosCorrida = Math.Round(r.MinutosCorrida, 2, MidpointRounding.AwayFromZero),
+                Parcial = !r.EsParada && VelocidadVisibleReglas.EsParcial(r.Minutos, r.MinutosCorrida, segundosMinimos),
+                SegundosMarcha = VelocidadVisibleReglas.SegundosMarcha(r.MinutosCorrida),
+                Topeada = maxima is { } m && r.MetrosPorMinuto > m
             }).ToList(),
+            VelocidadMaxima = maxima,
+            TopeEscala = maxima is { } mx ? VelocidadVisibleReglas.TopeEscala(mx) : null,
+            SegundosMinimosMinuto = segundosMinimos,
             EjeDesde = HoraPlanta.En(inicioTurno, _zonaPlanta)!.Value,
             EjeHasta = HoraPlanta.En(finEje, _zonaPlanta)!.Value,
-            Promedio = sinProducto ? velocidad.Promedio : ind.VelocidadMetrosMinuto,
-            Actual = velocidad.Actual,
+            // La media no cambia (pondera por segundos de marcha); sólo se topea al mostrarla.
+            Promedio = VelocidadVisibleReglas.Topear(sinProducto ? velocidad.Promedio : ind.VelocidadMetrosMinuto, maxima),
+            Actual = VelocidadVisibleReglas.Topear(velocidad.ActualVisible(segundosMinimos), maxima),
             Referencia = vigente?.MetrosPorMinuto ?? 0m,
             ReferenciaCuenta = vigente?.Cuenta,
             ReferenciaFalta = sinProducto ? "sin producto" : vigente?.Falta,
@@ -390,8 +418,12 @@ public class TableroService : ITableroService
     /// T-1252 · Marca las paradas del gráfico (<see cref="ParadasVelocidadReglas"/>): duración estimada, si llega al umbral de
     /// la cámara oficial de mangas (el de Maestros → Cámaras, no fijo) y las detenciones del turno que se superponen. Los
     /// segmentos PARADA de <see cref="VelocidadTableroDto.Rangos"/> salen en el mismo orden que los de la regla.
+    /// T-1253: con las paradas de cámara de la línea, una parada del gráfico que sólo tapa paradas que no cuentan (rodillo girando en
+    /// una línea "solo rodillo") no se marca por duración (<see cref="RangoVelocidadDto.NoCuenta"/>). La velocidad no cambia: esos
+    /// minutos sin marcha siguen en 0.
     /// </summary>
-    private static void MarcarParadas(VelocidadTableroDto v, Camara? oficialMangas, IReadOnlyList<Detencion> detenciones, DateTimeOffset hastaSiSigue)
+    private static void MarcarParadas(VelocidadTableroDto v, Camara? oficialMangas, IReadOnlyList<Detencion> detenciones, DateTimeOffset hastaSiSigue,
+        IReadOnlyList<ParadaCamara> paradasCamara)
     {
         if (oficialMangas == null)
             return;
@@ -403,7 +435,9 @@ public class TableroService : ITableroService
                 r.Parada ? TipoSegmentoVelocidad.PARADA : TipoSegmentoVelocidad.RANGO, r.Desde, r.Minutos, r.Mangas, r.MinutosCorrida, null, -1))
             .ToList();
         var intervalos = detenciones.Select(d => ParadasVelocidadReglas.Intervalo(d, hastaSiSigue)).OfType<DetencionEnGrafico>();
-        var paradas = ParadasVelocidadReglas.Paradas(segmentos, umbral, intervalos);
+        // DateTimeOffset compara instantes: da igual que los rangos estén en hora de planta.
+        var camara = paradasCamara.Select(p => new ParadaCamaraEnGrafico(p.FechaHoraInicio, p.FechaHoraFin, DetencionSoloRodilloReglas.Cuenta(p)));
+        var paradas = ParadasVelocidadReglas.Paradas(segmentos, umbral, intervalos, camara);
         var k = 0;
         foreach (var r in v.Rangos.Where(r => r.Parada))
         {
@@ -411,6 +445,7 @@ public class TableroService : ITableroService
             r.SegundosParada = p.Segundos;
             r.SuperaUmbral = p.SuperaUmbral;
             r.DetencionIds = p.DetencionIds.ToList();
+            r.NoCuenta = p.NoCuenta;
         }
     }
 

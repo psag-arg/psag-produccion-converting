@@ -11,7 +11,10 @@
    T-1252: las paradas que llegan al mínimo para crear una detención (umbral de la cámara oficial de mangas, lo marca la
    API) se pintan con una franja: al pasar el mouse dicen cuántos minutos duraron (los de la detención registrada, como la
    lista del tablero; sin detención, los del tramo y "sin detención registrada"). Con el mouse, el clic abre sus
-   detenciones (AlElegirParada); en la tablet, un toque muestra el número y el segundo toque las abre. *@
+   detenciones (AlElegirParada); en la tablet, un toque muestra el número y el segundo toque las abre.
+   T-1251 ajuste (29/12): un minuto con menos de 30 s de marcha (Parcial, lo marca la API) no se dibuja: la línea lo salta sin
+   cortarse y queda un punto gris abajo con "minuto parcial: N s de marcha". Ningún punto pasa la velocidad máxima de la línea
+   (la API los topea) y el eje no pasa de TopeEscala (700 → 800). *@
 
 @using PSAG.Mantenimiento.Domain.Services
 
@@ -20,7 +23,7 @@
     var minutosEje = Math.Max(1, GraficosUi.MinutosEntre(v.EjeDesde, v.EjeHasta));
     var desplazamiento = GraficosUi.MinutosEntre(v.EjeDesde, v.Desde);
     var escalones = v.SinProducto ? [] : GraficosUi.EscalonesReferencia(v);
-    var maximo = GraficosUi.EscalaVelocidad(v.MetrosPorMinuto, escalones.Select(e => e.Valor).DefaultIfEmpty(0m).Max());
+    var maximo = GraficosUi.EscalaVelocidad(v.MetrosPorMinuto, escalones.Select(e => e.Valor).DefaultIfEmpty(0m).Max(), v.TopeEscala);
     var alto = Alto - 30;
     double XDe(DateTimeOffset h) => X0 + AnchoPlot * Math.Clamp(GraficosUi.MinutosEntre(v.EjeDesde, h) / (double)minutosEje, 0, 1);
     double YDe(decimal valor) => Y0 + alto - alto * GraficosUi.Proporcion(valor, maximo);
@@ -29,7 +32,7 @@
 <div class="d-flex flex-wrap gap-3 mb-1">
     <span>Ahora: <strong class="fs-5" data-testid="velocidad-actual">@GraficosUi.TextoVelocidad(v.Actual, v.Unidad)</strong></span>
     <span class="text-body-secondary">En marcha (promedio): <strong data-testid="velocidad-promedio">@GraficosUi.TextoVelocidad(v.Promedio, v.Unidad)</strong></span>
-    <span class="text-body-secondary small align-self-center" data-testid="velocidad-rangos" title="Cada punto: mangas del minuto × metros por manga ÷ minutos de corrida del minuto (un minuto parcial cuenta sus segundos de marcha). Paradas en 0; sin datos, la línea se corta.">un punto por minuto de corrida</span>
+    <span class="text-body-secondary small align-self-center" data-testid="velocidad-rangos" title="Cada punto: mangas del minuto × metros por manga ÷ minutos de corrida del minuto. Un minuto con menos de 30 s de marcha no se dibuja (punto gris abajo) y ningún punto pasa la velocidad máxima de la línea (@(v.VelocidadMaxima is { } vm ? GraficosUi.TextoMarca(vm) + " m/min" : "sin tope")). Paradas en 0; sin datos, la línea se corta.">un punto por minuto de corrida</span>
     @if (v.Referencia > 0)
     {
         <span class="small align-self-center text-success-emphasis" data-testid="velocidad-referencia" title="@v.ReferenciaCuenta">
@@ -70,6 +73,14 @@
                   : GraficosUi.Polilineas(v.MetrosPorMinuto, desplazamiento, minutosEje, maximo, X0, AnchoPlot, Y0, alto))
     {
         <polyline points="@tramo" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="stroke: @TableroUi.ColorTema(TableroUi.Tema.Velocidad)" />
+    }
+    @foreach (var mp in GraficosUi.MinutosParciales(v))
+    {
+        var xp = XDe(mp.Desde.AddSeconds(30));
+        <g data-testid="velocidad-minuto-parcial" data-desde="@mp.Desde.ToString("HH:mm")">
+            <title>@mp.Tooltip</title>
+            <circle cx="@GraficosUi.N(xp)" cy="@GraficosUi.N(Y0 + alto - 3)" r="3" style="fill: var(--bs-secondary-color); fill-opacity: 0.7" />
+        </g>
     }
     <g><text x="@(X0 + 4)" y="@(Y0 + 8)" font-size="11" style="fill: var(--bs-secondary-color)" data-testid="velocidad-unidad">@v.Unidad</text></g>
     @if (Detenciones != null)

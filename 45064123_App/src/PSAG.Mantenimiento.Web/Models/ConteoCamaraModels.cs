@@ -21,6 +21,12 @@ public class ParadaCamaraDto
     public bool SuperaUmbral { get; set; }
     public bool CreaDetencion { get; set; }
 
+    /// <summary>
+    /// T-1253: no cuenta (ni detención ni microcorte): fue con el rodillo girando (SIN_MANGAS) en una línea que mira sólo el rodillo
+    /// (Maestros → Líneas). Queda en el registro de paradas, pero no suma en ningún indicador.
+    /// </summary>
+    public bool NoCuenta { get; set; }
+
     /// <summary>Umbral efectivo de la cámara que arma la API ("5 min", "45 s").</summary>
     public string? UmbralTexto { get; set; }
     public string Cruce { get; set; } = string.Empty;

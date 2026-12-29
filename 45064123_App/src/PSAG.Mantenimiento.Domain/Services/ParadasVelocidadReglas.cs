@@ -10,6 +10,9 @@ namespace PSAG.Mantenimiento.Domain.Services;
 /// <param name="DeCamara">La creó la cámara (OrigenRegistro CAMARA): la cámara ya decidió, al segundo, que llegó al umbral.</param>
 public sealed record DetencionEnGrafico(long DetencionId, DateTimeOffset Desde, DateTimeOffset Hasta, bool DeCamara);
 
+/// <summary>T-1253 · Una parada registrada de la cámara (CAM_Paradas) y si cuenta (<see cref="DetencionSoloRodilloReglas.Cuenta"/>).</summary>
+public sealed record ParadaCamaraEnGrafico(DateTimeOffset Desde, DateTimeOffset Hasta, bool Cuenta);
+
 /// <summary>
 /// T-1252 · Una parada del gráfico de velocidad (un segmento PARADA de <see cref="VelocidadCorrida"/>) con su duración y las
 /// detenciones registradas que se superponen.
@@ -19,7 +22,9 @@ public sealed record DetencionEnGrafico(long DetencionId, DateTimeOffset Desde, 
 /// <param name="Segundos">Duración estimada de la parada: minutos del segmento × 60 + segundos sin marcha de los minutos parciales vecinos.</param>
 /// <param name="SuperaUmbral"><paramref name="Segundos"/> llega al umbral de detención de la cámara (inclusive).</param>
 /// <param name="DetencionIds">Detenciones del turno que se superponen con la parada (ver <see cref="ParadasVelocidadReglas.Paradas"/>).</param>
-public sealed record ParadaEnGrafico(DateTimeOffset Desde, DateTimeOffset Hasta, int Segundos, bool SuperaUmbral, IReadOnlyList<long> DetencionIds)
+/// <param name="NoCuenta">T-1253: todas las paradas de cámara que tapa son de rodillo girando en una línea que mira sólo el rodillo:
+/// no se marca por duración (sólo si tiene una detención de cámara).</param>
+public sealed record ParadaEnGrafico(DateTimeOffset Desde, DateTimeOffset Hasta, int Segundos, bool SuperaUmbral, IReadOnlyList<long> DetencionIds, bool NoCuenta = false)
 {
     /// <summary>Se marca en el gráfico (minutos al pasar el mouse, clic a sus detenciones): llega al umbral o tiene una detención de cámara.</summary>
     public bool Marcada => SuperaUmbral || DetencionIds.Count > 0;
@@ -66,12 +71,17 @@ public static class ParadasVelocidadReglas
     /// Una entrada por cada segmento PARADA de <paramref name="segmentos"/> (en el mismo orden), con su duración estimada, si
     /// llega a <paramref name="umbralSegundos"/> (fuera de rango, el por defecto: <see cref="DetencionCamaraReglas.UmbralSegundosValido"/>)
     /// y las detenciones que se superponen.
+    /// T-1253: con <paramref name="paradasCamara"/>, una parada del gráfico que sólo se superpone con paradas de cámara que no cuentan
+    /// (rodillo girando en una línea que mira sólo el rodillo) no llega al umbral (no es detención ni se marca por duración). Sin
+    /// paradas de cámara que la tapen (p. ej. una en curso), se mira sólo la duración, como antes.
     /// </summary>
     public static IReadOnlyList<ParadaEnGrafico> Paradas(
-        IReadOnlyList<SegmentoVelocidad> segmentos, int umbralSegundos, IEnumerable<DetencionEnGrafico> detenciones)
+        IReadOnlyList<SegmentoVelocidad> segmentos, int umbralSegundos, IEnumerable<DetencionEnGrafico> detenciones,
+        IEnumerable<ParadaCamaraEnGrafico>? paradasCamara = null)
     {
         var umbral = DetencionCamaraReglas.UmbralSegundosValido(umbralSegundos);
         var dets = detenciones.Where(d => d.Hasta > d.Desde).OrderBy(d => d.Desde).ToList();
+        var camara = (paradasCamara ?? []).Where(p => p.Hasta > p.Desde).ToList();
         var paradas = new List<ParadaEnGrafico>();
         for (var i = 0; i < segmentos.Count; i++)
         {
@@ -83,13 +93,15 @@ public static class ParadasVelocidadReglas
             var desde = s.Desde.AddSeconds(-antes);
             var hasta = s.Hasta.AddSeconds(despues);
             var segundos = s.Minutos * 60 + antes + despues;
-            var supera = segundos >= umbral;
+            var tapadas = camara.Where(p => p.Desde < hasta && p.Hasta > desde).ToList();
+            var noCuenta = tapadas.Count > 0 && tapadas.All(p => !p.Cuenta);
+            var supera = !noCuenta && segundos >= umbral;
             var ids = dets
                 .Where(d => d.Desde < hasta && d.Hasta > desde && (supera || d.DeCamara))
                 .Select(d => d.DetencionId)
                 .Distinct()
                 .ToList();
-            paradas.Add(new ParadaEnGrafico(desde, hasta, segundos, supera, ids));
+            paradas.Add(new ParadaEnGrafico(desde, hasta, segundos, supera, ids, noCuenta));
         }
         return paradas;
     }

@@ -168,6 +168,13 @@
                                     <td class="font-monospace small">@p.CamaraCodigo</td>
                                     <td>@p.Carriles</td>
                                     <td>
+                                        @if (p.NoCuenta)
+                                        {
+                                            <span class="badge bg-secondary-subtle text-secondary-emphasis" data-testid="no-cuenta-rodillo"
+                                                  title="La línea mira solo el rodillo (Maestros → Líneas) y el rodillo siguió girando: no es detención ni microcorte">No cuenta (rodillo girando)</span>
+                                        }
+                                        else
+                                        {
                                         @switch (p.Cruce)
                                         {
                                             case "CON_DETENCION":
@@ -189,6 +196,7 @@
                                         else if (!p.SuperaUmbral)
                                         {
                                             <span class="badge bg-secondary-subtle text-secondary-emphasis ms-1" title="No llegó al umbral (@(p.UmbralTexto ?? "de la cámara")): queda registrada, no se pide declarar">Microparada</span>
+                                        }
                                         }
                                     </td>
                                 </tr>

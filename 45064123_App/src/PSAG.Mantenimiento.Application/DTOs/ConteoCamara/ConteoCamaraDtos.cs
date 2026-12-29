@@ -102,6 +102,9 @@ public class IngestaConteoCamaraRespuesta
     /// <summary>Paradas que llegaron al umbral pero no se pudieron dar de alta (sin turno para la hora).</summary>
     public int DetencionesSinTurno { get; set; }
 
+    /// <summary>T-1253: paradas que llegaron al umbral con el rodillo girando en una línea que mira sólo el rodillo (no crean detención).</summary>
+    public int ParadasNoCuentanSoloRodillo { get; set; }
+
     /// <summary>Minutos que quedaron sin turno de producción (ningún turno de planta cubre la hora). No se pierden.</summary>
     public int MinutosSinTurno { get; set; }
 
@@ -153,6 +156,12 @@ public class ParadaCamaraDto
 
     /// <summary>Supera el umbral y su cámara crea detenciones: tiene (o tendrá) detención automática para declarar.</summary>
     public bool CreaDetencion { get; set; }
+
+    /// <summary>
+    /// T-1253: no cuenta (ni detención ni microcorte): fue con el rodillo girando (SIN_MANGAS) en una línea que mira sólo el rodillo
+    /// (Maestros → Líneas). Queda en el registro de paradas, pero no suma en ningún indicador.
+    /// </summary>
+    public bool NoCuenta { get; set; }
 
     /// <summary>Umbral contra el que se marcó la parada ("5 min", "45 s"), o null si no se conoce.</summary>
     public string? UmbralTexto { get; set; }
@@ -266,3 +275,19 @@ public class ParcialConteoCamaraRequest
     public string? Camara { get; set; }
     public List<MinutoCamaraIngesta> Minutos { get; set; } = [];
 }
+
+/// <summary>T-1253 alertas · Configuración del cierre de SIN_VIDEO por la API (appsettings → sección AlertasCamara).</summary>
+public class AlertasCamaraOpciones
+{
+    public const string Seccion = "AlertasCamara";
+
+    /// <summary>Minutos seguidos con video para cerrar una SIN_VIDEO abierta (y que el cartel del tablero no parpadee). Por defecto 2.</summary>
+    public int MinutosConVideoParaCerrar { get; set; } = Domain.Services.AlertaSinVideoReglas.MinutosConVideoPorDefecto;
+
+    /// <summary>Un minuto tiene video si ningún carril tuvo más de estos segundos sin señal. Por defecto 30.</summary>
+    public int SegundosSinSenalMaximos { get; set; } = Domain.Services.AlertaSinVideoReglas.SegundosSinSenalMaximosPorDefecto;
+
+    /// <summary>Días máximos hacia atrás que se miran minutos guardados para cerrar una alerta vieja. Por defecto 31.</summary>
+    public int DiasMaximosHaciaAtras { get; set; } = Domain.Services.AlertaSinVideoReglas.DiasMaximosHaciaAtrasPorDefecto;
+}
+

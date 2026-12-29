@@ -8,6 +8,8 @@ public class LineaConfiguration : IEntityTypeConfiguration<Linea>
 {
     public void Configure(EntityTypeBuilder<Linea> builder)
     {
+        // T-1251 ajuste: el CHECK CK_ABM_Lineas_VelocidadMaxima (NULL o 100 a 2000) está sólo en el script 50 (SQL Server): en
+        // SQLite el decimal se guarda como texto y el CHECK numérico no anda. La API valida lo mismo (VelocidadVisibleReglas).
         builder.ToTable("ABM_Lineas", "mnt");
 
         builder.HasKey(x => x.LineaId);
@@ -23,6 +25,9 @@ public class LineaConfiguration : IEntityTypeConfiguration<Linea>
 
         builder.Property(x => x.Descripcion)
             .HasMaxLength(500);
+
+        // T-1251 ajuste (script 50): decimal(6,1) NULL, null = 700 m/min.
+        builder.Property(x => x.VelocidadMaximaMetrosMinuto).HasPrecision(6, 1);
 
         builder.Property(x => x.CreadoPorUsuarioId)
             .IsRequired()

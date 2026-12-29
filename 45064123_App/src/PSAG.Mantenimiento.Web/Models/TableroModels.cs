@@ -190,6 +190,19 @@ public class VelocidadTableroDto
 
     /// <summary>T-1252: la cámara oficial de mangas crea detenciones.</summary>
     public bool CamaraCreaDetenciones { get; set; }
+
+    /// <summary>
+    /// T-1251 ajuste · Velocidad máxima de la línea (m/min; Maestros → Líneas, vacío = 700): ninguna velocidad mostrada (puntos,
+    /// "Ahora", promedio) la pasa y el eje no se estira más que <see cref="TopeEscala"/>. Null en un turno sin producto (mangas/min).
+    /// </summary>
+    public decimal? VelocidadMaxima { get; set; }
+
+    /// <summary>T-1251 ajuste · Máximo del eje Y (máxima × 1,1 redondeado a 50: 700 → 800). Null sin tope.</summary>
+    public decimal? TopeEscala { get; set; }
+
+    /// <summary>T-1251 ajuste · Segundos de marcha mínimos para dibujar la velocidad de un minuto (menos: minuto parcial, ver <see cref="RangoVelocidadDto.Parcial"/>).</summary>
+    public int SegundosMinimosMinuto { get; set; }
+
 }
 
 /// <summary>T-1115 · Un rango de corrida o una parada de la serie de velocidad.</summary>
@@ -202,6 +215,19 @@ public class RangoVelocidadDto
     public decimal Mangas { get; set; }
     public decimal MinutosCorrida { get; set; }
 
+    /// <summary>
+    /// T-1251 ajuste · Minuto de corrida con menos de <see cref="VelocidadTableroDto.SegundosMinimosMinuto"/> segundos de marcha: su
+    /// velocidad no se dibuja (la línea lo salta; punto gris "minuto parcial"). Las mangas y segundos guardados no cambian.
+    /// </summary>
+    public bool Parcial { get; set; }
+
+    /// <summary>T-1251 ajuste · Segundos de marcha del rango (minutos de corrida × 60).</summary>
+    public int SegundosMarcha { get; set; }
+
+    /// <summary>T-1251 ajuste · La velocidad calculada pasaba la máxima de la línea: <c>MetrosPorMinuto</c> viene topeada.</summary>
+    public bool Topeada { get; set; }
+
+
     /// <summary>T-1252: sólo en una parada, su duración estimada (segundos, con los minutos parciales vecinos).</summary>
     public int? SegundosParada { get; set; }
 
@@ -210,6 +236,12 @@ public class RangoVelocidadDto
 
     /// <summary>T-1252: detenciones del turno (TableroTurnoDto.Detenciones) que se superponen con la parada.</summary>
     public List<long> DetencionIds { get; set; } = [];
+
+    /// <summary>
+    /// T-1253: la parada sólo tapa paradas de cámara con el rodillo girando en una línea que mira sólo el rodillo: no cuenta (no
+    /// se marca por duración). La velocidad de esos minutos sigue en 0.
+    /// </summary>
+    public bool NoCuenta { get; set; }
 }
 
 public class TramoVelocidadDto

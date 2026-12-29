@@ -135,3 +135,38 @@ public class ParadasVelocidadReglasTests
         Assert.True(manual.DeCamara);
     }
 }
+
+/// <summary>T-1253 · El gráfico no marca las paradas de rodillo girando de una línea "solo rodillo".</summary>
+public class ParadasVelocidadSoloRodilloTests
+{
+    private static DateTimeOffset H(int hora, int minuto = 0, int segundo = 0) => new(2026, 12, 29, hora, minuto, segundo, TimeSpan.FromHours(-3));
+
+    private static SegmentoVelocidad Parada(DateTimeOffset desde, int minutos) =>
+        new(TipoSegmentoVelocidad.PARADA, desde, minutos, 0m, 0m, null, -1);
+
+    [Fact]
+    public void ParadaQueSoloTapaParadasQueNoCuentan_NoLlegaAlUmbral_LaQueTapaUnaQueCuenta_Si()
+    {
+        var segmentos = new[] { Parada(H(9, 12), 7), Parada(H(10, 0), 7), Parada(H(11, 0), 7) };
+        var camara = new[]
+        {
+            new ParadaCamaraEnGrafico(H(9, 12, 5), H(9, 19), false),                                // SIN_MANGAS, solo rodillo
+            new ParadaCamaraEnGrafico(H(10, 0, 5), H(10, 3), false), new ParadaCamaraEnGrafico(H(10, 3), H(10, 7), true),
+        };
+        var p = ParadasVelocidadReglas.Paradas(segmentos, 300, [], camara);
+
+        Assert.Equal([false, true, true], p.Select(x => x.SuperaUmbral));   // la de las 11 no tapa ninguna: por duración
+        Assert.Equal([true, false, false], p.Select(x => x.NoCuenta));
+        Assert.False(p[0].Marcada);
+    }
+
+    [Fact]
+    public void ParadaQueNoCuenta_ConDetencionDeCamara_SeMarcaIgual()
+    {
+        var p = Assert.Single(ParadasVelocidadReglas.Paradas([Parada(H(9, 12), 7)], 300,
+            [new DetencionEnGrafico(7, H(9, 12), H(9, 19), true)], [new ParadaCamaraEnGrafico(H(9, 12), H(9, 19), false)]));
+        Assert.False(p.SuperaUmbral);
+        Assert.Equal([7L], p.DetencionIds);
+        Assert.True(p.Marcada);
+    }
+}
