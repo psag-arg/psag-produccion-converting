@@ -40,6 +40,7 @@
                             <th>ID</th>
                             <th>Nombre</th>
                             <th>Descripción</th>
+                            <th class="text-center" title="@SoloRodilloUi.TextoAyuda">Solo rodillo</th>
                             <th class="text-center">Activo</th>
                             <th class="text-end">Acciones</th>
                         </tr>
@@ -53,6 +54,20 @@
                                     <td>@linea.LineaId</td>
                                     <td><strong>@linea.Nombre</strong></td>
                                     <td>@linea.Descripcion</td>
+                                    <td class="text-center" data-testid="solo-rodillo-@linea.LineaId">
+                                        @if (linea.DetencionSoloRodillo)
+                                        {
+                                            <span class="badge bg-info-subtle text-info-emphasis" title="@TextoDesde(linea)">Sí</span>
+                                            @if (!string.IsNullOrEmpty(linea.AvisoSoloRodillo))
+                                            {
+                                                <i class="bi bi-exclamation-triangle text-warning ms-1" title="@linea.AvisoSoloRodillo"></i>
+                                            }
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted">No</span>
+                                        }
+                                    </td>
                                     <td class="text-center">
                                         @if (linea.Activo)
                                         {
@@ -82,7 +97,7 @@
                         else
                         {
                             <tr>
-                                <td colspan="5" class="text-center text-muted py-4">No hay líneas cargadas.</td>
+                                <td colspan="6" class="text-center text-muted py-4">No hay líneas cargadas.</td>
                             </tr>
                         }
                     </tbody>
@@ -110,6 +125,24 @@
                     <div class="mb-3">
                         <label class="form-label">Descripción</label>
                         <textarea class="form-control" rows="3" @bind="lineaActual.Descripcion"></textarea>
+                    </div>
+                    <div class="form-check mb-3">
+                        <input type="checkbox" class="form-check-input" id="soloRodillo" data-testid="tilde-solo-rodillo" @bind="lineaActual.DetencionSoloRodillo" />
+                        <label class="form-check-label" for="soloRodillo">@SoloRodilloUi.TextoTilde</label>
+                        <div class="form-text" data-testid="ayuda-solo-rodillo">
+                            @SoloRodilloUi.TextoAyuda
+                            Rige desde que se guarda: las paradas anteriores se ven como antes.
+                            @if (lineaActual.DetencionSoloRodillo && lineaActual.DetencionSoloRodilloDesde is { } desde)
+                            {
+                                <span class="d-block">Tildado desde el @desde.ToString("dd/MM/yyyy HH:mm").</span>
+                            }
+                        </div>
+                        @if (lineaActual.DetencionSoloRodillo && !string.IsNullOrEmpty(lineaActual.AvisoSoloRodillo))
+                        {
+                            <div class="alert alert-warning py-2 mt-2 mb-0 small" data-testid="aviso-solo-rodillo">
+                                <i class="bi bi-exclamation-triangle me-1"></i>@lineaActual.AvisoSoloRodillo
+                            </div>
+                        }
                     </div>
                     <div class="form-check">
                         <input type="checkbox" class="form-check-input" id="activo" @bind="lineaActual.Activo" />
@@ -183,7 +216,11 @@
             LineaId = linea.LineaId,
             Nombre = linea.Nombre,
             Descripcion = linea.Descripcion,
-            Activo = linea.Activo
+            Orden = linea.Orden,
+            Activo = linea.Activo,
+            DetencionSoloRodillo = linea.DetencionSoloRodillo,
+            DetencionSoloRodilloDesde = linea.DetencionSoloRodilloDesde,
+            AvisoSoloRodillo = linea.AvisoSoloRodillo
         };
         editando = true;
         errorMessage = null;
@@ -230,6 +267,11 @@
             isSaving = false;
         }
     }
+
+    private static string TextoDesde(LineaDto linea) =>
+        linea.DetencionSoloRodilloDesde is { } d
+            ? $"Desde el {d:dd/MM/yyyy HH:mm}. {SoloRodilloUi.TextoAyuda}"
+            : SoloRodilloUi.TextoAyuda;
 
     private Task ConfirmarDesactivar(LineaDto linea) =>
         JS.ConfirmarYDesactivarAsync($"la línea '{linea.Nombre}'", Desactivacion.EfectoEnCarga,

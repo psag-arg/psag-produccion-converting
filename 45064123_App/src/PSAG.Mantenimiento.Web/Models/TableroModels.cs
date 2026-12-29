@@ -210,6 +210,12 @@ public class RangoVelocidadDto
 
     /// <summary>T-1252: detenciones del turno (TableroTurnoDto.Detenciones) que se superponen con la parada.</summary>
     public List<long> DetencionIds { get; set; } = [];
+
+    /// <summary>
+    /// T-1253: la parada sólo tapa paradas de cámara con el rodillo girando en una línea que mira sólo el rodillo: no cuenta (no
+    /// se marca por duración). La velocidad de esos minutos sigue en 0.
+    /// </summary>
+    public bool NoCuenta { get; set; }
 }
 
 public class TramoVelocidadDto

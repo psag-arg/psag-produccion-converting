@@ -165,9 +165,13 @@ public static class ProduccionUi
         public int MinutosMicrocortes => (int)Math.Round(SegundosMicrocortes / 60m, MidpointRounding.AwayFromZero);
     }
 
-    /// <summary>Agrupa las paradas de cámara por turno de producción y cámara (las sin turno van juntas, "Sin turno").</summary>
+    /// <summary>
+    /// Agrupa las paradas de cámara por turno de producción y cámara (las sin turno van juntas, "Sin turno"). T-1253: las que no
+    /// cuentan (<see cref="ParadaCamaraDto.NoCuenta"/>: rodillo girando en una línea "solo rodillo") no son paradas ni microcortes.
+    /// </summary>
     public static List<MicrocortesTurnoCamara> MicrocortesPorTurno(IEnumerable<ParadaCamaraDto> paradas) =>
         paradas
+            .Where(p => !p.NoCuenta)
             .GroupBy(p => (p.TurnoProduccionId, p.CamaraId))
             .Select(g =>
             {

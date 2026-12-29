@@ -148,6 +148,10 @@ public class ConteoCamaraService : IConteoCamaraService
             }
         }
 
+        // T-1253: la línea mira sólo el rodillo desde esta fecha (null = no): decide qué paradas cuentan (snapshot en cada una).
+        var soloRodilloDesde = camara.Linea?.DetencionSoloRodilloDesde
+                               ?? (await _unitOfWork.Lineas.GetByIdAsync(camara.LineaId, cancellationToken))?.DetencionSoloRodilloDesde;
+
         // Paradas: únicas por identificador externo. Todas, micro y grandes (T-784), marcadas con el umbral de hoy.
         if (paradas.Count > 0)
         {
@@ -162,6 +166,7 @@ public class ConteoCamaraService : IConteoCamaraService
                     respuesta.ParadasDuplicadas++;
                     continue;
                 }
+                var tipo = Enum.Parse<TipoParadaCamara>(p.Tipo, ignoreCase: true);
                 await _unitOfWork.ParadasCamara.AddAsync(new ParadaCamara
                 {
                     CamaraId = camara.CamaraId,
@@ -169,13 +174,14 @@ public class ConteoCamaraService : IConteoCamaraService
                     FechaHoraInicio = p.Inicio,
                     FechaHoraFin = p.Fin,
                     DuracionSegundos = (int)Math.Round((p.Fin - p.Inicio).TotalSeconds),
-                    Tipo = Enum.Parse<TipoParadaCamara>(p.Tipo, ignoreCase: true),
+                    Tipo = tipo,
                     Carriles = ConteoCamaraReglas.CarrilesTexto(p.Carriles),
                     InicioIncierto = p.InicioIncierto,
                     FinIncierto = p.FinIncierto,
                     IdentificadorExterno = id,
                     UmbralSegundos = umbralSegundos,
                     SuperaUmbral = DetencionCamaraReglas.SuperaUmbral(p.Inicio, p.Fin, umbralSegundos),
+                    NoCuentaSoloRodillo = DetencionSoloRodilloReglas.MarcaAlIngresar(soloRodilloDesde, tipo, p.Inicio),
                     FechaHoraCreacion = ahora
                 }, cancellationToken);
                 respuesta.ParadasNuevas++;
@@ -196,7 +202,7 @@ public class ConteoCamaraService : IConteoCamaraService
             await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         if (camara.CreaDetenciones && camara.DetectaParadas)
-            await CrearDetencionesAsync(camara, paradas, enCurso, respuesta, cancellationToken);
+            await CrearDetencionesAsync(camara, paradas, enCurso, soloRodilloDesde, respuesta, cancellationToken);
 
         _logger.LogInformation(
             "Conteo por cámara {Camara}: {MinNuevos} minutos nuevos ({MinDup} repetidos, {MinSinTurno} sin turno), {ParNuevas} paradas nuevas ({ParDup} repetidas), {DetNuevas} detenciones automáticas, {AlNuevas} alertas nuevas, {AlCerradas} cerradas",
@@ -238,21 +244,37 @@ public class ConteoCamaraService : IConteoCamaraService
     /// T-798 etapa 3: la detención cuelga del turno de producción del inicio de la parada (si no había, lo crea el
     /// SISTEMA) y el operador es el del turno a esa hora (el del relevo si paró después del relevo). Sin operador a
     /// esa hora queda null y se completa al declarar.
+    /// T-1253: con la línea en "solo rodillo" (<paramref name="soloRodilloDesde"/>), una parada SIN_MANGAS (rodillo girando) que
+    /// empezó desde el tilde no crea detención, dure lo que dure. Si después el rodillo se para, la cámara la manda como PARADA (el
+    /// tipo de una parada abierta pasa a PARADA y no vuelve) y ahí se crea, con la hora en que dejaron de salir mangas (el inicio
+    /// de la parada) y el umbral contado desde ese inicio. Una detención que ya existe siempre se sigue (cierre, corte de turno, T-1226).
     /// </summary>
     private async Task CrearDetencionesAsync(
-        Camara camara, List<ParadaCamaraIngesta> cerradas, List<ParadaEnCursoIngesta> enCurso,
+        Camara camara, List<ParadaCamaraIngesta> cerradas, List<ParadaEnCursoIngesta> enCurso, DateTimeOffset? soloRodilloDesde,
         IngestaConteoCamaraRespuesta respuesta, CancellationToken cancellationToken)
     {
         var umbral = DetencionCamaraReglas.UmbralSegundos(camara);
+        bool NoCuenta(string tipo, DateTimeOffset inicio) =>
+            DetencionSoloRodilloReglas.NoCuenta(soloRodilloDesde, Enum.Parse<TipoParadaCamara>(tipo, ignoreCase: true), inicio);
+        // Las que no cuentan sólo se siguen si ya tienen detención (nunca se crea una nueva).
+        var soloSiExiste = new HashSet<string>(StringComparer.Ordinal);
         // Fin: el de la parada cerrada (null si sigue). Arranque: la sugerencia para el operador. T-1226: también con fin
         // incierto (antes quedaba null y la detención no se cerraba nunca: "seguía parada" hasta el fin del turno); en ese
         // caso queda marcada como dudosa (FinIncierto, historial).
         // Hasta: hasta cuándo se sabe que estuvo parada (el "hasta" de la parada en curso; el fin de la cerrada).
         var candidatas = new Dictionary<string, (DateTimeOffset Inicio, DateTimeOffset? Fin, DateTimeOffset? Arranque, DateTimeOffset Hasta, bool InicioIncierto, bool FinIncierto)>(StringComparer.Ordinal);
         foreach (var p in enCurso.Where(p => DetencionCamaraReglas.SuperaUmbral(p.Inicio, p.Hasta, umbral)))
-            candidatas[p.IdentificadorExterno.Trim()] = (p.Inicio, null, null, p.Hasta, p.InicioIncierto, false);
+        {
+            var id = p.IdentificadorExterno.Trim();
+            candidatas[id] = (p.Inicio, null, null, p.Hasta, p.InicioIncierto, false);
+            if (NoCuenta(p.Tipo, p.Inicio)) soloSiExiste.Add(id); else soloSiExiste.Remove(id);
+        }
         foreach (var p in cerradas.Where(p => DetencionCamaraReglas.SuperaUmbral(p.Inicio, p.Fin, umbral)))
-            candidatas[p.IdentificadorExterno.Trim()] = (p.Inicio, p.Fin, p.Fin, p.Fin, p.InicioIncierto, p.FinIncierto);
+        {
+            var id = p.IdentificadorExterno.Trim();
+            candidatas[id] = (p.Inicio, p.Fin, p.Fin, p.Fin, p.InicioIncierto, p.FinIncierto);
+            if (NoCuenta(p.Tipo, p.Inicio)) soloSiExiste.Add(id); else soloSiExiste.Remove(id);
+        }
         if (candidatas.Count == 0)
             return;
 
@@ -268,6 +290,12 @@ public class ConteoCamaraService : IConteoCamaraService
                 // va a la ÚLTIMA parte de la parada; si cruzó el fin del turno, se corta y sigue en el turno siguiente.
                 await _turnosProduccion.ContinuarDetencionAsync(existente, c.Fin, c.Arranque, c.Hasta, c.FinIncierto, cancellationToken);
                 continue;
+            }
+
+            if (soloSiExiste.Contains(id))
+            {
+                respuesta.ParadasNoCuentanSoloRodillo++;
+                continue;   // T-1253: rodillo girando en una línea que mira sólo el rodillo: no es detención
             }
 
             // Si otro proceso crea el mismo turno a la vez (índice único), la ingesta falla y el servicio reenvía el lote
@@ -528,8 +556,9 @@ public class ConteoCamaraService : IConteoCamaraService
             paradas = paradas.Where(p => p.DuracionSegundos >= filtro.SegundosMinimos).ToList();
         if (filtro.CamaraId is { } camaraId)
             paradas = paradas.Where(p => p.CamaraId == camaraId).ToList();
+        // T-1253: las que no cuentan (rodillo girando, línea "solo rodillo") no son ni detenciones ni microcortes.
         if (filtro.SuperaUmbral is { } supera)
-            paradas = paradas.Where(p => DetencionCamaraReglas.SuperaUmbral(p) == supera).ToList();
+            paradas = paradas.Where(p => DetencionSoloRodilloReglas.Cuenta(p) && DetencionCamaraReglas.SuperaUmbral(p) == supera).ToList();
 
         // Detenciones de un día antes y después (por fecha de producción del turno), con su turno cargado.
         var desdeProduccion = desde.AddDays(-1);
@@ -542,7 +571,8 @@ public class ConteoCamaraService : IConteoCamaraService
         foreach (var p in paradas)
         {
             var (cruce, codigos) = ConteoCamaraReglas.Cruzar(p, p.Camara.LineaId, detenciones);
-            if (filtro.SoloSinDetencion && cruce != CruceDetencionCamara.SIN_DETENCION)
+            var cuenta = DetencionSoloRodilloReglas.Cuenta(p);
+            if (filtro.SoloSinDetencion && (cruce != CruceDetencionCamara.SIN_DETENCION || !cuenta))
                 continue;
             items.Add(new ParadaCamaraDto
             {
@@ -561,14 +591,15 @@ public class ConteoCamaraService : IConteoCamaraService
                 InicioIncierto = p.InicioIncierto,
                 FinIncierto = p.FinIncierto,
                 SuperaUmbral = DetencionCamaraReglas.SuperaUmbral(p),
-                CreaDetencion = p.Camara.CreaDetenciones && DetencionCamaraReglas.SuperaUmbral(p),
+                CreaDetencion = p.Camara.CreaDetenciones && cuenta && DetencionCamaraReglas.SuperaUmbral(p),
+                NoCuenta = !cuenta,
                 UmbralTexto = DetencionCamaraReglas.UmbralSegundos(p) is { } umbral ? DetencionCamaraReglas.TextoUmbral(umbral) : null,
                 Cruce = cruce.ToString(),
                 CodigosDetencion = codigos.ToList()
             });
         }
 
-        var sin = items.Where(i => i.Cruce == nameof(CruceDetencionCamara.SIN_DETENCION)).ToList();
+        var sin = items.Where(i => i.Cruce == nameof(CruceDetencionCamara.SIN_DETENCION) && !i.NoCuenta).ToList();
         return Result<ParadasCamaraResultado>.Success(new ParadasCamaraResultado
         {
             Items = items,

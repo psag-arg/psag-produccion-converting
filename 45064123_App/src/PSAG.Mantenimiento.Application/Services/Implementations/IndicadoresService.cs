@@ -126,15 +126,16 @@ public class IndicadoresService : IIndicadoresService
         var programados = await MinutosProgramadosTurnos.CalcularAsync(_unitOfWork, turnos, cancellationToken);
         var lineasConCamara = (await _unitOfWork.Camaras.GetListadoAsync(null, incluirInactivas: true, cancellationToken))
             .Where(c => c.LaAnalizaElServicio).Select(c => c.LineaId).ToHashSet();
+        // T-1253: no son microcorte las de rodillo girando en una línea "solo rodillo" (DetencionSoloRodilloReglas.EsMicrocorte).
         // Turno automático (D.14): microcorte = parada cuya duración TOTAL no llegó al umbral. Cada turno se queda con sus
         // segundos (la que cruza el cambio de turno se reparte) y la cantidad cuenta 1 en el turno donde empezó.
         var propias = (await _unitOfWork.ParadasCamara.GetPorTurnosAsync(turnos.Select(t => t.TurnoProduccionId).ToList(), cancellationToken))
-            .Where(p => !DetencionCamaraReglas.SuperaUmbral(p))
+            .Where(DetencionSoloRodilloReglas.EsMicrocorte)
             .ToList();
         var cruzan = (await _unitOfWork.ParadasCamara.GetRangoAsync(
                 turnos.Min(t => t.InicioProgramado).AddSeconds(-DetencionCamaraReglas.SegundosUmbralMaximo),
                 turnos.Max(t => t.InicioProgramado), null, cancellationToken))
-            .Where(p => !DetencionCamaraReglas.SuperaUmbral(p))
+            .Where(DetencionSoloRodilloReglas.EsMicrocorte)
             .ToList();
         var microcortes = turnos.ToDictionary(t => t.TurnoProduccionId, t => ParadasTurnoReglas.DelTurno(
             t.TurnoProduccionId, t.InicioProgramado, t.FinProgramado,

@@ -7,6 +7,15 @@ public class LineaDto
     public string? Descripcion { get; set; }
     public int Orden { get; set; }
     public bool Activo { get; set; }
+
+    /// <summary>T-1253 · "Detenciones: mirar solo el rodillo" (la API pone desde cuándo al tildar).</summary>
+    public bool DetencionSoloRodillo { get; set; }
+
+    /// <summary>T-1253 · Desde cuándo rige el tilde (hora de planta). Sólo lectura: lo pone la API.</summary>
+    public DateTimeOffset? DetencionSoloRodilloDesde { get; set; }
+
+    /// <summary>T-1253 · Aviso de la API si la cámara de la línea no puede ver el rodillo (no bloquea).</summary>
+    public string? AvisoSoloRodillo { get; set; }
 }
 
 public class EquipoDto

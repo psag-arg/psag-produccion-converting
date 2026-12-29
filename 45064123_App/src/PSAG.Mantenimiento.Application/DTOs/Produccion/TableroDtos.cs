@@ -302,6 +302,12 @@ public class RangoVelocidadDto
     /// hay (o si es un rango de corrida). Los minutos que se muestran son los de esas detenciones.
     /// </summary>
     public List<long> DetencionIds { get; set; } = [];
+
+    /// <summary>
+    /// T-1253: la parada sólo tapa paradas de cámara con el rodillo girando en una línea que mira sólo el rodillo: no cuenta (no
+    /// se marca por duración). La velocidad de esos minutos sigue en 0.
+    /// </summary>
+    public bool NoCuenta { get; set; }
 }
 
 public class TramoVelocidadDto

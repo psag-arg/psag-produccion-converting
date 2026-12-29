@@ -102,6 +102,9 @@ public class IngestaConteoCamaraRespuesta
     /// <summary>Paradas que llegaron al umbral pero no se pudieron dar de alta (sin turno para la hora).</summary>
     public int DetencionesSinTurno { get; set; }
 
+    /// <summary>T-1253: paradas que llegaron al umbral con el rodillo girando en una línea que mira sólo el rodillo (no crean detención).</summary>
+    public int ParadasNoCuentanSoloRodillo { get; set; }
+
     /// <summary>Minutos que quedaron sin turno de producción (ningún turno de planta cubre la hora). No se pierden.</summary>
     public int MinutosSinTurno { get; set; }
 
@@ -153,6 +156,12 @@ public class ParadaCamaraDto
 
     /// <summary>Supera el umbral y su cámara crea detenciones: tiene (o tendrá) detención automática para declarar.</summary>
     public bool CreaDetencion { get; set; }
+
+    /// <summary>
+    /// T-1253: no cuenta (ni detención ni microcorte): fue con el rodillo girando (SIN_MANGAS) en una línea que mira sólo el rodillo
+    /// (Maestros → Líneas). Queda en el registro de paradas, pero no suma en ningún indicador.
+    /// </summary>
+    public bool NoCuenta { get; set; }
 
     /// <summary>Umbral contra el que se marcó la parada ("5 min", "45 s"), o null si no se conoce.</summary>
     public string? UmbralTexto { get; set; }

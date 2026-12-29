@@ -338,6 +338,30 @@ análisis como en cualquier detención. Valida la línea asignada del operario e
 (administrador o supervisor sin líneas: todas). *Declarar detención* (`/detenciones/{id}/declarar`). **Aviso de fin
 de turno**: banner en todas las pantallas cuando faltan 30 min o menos y hay pendientes (no bloquea nada).
 
+### 8.2.1 Detenciones mirando solo el rodillo (T-1253, script 50)
+
+Tilde por **línea** en Maestros → Líneas, *Detenciones: mirar solo el rodillo* (`ABM_Lineas.DetencionSoloRodilloDesde`: null = NO;
+con fecha = SÍ desde ese instante). Con SÍ, una parada `SIN_MANGAS` (rodillo girando, no pasan mangas) que empezó desde el tilde
+**no es detención ni microcorte**, dure lo que dure; `PARADA` (rodillo quieto) sigue como siempre con el umbral de la cámara.
+Tango 1 y 2 en SÍ, Tango 3 en NO (no tiene el dato del rodillo). La regla es de la API (`DetencionSoloRodilloReglas`); el
+servicio no cambia y sigue mandando todas las paradas con su tipo.
+
+- **Snapshot**: la ingesta guarda en cada parada `CAM_Paradas.NoCuentaSoloRodillo` (1 = no cuenta; 0 = línea tildada y cuenta;
+  null = línea sin tilde o parada anterior al script 50). Destildar o volver a tildar no cambia lo ya registrado; las detenciones
+  creadas tampoco (insert-only).
+- **En curso**: una parada en curso `SIN_MANGAS` no crea detención; si se para el rodillo la cámara la manda como `PARADA` (el tipo de
+  una parada abierta pasa a PARADA y no vuelve) y ahí se crea, con el **inicio de la parada** (cuando dejaron de salir mangas) y el
+  umbral contado desde ese inicio. Una detención que ya existía se sigue (cierre, corte de turno, T-1226) aunque sea SIN_MANGAS.
+- **Dónde no cuenta**: detenciones automáticas, microcortes del tablero (operador y gerencial) e indicadores (Presupuesto vs. real,
+  Excel, PDF, detalle del turno), microcortes por cámara del modal, filtros de *Paradas y producción (cámara)* (la parada se lista
+  con "No cuenta (rodillo girando)" y no suma en "sin detención") y las marcas del gráfico de velocidad (T-1252: una parada del
+  gráfico que sólo tapa paradas que no cuentan no se marca por duración). La **velocidad** no cambia: esos minutos sin marcha
+  siguen en 0. La indisponibilidad sale de las detenciones: no cambia más que por las detenciones que no se crean.
+- **Aviso** en Maestros → Líneas si ninguna cámara habilitada de la línea detecta paradas, o si la que detecta va por pasos con la
+  calibración sin rodillo (`Mangas.UsarRodillo = false`): todas sus paradas saldrían SIN_MANGAS. Avisa, no bloquea.
+- **Límites**: la hora de la detención es la de "sin mangas", no la del rodillo quieto (eso pediría cambiar el servicio). Una parada en
+  curso SIN_MANGAS todavía abierta puede verse marcada en el gráfico hasta que llega cerrada.
+
 ### 8.3 Cámara congelada o sin video
 
 - **Congelada**: si durante 6 s ningún píxel cambia más de 4 entre cuadros (una imagen viva siempre cambia: el reloj de

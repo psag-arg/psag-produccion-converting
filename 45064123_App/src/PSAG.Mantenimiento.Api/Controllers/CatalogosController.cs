@@ -64,18 +64,33 @@ public class CatalogosController : ApiControllerBase
         if (TurnoObligado is { } turno)
             lineas = lineas.Where(l => l.LineaId == turno.LineaId);
 
-        var items = lineas.Select(l => new LineaDto
-        {
-            LineaId = l.LineaId,
-            Codigo = l.Codigo,
-            Nombre = l.Nombre,
-            Descripcion = l.Descripcion,
-            Orden = l.Orden,
-            Activo = l.Activo
-        }).OrderBy(l => l.Orden);
+        var lista = lineas.ToList();
+        var camaras = await CamarasParaAvisoAsync(lista);
+        var items = lista.Select(l => ADto(l, camaras)).OrderBy(l => l.Orden);
 
         return Ok(items);
     }
+
+    /// <summary>T-1253: cámaras de las líneas con el tilde "solo rodillo" (para el aviso). Vacío si ninguna lo tiene.</summary>
+    private async Task<ILookup<int, Domain.Entities.Camara>> CamarasParaAvisoAsync(IReadOnlyCollection<Domain.Entities.Linea> lineas)
+    {
+        if (!lineas.Any(l => l.DetencionSoloRodilloDesde != null))
+            return Array.Empty<Domain.Entities.Camara>().ToLookup(c => c.LineaId);
+        return (await _unitOfWork.Camaras.GetListadoAsync(null, incluirInactivas: false)).ToLookup(c => c.LineaId);
+    }
+
+    private static LineaDto ADto(Domain.Entities.Linea l, ILookup<int, Domain.Entities.Camara> camaras) => new()
+    {
+        LineaId = l.LineaId,
+        Codigo = l.Codigo,
+        Nombre = l.Nombre,
+        Descripcion = l.Descripcion,
+        Orden = l.Orden,
+        Activo = l.Activo,
+        DetencionSoloRodillo = l.DetencionSoloRodilloDesde != null,
+        DetencionSoloRodilloDesde = l.DetencionSoloRodilloDesde,
+        AvisoSoloRodillo = l.DetencionSoloRodilloDesde != null ? DetencionSoloRodilloReglas.AvisoSinRodillo(camaras[l.LineaId]) : null
+    };
 
     [HttpGet("lineas/{id:int}")]
     [ProducesResponseType(typeof(LineaDto), StatusCodes.Status200OK)]
@@ -87,15 +102,7 @@ public class CatalogosController : ApiControllerBase
         if (linea == null)
             return NotFound();
 
-        return Ok(new LineaDto
-        {
-            LineaId = linea.LineaId,
-            Codigo = linea.Codigo,
-            Nombre = linea.Nombre,
-            Descripcion = linea.Descripcion,
-            Orden = linea.Orden,
-            Activo = linea.Activo
-        });
+        return Ok(ADto(linea, await CamarasParaAvisoAsync([linea])));
     }
 
     [HttpPost("lineas")]
@@ -122,6 +129,7 @@ public class CatalogosController : ApiControllerBase
             Descripcion = request.Descripcion,
             Orden = request.Orden,
             Activo = true,
+            DetencionSoloRodilloDesde = DetencionSoloRodilloReglas.DesdeAlGuardar(request.DetencionSoloRodillo, null, DateTimeOffset.UtcNow),
             CreadoPorUsuarioId = CurrentUserId,
             ModificadoPorUsuarioId = CurrentUserId
         };
@@ -131,15 +139,7 @@ public class CatalogosController : ApiControllerBase
 
         _logger.LogInformation("Línea {Nombre} creada por usuario {UserId}", linea.Nombre, CurrentUserId);
 
-        return CreatedAtAction(nameof(GetLinea), new { id = linea.LineaId }, new LineaDto
-        {
-            LineaId = linea.LineaId,
-            Codigo = linea.Codigo,
-            Nombre = linea.Nombre,
-            Descripcion = linea.Descripcion,
-            Orden = linea.Orden,
-            Activo = linea.Activo
-        });
+        return CreatedAtAction(nameof(GetLinea), new { id = linea.LineaId }, ADto(linea, await CamarasParaAvisoAsync([linea])));
     }
 
     [HttpPut("lineas/{id:int}")]
@@ -176,6 +176,12 @@ public class CatalogosController : ApiControllerBase
         linea.Descripcion = request.Descripcion;
         linea.Orden = request.Orden;
         linea.Activo = request.Activo;
+        // T-1253: tildar pone "ahora" (las paradas anteriores no cambian); destildar, null; sin mandar, queda como estaba.
+        var soloRodilloAntes = linea.DetencionSoloRodilloDesde;
+        linea.DetencionSoloRodilloDesde = DetencionSoloRodilloReglas.DesdeAlGuardar(request.DetencionSoloRodillo, soloRodilloAntes, DateTimeOffset.UtcNow);
+        if (linea.DetencionSoloRodilloDesde != soloRodilloAntes)
+            _logger.LogInformation("Línea {Nombre}: \"{Tilde}\" {Estado} por usuario {UserId}", linea.Nombre, DetencionSoloRodilloReglas.TextoTilde,
+                linea.DetencionSoloRodilloDesde == null ? "destildado" : "tildado", CurrentUserId);
         linea.ModificadoPorUsuarioId = CurrentUserId;
         linea.FechaHoraModificacion = DateTimeOffset.UtcNow;
 
@@ -184,15 +190,7 @@ public class CatalogosController : ApiControllerBase
 
         _logger.LogInformation("Línea {Nombre} actualizada por usuario {UserId}", linea.Nombre, CurrentUserId);
 
-        return Ok(new LineaDto
-        {
-            LineaId = linea.LineaId,
-            Codigo = linea.Codigo,
-            Nombre = linea.Nombre,
-            Descripcion = linea.Descripcion,
-            Orden = linea.Orden,
-            Activo = linea.Activo
-        });
+        return Ok(ADto(linea, await CamarasParaAvisoAsync([linea])));
     }
 
     #endregion

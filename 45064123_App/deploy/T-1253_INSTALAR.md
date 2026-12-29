@@ -1,0 +1,81 @@
+# T-1253 · Instalar en producción (detenciones mirando solo el rodillo)
+
+Para Emiliano. Servidor de la app **2k22recimgProd (172.16.18.52)**; base **SQL Server** `PSAG_Mantenimiento` (PSAG-SQL 172.16.12.189).
+Rama `agente-psag-conv/T-1253`, sale de **9237bed** (main: producción + T-1216 + T-1251 + T-1252). Si T-1252 todavía no está
+instalado, este paquete lo incluye (T-1252 no tiene SQL).
+
+> Probado en SQLite y en SQL Server de TEST (`PSAG_Mantenimiento_TEST`): suite completa en verde.
+
+## 0. Qué cambia y qué NO
+
+| Pieza | ¿Se reinstala? | Qué |
+|---|---|---|
+| **Base de datos** | **Sí: script 50** (antes de la API) | `ABM_Lineas.DetencionSoloRodilloDesde` y `CAM_Paradas.NoCuentaSoloRodillo`, las dos NULL. No cambia ningún dato. |
+| **API** (`PSAG_Mantenimiento_API`) | **Sí** | La regla del rodillo (ingesta, tablero, indicadores, Presupuesto vs. real, Excel/PDF, registro de paradas, gráfico). |
+| **Web** | **Sí** | Maestros → Líneas: tilde, ayuda y aviso. Registro de paradas: "No cuenta (rodillo girando)". |
+| **Servicio `PSAG_ConteoCamara`** | **No** | No cambia: sigue mandando todas las paradas con su tipo (PARADA / SIN_MANGAS). |
+
+**Corte**: sólo la API, el rato de publicar (unos minutos). **El conteo NO se corta**: el servicio de cámaras sigue andando y
+guarda sus lotes en `pendientes\`; cuando vuelve la API los reenvía (la ingesta es idempotente). Las detenciones automáticas de
+ese rato se crean al llegar el reenvío.
+
+## 1. La regla
+
+Tilde por línea **"Detenciones: mirar solo el rodillo"** (Maestros → Líneas → editar):
+
+- **SÍ**: con el rodillo girando **no hay detención ni microcorte**, dure lo que dure y aunque no pasen mangas (paradas
+  "sin mangas" de la cámara). Con el rodillo **parado** (PARADA) hay detención y el umbral de la cámara (Maestros → Cámaras,
+  hoy 5 min) decide si es detención o microcorte.
+- **NO**: como hasta hoy (PARADA y "sin mangas" cuentan igual).
+- Rige **desde que se guarda el tilde**: lo registrado antes (paradas y detenciones) se ve igual que antes. Cada parada guarda al
+  llegar si contó o no: destildar después no hace contar las que no contaron, y tildar no borra lo que ya contó.
+- Una parada "sin mangas" que sigue y en la que después **se para el rodillo** pasa a PARADA: ahí se crea la detención, con la
+  hora en que dejaron de salir mangas (la cámara no informa a qué hora se paró el rodillo).
+- Todas las paradas siguen en *Paradas y producción (cámara)*; las que no cuentan dicen **"No cuenta (rodillo girando)"**.
+- La **velocidad** del gráfico no cambia: esos minutos sin mangas siguen en 0; sólo no se marcan como parada que llega al umbral.
+
+## 2. Pasos
+
+1. **Respaldo** de la base `PSAG_Mantenimiento` (como siempre antes de un script):
+   ```powershell
+   $f = Get-Date -Format yyyyMMdd_HHmm
+   sqlcmd -S 172.16.12.189 -E -b -Q "BACKUP DATABASE [PSAG_Mantenimiento] TO DISK = N'C:\Backups\PSAG_Mantenimiento_antes_T1253_$f.bak' WITH INIT, CHECKSUM, COPY_ONLY, STATS = 10"
+   ```
+2. Parar la API: `Stop-Service PSAG_Mantenimiento_API` (el servicio de cámaras **no** se para).
+3. **Script 50** (desde el repo, en el servidor o en una PC con acceso al 189):
+   ```powershell
+   sqlcmd -S 172.16.12.189 -d PSAG_Mantenimiento -E -C -I -b -f 65001 -i database\50_t1253_detencion_solo_rodillo.sql
+   ```
+   Tiene que decir "Columna ABM_Lineas.DetencionSoloRodilloDesde agregada" y "Columna CAM_Paradas.NoCuentaSoloRodillo agregada".
+   (El 49 es de la T-1217, otra rama: no hace falta para el 50.)
+4. Publicar API + Web:
+   ```powershell
+   $app = "C:\PSAG_Converting\45064123_App"   # ajustar
+   cd $app
+   .\deploy\02-Publicar-Aplicacion.ps1 -OutputPath "C:\PSAG\Mantenimiento"
+   # Como siempre, el 02 regenera Api\appsettings.Production.json: volver a poner lo propio del servidor.
+   Start-Service PSAG_Mantenimiento_API
+   ```
+   `/health` → `Healthy`. En las tablets, Ctrl+F5.
+5. **Maestros → Líneas**: editar **Tango 1** y **Tango 2**, tildar *Detenciones: mirar solo el rodillo*, Guardar.
+   **Tango 3 queda en NO** (no tiene el dato del rodillo). Si al tildar aparece un aviso amarillo ("la cámara … no mira el
+   rodillo"), la cámara que detecta paradas de esa línea no tiene el rodillo en la calibración: no se tilda (o se revisa la
+   calibración en Maestros → Cámaras).
+
+## 3. Cómo probarlo
+
+1. Maestros → Líneas: Tango 1 y 2 en "Sí" (al pasar el mouse dice desde cuándo); Tango 3 en "No".
+2. Después de una parada "sin mangas" con el rodillo girando (p. ej. falta de mangas en la mesa), en *Paradas y producción
+   (cámara)* aparece con "No cuenta (rodillo girando)"; en el tablero no suma a microcortes ni crea detención.
+3. Una parada con la máquina parada (rodillo quieto) de más de 5 min sigue creando la detención pendiente, como siempre.
+4. Lo de antes del tilde (p. ej. el tablero de ayer) se ve igual que antes de instalar.
+
+## 4. Vuelta atrás
+
+1. Respaldo (o el del paso 2.1).
+2. `Stop-Service PSAG_Mantenimiento_API`.
+3. Reinstalar la API y la Web anteriores con `02-Publicar-Aplicacion.ps1`.
+4. Si se quiere sacar también el esquema: `database\50_t1253_detencion_solo_rodillo_rollback.sql` (lista antes qué líneas
+   tenían el tilde y cuántas paradas no contaban; esas vuelven a contar como microcortes con la API anterior; las detenciones
+   que no se crearon no aparecen). La API anterior anda igual con las columnas puestas: el rollback del 50 es opcional.
+5. `Start-Service PSAG_Mantenimiento_API`.

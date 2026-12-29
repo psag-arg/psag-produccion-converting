@@ -145,7 +145,8 @@ public class TableroService : ITableroService
             .OrderBy(p => p.FechaHoraInicio)
             .ToList();
         var items = new List<(ParadaCamaraDto Dto, bool Cuenta)>();
-        foreach (var p in paradas)
+        // T-1253: las de rodillo girando en una línea "solo rodillo" no son ni detención real ni microcorte.
+        foreach (var p in paradas.Where(DetencionSoloRodilloReglas.Cuenta))
         {
             var parte = ParadasTurnoReglas.DelTurno(turnoProduccionId, tp.InicioProgramado, tp.FinProgramado,
                 [(p.TurnoProduccionId, p.FechaHoraInicio, p.FechaHoraFin, p.DuracionSegundos)]);
@@ -207,7 +208,7 @@ public class TableroService : ITableroService
         dto.Produccion = Produccion(ind);
         dto.Velocidad = Velocidad(ind, tramosVivos, minutos, oficialMangas?.CamaraId, inicioTurno, finTurno, tp, ahora);
         // T-1252: las paradas del gráfico que llegan al umbral de la cámara oficial de mangas, con sus detenciones registradas.
-        MarcarParadas(dto.Velocidad, oficialMangas, detenciones, hastaSiSigue);
+        MarcarParadas(dto.Velocidad, oficialMangas, detenciones, hastaSiSigue, paradas);
         var tipos = (await _unitOfWork.TiposFalla.GetAllAsync(cancellationToken))
             .Select(t => new TipoFallaTablero(t.TipoFallaId, t.Nombre, t.Orden, t.CuentaParaIndicadores, t.Activo));
         var detencionesTablero = detenciones.Select(d => d.EsPendienteDeclaracion
@@ -377,8 +378,12 @@ public class TableroService : ITableroService
     /// T-1252 · Marca las paradas del gráfico (<see cref="ParadasVelocidadReglas"/>): duración estimada, si llega al umbral de
     /// la cámara oficial de mangas (el de Maestros → Cámaras, no fijo) y las detenciones del turno que se superponen. Los
     /// segmentos PARADA de <see cref="VelocidadTableroDto.Rangos"/> salen en el mismo orden que los de la regla.
+    /// T-1253: con las paradas de cámara de la línea, una parada del gráfico que sólo tapa paradas que no cuentan (rodillo girando en
+    /// una línea "solo rodillo") no se marca por duración (<see cref="RangoVelocidadDto.NoCuenta"/>). La velocidad no cambia: esos
+    /// minutos sin marcha siguen en 0.
     /// </summary>
-    private static void MarcarParadas(VelocidadTableroDto v, Camara? oficialMangas, IReadOnlyList<Detencion> detenciones, DateTimeOffset hastaSiSigue)
+    private static void MarcarParadas(VelocidadTableroDto v, Camara? oficialMangas, IReadOnlyList<Detencion> detenciones, DateTimeOffset hastaSiSigue,
+        IReadOnlyList<ParadaCamara> paradasCamara)
     {
         if (oficialMangas == null)
             return;
@@ -390,7 +395,9 @@ public class TableroService : ITableroService
                 r.Parada ? TipoSegmentoVelocidad.PARADA : TipoSegmentoVelocidad.RANGO, r.Desde, r.Minutos, r.Mangas, r.MinutosCorrida, null, -1))
             .ToList();
         var intervalos = detenciones.Select(d => ParadasVelocidadReglas.Intervalo(d, hastaSiSigue)).OfType<DetencionEnGrafico>();
-        var paradas = ParadasVelocidadReglas.Paradas(segmentos, umbral, intervalos);
+        // DateTimeOffset compara instantes: da igual que los rangos estén en hora de planta.
+        var camara = paradasCamara.Select(p => new ParadaCamaraEnGrafico(p.FechaHoraInicio, p.FechaHoraFin, DetencionSoloRodilloReglas.Cuenta(p)));
+        var paradas = ParadasVelocidadReglas.Paradas(segmentos, umbral, intervalos, camara);
         var k = 0;
         foreach (var r in v.Rangos.Where(r => r.Parada))
         {
@@ -398,6 +405,7 @@ public class TableroService : ITableroService
             r.SegundosParada = p.Segundos;
             r.SuperaUmbral = p.SuperaUmbral;
             r.DetencionIds = p.DetencionIds.ToList();
+            r.NoCuenta = p.NoCuenta;
         }
     }
 
