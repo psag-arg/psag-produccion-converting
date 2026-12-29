@@ -20,6 +20,10 @@ public class DeclararEnModalTests : TableroBunit
             DetencionId = (long)a![0]!, Codigo = "DET-20261215-000011", LineaId = 1, LineaNombre = "TANGO 2", TurnoNombre = "Turno 2",
             EstadoActual = "PENDIENTE_JUSTIFICACION", EstadoActualDescripcion = "Pendiente", PendienteDeclaracion = true
         });
+        // T-1253: el tipo de falla es obligatorio; el formulario necesita tipos para elegir.
+        var (catalogos, control) = Falso<ICatalogosService>.Crear();
+        control.Responder(nameof(ICatalogosService.GetTiposFallaAsync), _ => new List<TipoFallaDto> { new() { TipoFallaId = 3, Nombre = "Mecánica", Activo = true } });
+        Services.AddSingleton(catalogos);
     }
 
     [Fact]
@@ -74,6 +78,8 @@ public class DeclararEnModalTests : TableroBunit
         // Guardar: el formulario declara y el componente avisa a la página (que refresca la lista).
         Declaracion.Responder(nameof(IDeclaracionDetencionService.DeclararAsync), _ =>
             ((DeclararDetencionResponse?)new DeclararDetencionResponse { DetencionId = 11, Codigo = "DET-20261215-000011", MinutosEfectivos = 6 }, (string?)null));
+        cut.Find("[data-testid=modal-declarar] [data-testid=tipo-falla]").Change("3");
+        cut.Find("[data-testid=modal-declarar] [data-testid=minutos]").Change("6");
         cut.Find("[data-testid=modal-declarar] [data-testid=descripcion]").Change("Se trabó la cortadora");
         cut.Find("[data-testid=guardar-declaracion]").Click();
         Assert.Equal(1, avisos);

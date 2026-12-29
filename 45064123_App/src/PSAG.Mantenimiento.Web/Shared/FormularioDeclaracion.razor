@@ -95,14 +95,16 @@ else
                         <div class="form-text">Viene elegido el equipo de la cámara. Cambialo si la causa fue otro equipo (por ejemplo, se llenó la empaquetadora).</div>
                     </div>
                     <div class="col-md-6">
-                        <label class="form-label">Tipo de falla</label>
-                        <select class="form-select" @bind="tipoFallaId" @bind:after="@(async () => await CargarDetalles())">
+                        <label class="form-label">Tipo de falla *</label>
+                        <select class="form-select @CamposDeclaracionUi.Clase(Faltan, CamposDeclaracionUi.TipoFalla)" @bind="tipoFallaId"
+                                @bind:after="@(async () => await CargarDetalles())" data-testid="tipo-falla">
                             <option value="">-- Sin especificar --</option>
                             @foreach (var t in tiposFalla)
                             {
                                 <option value="@t.TipoFallaId">@t.Nombre</option>
                             }
                         </select>
+                        <CampoFaltante Faltan="Faltan" Campo="@CamposDeclaracionUi.TipoFalla" />
                     </div>
                     <div class="col-md-6">
                         <label class="form-label">Detalle de falla</label>
@@ -115,9 +117,9 @@ else
                         </select>
                     </div>
                     <div class="col-md-6">
-                        <label class="form-label">Hora de arranque</label>
-                        <div class="input-group">
-                            <input type="time" class="form-control" @bind="horaArranque" data-testid="hora-arranque" />
+                        <label class="form-label">Hora de arranque *</label>
+                        <div class="input-group @(Faltan.ContainsKey(CamposDeclaracionUi.HoraArranque) ? "has-validation" : "")">
+                            <input type="time" class="form-control @CamposDeclaracionUi.Clase(Faltan, CamposDeclaracionUi.HoraArranque)" @bind="horaArranque" data-testid="hora-arranque" />
                             @if (detencion.FechaHoraArranqueDetectada is { } sugerida)
                             {
                                 <button type="button" class="btn btn-outline-secondary" @onclick="UsarSugerida"
@@ -126,6 +128,7 @@ else
                                 </button>
                             }
                         </div>
+                        <CampoFaltante Faltan="Faltan" Campo="@CamposDeclaracionUi.HoraArranque" />
                         @if (detencion.FechaHoraArranqueDetectada != null && detencion.ArranqueDetectadoDudoso)
                         {
                             <div class="form-text text-warning-emphasis" data-testid="arranque-dudoso">
@@ -141,13 +144,16 @@ else
                         </div>
                     </div>
                     <div class="col-md-6">
-                        <label class="form-label">Minutos de parada (si no cargás la hora)</label>
-                        <input type="number" min="1" class="form-control" @bind="minutos" disabled="@(horaArranque != null)" />
+                        <label class="form-label">Minutos de parada * (si no cargás la hora)</label>
+                        <input type="number" min="1" class="form-control @CamposDeclaracionUi.Clase(Faltan, CamposDeclaracionUi.Minutos)" @bind="minutos"
+                               disabled="@(horaArranque != null)" data-testid="minutos" />
+                        <CampoFaltante Faltan="Faltan" Campo="@CamposDeclaracionUi.Minutos" />
                     </div>
                     <div class="col-12">
                         <label class="form-label">Descripción *</label>
-                        <textarea class="form-control" rows="3" maxlength="2000" @bind="descripcion" data-testid="descripcion"
-                                  placeholder="Qué pasó y qué se hizo..."></textarea>
+                        <textarea class="form-control @CamposDeclaracionUi.Clase(Faltan, CamposDeclaracionUi.Descripcion)" rows="3" maxlength="2000"
+                                  @bind="descripcion" data-testid="descripcion" placeholder="Qué pasó y qué se hizo..."></textarea>
+                        <CampoFaltante Faltan="Faltan" Campo="@CamposDeclaracionUi.Descripcion" />
                     </div>
                 </div>
                 <div class="d-flex justify-content-between mt-4">
@@ -191,6 +197,12 @@ else
     private string? errorCarga;
     private bool cargando = true;
     private bool guardando;
+
+    /// <summary>T-1253: después del primer intento de guardar, los campos obligatorios que faltan (se actualiza al completarlos).</summary>
+    private bool intentoGuardar;
+    private IReadOnlyDictionary<string, string> Faltan => intentoGuardar
+        ? CamposDeclaracionUi.Declaracion(tipoFallaId, descripcion, horaArranque, minutos)
+        : CamposDeclaracionUi.Ninguno;
 
     protected override async Task OnInitializedAsync()
     {
@@ -238,6 +250,13 @@ else
     {
         if (detencion == null) return;
         error = null;
+        intentoGuardar = true;
+        if (Faltan.Count > 0)
+        {
+            // T-1253: no se envía; se marca cada campo que falta.
+            error = CamposDeclaracionUi.Aviso(Faltan);
+            return;
+        }
         var hora = horaArranque is { } h ? new TimeOnly(h.Hour, h.Minute) : (TimeOnly?)null;
 
         guardando = true;

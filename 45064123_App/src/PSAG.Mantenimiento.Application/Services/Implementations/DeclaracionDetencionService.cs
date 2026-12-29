@@ -105,6 +105,13 @@ public class DeclaracionDetencionService : IDeclaracionDetencionService
         if (motivo != null)
             return Result<DeclararDetencionResponse>.Failure("VALIDATION", motivo);
 
+        // T-1253: los campos que siempre corresponden son obligatorios (el controller ya responde 400 por campo; acá,
+        // la misma regla para cualquier otro que declare).
+        var faltan = DeclaracionCamposReglas.FaltantesDeclaracion(
+            request.TipoFallaId, request.Descripcion, request.HoraArranque, request.MinutosDeclarados);
+        if (faltan.Count > 0)
+            return Result<DeclararDetencionResponse>.Failure("VALIDATION", DeclaracionCamposReglas.Resumen(faltan));
+
         // Turno automático (D.13): si la parada siguió en el turno siguiente (otra detención), esta parte se declara hasta el corte.
         if (await _unitOfWork.Detenciones.GetContinuacionAsync(detencion.DetencionId, cancellationToken) is { FechaHoraParada: { } corte })
         {

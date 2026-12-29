@@ -1,0 +1,10 @@
+@* T-1253: mensaje rojo debajo de un campo obligatorio que falta (CamposDeclaracionUi). Sin falta, no muestra nada. *@
+@if (Faltan.TryGetValue(Campo, out var mensaje))
+{
+    <div class="invalid-feedback d-block" data-testid="falta-@Campo">@mensaje</div>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyDictionary<string, string> Faltan { get; set; } = CamposDeclaracionUi.Ninguno;
+    [Parameter, EditorRequired] public string Campo { get; set; } = string.Empty;
+}

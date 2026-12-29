@@ -377,6 +377,7 @@
                                             </ItemTemplate>
                                         </AutocompleteSelect>
                                     </fieldset>
+                                    <CampoFaltante Faltan="Faltan" Campo="@CamposDeclaracionUi.Linea" />
                                     @if (!editando && errorCatalogos)
                                     {
                                         <div class="form-text text-danger">No se pudo cargar la lista de líneas. Cerrá esta ventana y recargá la página.</div>
@@ -428,8 +429,9 @@
                                     }
                                     else
                                     {
-                                        <input type="number" class="form-control" @bind="model.MinutosDeclarados" min="1"
+                                        <input type="number" class="form-control @CamposDeclaracionUi.Clase(Faltan, CamposDeclaracionUi.Minutos)" @bind="model.MinutosDeclarados" min="1"
                                                @bind:after="@(async () => await ActualizarAvisoAnalisisAsync())" />
+                                        <CampoFaltante Faltan="Faltan" Campo="@CamposDeclaracionUi.Minutos" />
                                         <div class="form-text">O cargá hora de inicio y fin y se calculan solos.</div>
                                     }
                                 </div>
@@ -533,7 +535,8 @@
                                     </AutocompleteSelect>
                                 </div>
                                 <div class="col-md-6">
-                                    <label class="form-label">Tipo de Falla</label>
+                                    <label class="form-label">Tipo de Falla *</label>
+                                    <div class="@(Faltan.ContainsKey(CamposDeclaracionUi.TipoFalla) ? "border border-danger rounded" : "")" data-testid="tipo-falla-modal">
                                     <AutocompleteSelect TItem="TipoFallaDto"
                                                         TValue="int?"
                                                         Items="tiposFalla"
@@ -546,6 +549,8 @@
                                             @tipo.Nombre
                                         </ItemTemplate>
                                     </AutocompleteSelect>
+                                    </div>
+                                    <CampoFaltante Faltan="Faltan" Campo="@CamposDeclaracionUi.TipoFalla" />
                                 </div>
                             </div>
 
@@ -573,9 +578,10 @@
                                     <label class="form-label mb-0">Descripción *</label>
                                     <BotonDictado Value="@model.Descripcion" ValueChanged="@((string v) => { model.Descripcion = v; errorMessage = null; })" Campo="la descripción" />
                                 </div>
-                                <textarea class="form-control" @bind="model.Descripcion" rows="4"
+                                <textarea class="form-control @CamposDeclaracionUi.Clase(Faltan, CamposDeclaracionUi.Descripcion)" @bind="model.Descripcion" rows="4"
                                     @bind:after="@(() => errorMessage = null)"
                                     placeholder="Describí qué pasó y la causa de la detención..."></textarea>
+                                <CampoFaltante Faltan="Faltan" Campo="@CamposDeclaracionUi.Descripcion" />
                             </div>
 
                             @if (requiereAnalisisPrevio)
@@ -757,6 +763,16 @@
     private bool showModal = false;
     private bool editando = false;
     private bool isSubmitting = false;
+
+    /// <summary>
+    /// T-1253: después del primer intento de guardar, los campos obligatorios que faltan (marca roja + mensaje). El tipo de
+    /// falla también se exige al editar una detención vieja que quedó sin tipo. Equipo y detalle siguen opcionales.
+    /// </summary>
+    private bool intentoGuardar;
+    private IReadOnlyDictionary<string, string> Faltan => intentoGuardar
+        ? CamposDeclaracionUi.Alta(selectedLineaId, model.TipoFallaId, model.Descripcion,
+            ParsearHora(horaInicioTexto).HasValue || ParsearHora(horaFinTexto).HasValue || model.MinutosDeclarados > 0)
+        : CamposDeclaracionUi.Ninguno;
     private bool isLoadingResumen = false;
     private bool requiereAnalisisPrevio = false;
     private string? errorMessage;
@@ -1058,6 +1074,7 @@
         editando = false;
         editandoDetencion = null;
         errorMessage = null;
+        intentoGuardar = false;
         requiereAnalisisPrevio = false;
         horaInicioTexto = null;
         horaFinTexto = null;
@@ -1099,6 +1116,7 @@
         editandoDetencion = det;
         editando = true;
         errorMessage = null;
+        intentoGuardar = false;
         maquinistaGuardado = null;
         showModal = true;
         await ActualizarAvisoAnalisisAsync();
@@ -1230,8 +1248,10 @@
 
         // Lo que falta, todo junto, para no descubrir los errores de a uno.
         var faltan = new List<string>();
+        intentoGuardar = true;
         if (selectedLineaId == 0) faltan.Add("línea");
         if (!editando && puedeSeleccionarMaquinista && selectedMaquinistaId <= 0) faltan.Add("maquinista");
+        if (model.TipoFallaId is not > 0) faltan.Add("tipo de falla");
         if (!inicio.HasValue && !fin.HasValue && (model.MinutosDeclarados == null || model.MinutosDeclarados <= 0)) faltan.Add("minutos de parada (o hora de inicio y fin)");
         if (string.IsNullOrWhiteSpace(model.Descripcion)) faltan.Add("descripción");
         if (faltan.Any())
