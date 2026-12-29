@@ -1,6 +1,6 @@
 -- ==============================================================================
 -- Script: 50_t1253_detencion_solo_rodillo.sql
--- Descripción: T-1253 — Detenciones: tilde por línea para mirar SOLO el rodillo.
+-- Descripción: T-1253 — Detenciones: tilde por línea para mirar SOLO el rodillo (+ T-1251 ajuste: velocidad máxima por línea).
 --   Con el tilde, una parada de cámara con el rodillo girando (tipo SIN_MANGAS: no pasan mangas pero el rodillo gira) no es
 --   detención ni microcorte, dure lo que dure. Con el rodillo parado (PARADA) sí, y el umbral de la cámara decide si es
 --   detención o microcorte. Sin el tilde, como siempre (PARADA y SIN_MANGAS cuentan igual).
@@ -11,6 +11,11 @@
 --     NoCuentaSoloRodillo BIT NULL  (snapshot al ingresar la parada, como SuperaUmbral: 1 = no cuenta (rodillo girando con la
 --                                    línea tildada), 0 = la línea estaba tildada y cuenta, NULL = la línea no estaba tildada o
 --                                    la parada es anterior a este script: cuenta, como siempre)
+--   T-1251 ajuste (29/12/2026, mismo script): tope de la velocidad del gráfico del tablero.
+--   mnt.ABM_Lineas, columna nueva:
+--     VelocidadMaximaMetrosMinuto DECIMAL(6,1) NULL  (velocidad máxima de la máquina; NULL = 700 m/min por defecto, en el código:
+--                                                     VelocidadVisibleReglas.VelocidadMaximaPorDefecto). CHECK
+--                                                     CK_ABM_Lineas_VelocidadMaxima: NULL o de 100 a 2000. El script NO carga valores.
 --   NO cambia ningún dato: todas las líneas quedan en NO y todas las paradas ya registradas siguen contando igual. Tango 1 y
 --   Tango 2 se pasan a SÍ desde Maestros → Líneas DESPUÉS de instalar (así rige desde ese momento; ver deploy/T-1253_INSTALAR.md).
 --   No usa nada que SQL Server Express no tenga.
@@ -62,6 +67,24 @@ BEGIN
 END
 ELSE
     PRINT 'Columna CAM_Paradas.NoCuentaSoloRodillo ya existía.';
+GO
+
+-- ============================================================================
+-- 3. Velocidad máxima de la máquina por línea (T-1251 ajuste)
+-- ============================================================================
+IF COL_LENGTH(N'mnt.ABM_Lineas', N'VelocidadMaximaMetrosMinuto') IS NULL
+BEGIN
+    ALTER TABLE [mnt].[ABM_Lineas] ADD [VelocidadMaximaMetrosMinuto] DECIMAL(6,1) NULL;
+    PRINT 'Columna ABM_Lineas.VelocidadMaximaMetrosMinuto agregada (vacía = 700 m/min).';
+END
+ELSE
+    PRINT 'Columna ABM_Lineas.VelocidadMaximaMetrosMinuto ya existía.';
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_ABM_Lineas_VelocidadMaxima' AND parent_object_id = OBJECT_ID(N'mnt.ABM_Lineas'))
+BEGIN
+    EXEC sys.sp_executesql N'ALTER TABLE [mnt].[ABM_Lineas] ADD CONSTRAINT [CK_ABM_Lineas_VelocidadMaxima] CHECK ([VelocidadMaximaMetrosMinuto] IS NULL OR ([VelocidadMaximaMetrosMinuto] >= 100 AND [VelocidadMaximaMetrosMinuto] <= 2000));';
+    PRINT 'CHECK CK_ABM_Lineas_VelocidadMaxima creado.';
+END
 GO
 
 SET NOEXEC OFF;

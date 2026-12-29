@@ -264,6 +264,19 @@ public class VelocidadTableroDto
     /// <summary>T-1252 · La cámara oficial de mangas crea detenciones (si no, una parada larga queda "sin detención registrada").</summary>
     public bool CamaraCreaDetenciones { get; set; }
 
+    /// <summary>
+    /// T-1251 ajuste · Velocidad máxima de la línea (m/min; Maestros → Líneas, vacío = 700): ninguna velocidad mostrada (puntos,
+    /// "Ahora", promedio) la pasa y el eje no se estira más que <see cref="TopeEscala"/>. Null en un turno sin producto (mangas/min).
+    /// </summary>
+    public decimal? VelocidadMaxima { get; set; }
+
+    /// <summary>T-1251 ajuste · Máximo del eje Y (máxima × 1,1 redondeado a 50: 700 → 800). Null sin tope.</summary>
+    public decimal? TopeEscala { get; set; }
+
+    /// <summary>T-1251 ajuste · Segundos de marcha mínimos para dibujar la velocidad de un minuto (menos: minuto parcial, ver <see cref="RangoVelocidadDto.Parcial"/>).</summary>
+    public int SegundosMinimosMinuto { get; set; }
+
+
     public const string UnidadMetros = "m/min";
     public const string UnidadMangas = "mangas/min";
 }
@@ -287,6 +300,19 @@ public class RangoVelocidadDto
 
     /// <summary>Minutos de corrida (Σ segundos de marcha ÷ 60).</summary>
     public decimal MinutosCorrida { get; set; }
+
+    /// <summary>
+    /// T-1251 ajuste · Minuto de corrida con menos de <see cref="VelocidadTableroDto.SegundosMinimosMinuto"/> segundos de marcha: su
+    /// velocidad no se dibuja (la línea lo salta; punto gris "minuto parcial"). Las mangas y segundos guardados no cambian.
+    /// </summary>
+    public bool Parcial { get; set; }
+
+    /// <summary>T-1251 ajuste · Segundos de marcha del rango (minutos de corrida × 60).</summary>
+    public int SegundosMarcha { get; set; }
+
+    /// <summary>T-1251 ajuste · La velocidad calculada pasaba la máxima de la línea: <c>MetrosPorMinuto</c> viene topeada.</summary>
+    public bool Topeada { get; set; }
+
 
     /// <summary>
     /// T-1252 · Sólo en una parada: su duración estimada en segundos (minutos del segmento × 60 + los segundos sin marcha de
@@ -445,4 +471,16 @@ public class CamaraTableroDto
 
     /// <summary>Alertas de cámara abiertas de la línea (congelada, sin video, sin datos…).</summary>
     public List<AlertaCamaraDto> Alertas { get; set; } = [];
+}
+
+/// <summary>Configuración del tablero (appsettings → sección Tablero).</summary>
+public class TableroOpciones
+{
+    public const string Seccion = "Tablero";
+
+    /// <summary>
+    /// T-1251 ajuste · Segundos de marcha mínimos para dibujar la velocidad de un minuto en el gráfico (1 a 60; por defecto 30,
+    /// <c>VelocidadVisibleReglas.SegundosMinimosMinutoPorDefecto</c>).
+    /// </summary>
+    public int SegundosMinimosMinutoVelocidad { get; set; } = Domain.Services.VelocidadVisibleReglas.SegundosMinimosMinutoPorDefecto;
 }

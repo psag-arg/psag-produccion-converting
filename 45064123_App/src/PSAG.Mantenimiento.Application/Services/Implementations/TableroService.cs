@@ -21,18 +21,21 @@ public class TableroService : ITableroService
     private readonly IIndicadoresService _indicadores;
     private readonly TimeZoneInfo _zonaPlanta;
     private readonly Func<DateTimeOffset> _ahora;
+    private readonly TableroOpciones _opciones;
 
-    public TableroService(IUnitOfWork unitOfWork, IIndicadoresService indicadores, TimeZoneInfo zonaPlanta)
-        : this(unitOfWork, indicadores, zonaPlanta, () => DateTimeOffset.UtcNow)
+    public TableroService(IUnitOfWork unitOfWork, IIndicadoresService indicadores, TimeZoneInfo zonaPlanta, TableroOpciones opciones)
+        : this(unitOfWork, indicadores, zonaPlanta, () => DateTimeOffset.UtcNow, opciones)
     {
     }
 
-    public TableroService(IUnitOfWork unitOfWork, IIndicadoresService indicadores, TimeZoneInfo zonaPlanta, Func<DateTimeOffset> ahora)
+    public TableroService(IUnitOfWork unitOfWork, IIndicadoresService indicadores, TimeZoneInfo zonaPlanta, Func<DateTimeOffset> ahora,
+        TableroOpciones? opciones = null)
     {
         _unitOfWork = unitOfWork;
         _indicadores = indicadores;
         _zonaPlanta = zonaPlanta;
         _ahora = ahora;
+        _opciones = opciones ?? new TableroOpciones();
     }
 
     public async Task<Result<TableroTurnoDto>> ObtenerAsync(long turnoProduccionId, bool soloLectura, CancellationToken cancellationToken = default)
@@ -206,7 +209,8 @@ public class TableroService : ITableroService
         var tramosVivos = tp.Productos.Where(p => !p.Anulado).OrderBy(p => p.Desde).ToList();
         dto.Eficiencia = Eficiencia(ind);
         dto.Produccion = Produccion(ind);
-        dto.Velocidad = Velocidad(ind, tramosVivos, minutos, oficialMangas?.CamaraId, inicioTurno, finTurno, tp, ahora);
+        var linea = tp.Linea ?? await _unitOfWork.Lineas.GetByIdAsync(tp.LineaId, cancellationToken);
+        dto.Velocidad = Velocidad(ind, tramosVivos, minutos, oficialMangas?.CamaraId, inicioTurno, finTurno, tp, ahora, linea?.VelocidadMaximaMetrosMinuto);
         // T-1252: las paradas del gráfico que llegan al umbral de la cámara oficial de mangas, con sus detenciones registradas.
         MarcarParadas(dto.Velocidad, oficialMangas, detenciones, hastaSiSigue, paradas);
         var tipos = (await _unitOfWork.TiposFalla.GetAllAsync(cancellationToken))
@@ -314,9 +318,13 @@ public class TableroService : ITableroService
     /// con su unidad y sin referencia.
     /// T-1216: la referencia ya no es 670 m/min fijo: es la velocidad esperada de cada tramo de producto
     /// (<see cref="VelocidadEsperadaReglas"/>, con el SNAPSHOT del tramo), en escalón por tramo; <c>Referencia</c> = la del tramo vigente.
+    /// T-1251 ajuste: lo que se MUESTRA no pasa la velocidad máxima de la línea (<see cref="VelocidadVisibleReglas"/>: puntos, "Ahora" y
+    /// promedio topeados; eje hasta <see cref="VelocidadTableroDto.TopeEscala"/>) y un minuto con menos de 30 s de marcha va marcado
+    /// <see cref="RangoVelocidadDto.Parcial"/> (no se dibuja; "Ahora" toma el último minuto válido). Los minutos guardados y la media de
+    /// los indicadores no cambian. En un turno sin producto (mangas/min) no hay tope.
     /// </summary>
     private VelocidadTableroDto Velocidad(IndicadoresTurnoDto ind, IReadOnlyList<TurnoProduccionProducto> tramos, IReadOnlyList<MinutoConteo> minutos,
-        int? camaraId, DateTimeOffset inicioTurno, DateTimeOffset finTurno, TurnoProduccion tp, DateTimeOffset ahora)
+        int? camaraId, DateTimeOffset inicioTurno, DateTimeOffset finTurno, TurnoProduccion tp, DateTimeOffset ahora, decimal? maximaDeLaLinea)
     {
         var sinProducto = tramos.Count == 0;
         var ordenados = camaraId is { } c ? minutos.Where(m => m.CamaraId == c).OrderBy(m => m.Minuto).ToList() : [];
@@ -332,23 +340,32 @@ public class TableroService : ITableroService
             VelocidadEsperadaReglas.Evaluar(t.MangasObjetivoTurno, t.MetrosPorManga, t.MinutosTurnoReferencia);
         var tramoVigente = tramos.LastOrDefault(t => t.Hasta == null) ?? tramos.LastOrDefault();
         var vigente = tramoVigente == null ? null : Esperada(tramoVigente);
+        var segundosMinimos = VelocidadVisibleReglas.SegundosMinimos(_opciones.SegundosMinimosMinutoVelocidad);
+        decimal? maxima = sinProducto ? null : VelocidadVisibleReglas.Maxima(maximaDeLaLinea);
         return new VelocidadTableroDto
         {
             Desde = HoraPlanta.En(inicioSerie, _zonaPlanta)!.Value,
-            MetrosPorMinuto = velocidad.PorMinuto(inicioSerie, cantidad).ToList(),
+            MetrosPorMinuto = velocidad.PorMinuto(inicioSerie, cantidad).Select(x => VelocidadVisibleReglas.Topear(x, maxima)).ToList(),
             Rangos = velocidad.Segmentos.Select(r => new RangoVelocidadDto
             {
                 Desde = HoraPlanta.En(r.Desde, _zonaPlanta)!.Value,
                 Minutos = r.Minutos,
                 Parada = r.EsParada,
-                MetrosPorMinuto = r.MetrosPorMinuto,
+                MetrosPorMinuto = VelocidadVisibleReglas.Topear(r.MetrosPorMinuto, maxima),
                 Mangas = r.Mangas,
-                MinutosCorrida = Math.Round(r.MinutosCorrida, 2, MidpointRounding.AwayFromZero)
+                MinutosCorrida = Math.Round(r.MinutosCorrida, 2, MidpointRounding.AwayFromZero),
+                Parcial = !r.EsParada && VelocidadVisibleReglas.EsParcial(r.Minutos, r.MinutosCorrida, segundosMinimos),
+                SegundosMarcha = VelocidadVisibleReglas.SegundosMarcha(r.MinutosCorrida),
+                Topeada = maxima is { } m && r.MetrosPorMinuto > m
             }).ToList(),
+            VelocidadMaxima = maxima,
+            TopeEscala = maxima is { } mx ? VelocidadVisibleReglas.TopeEscala(mx) : null,
+            SegundosMinimosMinuto = segundosMinimos,
             EjeDesde = HoraPlanta.En(inicioTurno, _zonaPlanta)!.Value,
             EjeHasta = HoraPlanta.En(finEje, _zonaPlanta)!.Value,
-            Promedio = sinProducto ? velocidad.Promedio : ind.VelocidadMetrosMinuto,
-            Actual = velocidad.Actual,
+            // La media no cambia (pondera por segundos de marcha); sólo se topea al mostrarla.
+            Promedio = VelocidadVisibleReglas.Topear(sinProducto ? velocidad.Promedio : ind.VelocidadMetrosMinuto, maxima),
+            Actual = VelocidadVisibleReglas.Topear(velocidad.ActualVisible(segundosMinimos), maxima),
             Referencia = vigente?.MetrosPorMinuto ?? 0m,
             ReferenciaCuenta = vigente?.Cuenta,
             ReferenciaFalta = sinProducto ? "sin producto" : vigente?.Falta,

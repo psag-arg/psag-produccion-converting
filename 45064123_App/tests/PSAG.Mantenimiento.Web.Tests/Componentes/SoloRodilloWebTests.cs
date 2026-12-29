@@ -55,6 +55,7 @@ public class SoloRodilloWebTests : TableroBunit
         Assert.Contains("Sí", cut.Find("[data-testid=solo-rodillo-1]").TextContent);
         Assert.Contains("No", cut.Find("[data-testid=solo-rodillo-4]").TextContent);
         Assert.NotNull(cut.Find("[data-testid=solo-rodillo-3] .bi-exclamation-triangle"));
+        Assert.Equal("700", cut.Find("[data-testid=velocidad-maxima-1]").TextContent.Trim());   // T-1251 ajuste: vacía = 700
 
         cut.FindAll("button.btn-outline-primary")[1].Click();              // editar TANGO 3
         Assert.True(cut.Find("[data-testid=tilde-solo-rodillo]").HasAttribute("checked"));

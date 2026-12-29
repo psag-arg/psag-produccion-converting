@@ -377,4 +377,22 @@ public sealed class DetencionSoloRodilloMaestrosTests : IDisposable
         Assert.True(l.DetencionSoloRodillo);                        // avisa, no bloquea
         Assert.Contains("T1253-T3-CAM", l.AvisoSoloRodillo);
     }
+
+    [Fact]
+    public async Task VelocidadMaxima_SeGuarda_SeValida_YVaciaEs700()
+    {
+        var alta = await _admin.PostAsJsonAsync("api/catalogos/lineas", new { nombre = "Tango 8 T1251", orden = 8, velocidadMaximaMetrosMinuto = 650 });
+        Assert.Equal(HttpStatusCode.Created, alta.StatusCode);
+        var id = (await alta.Content.ReadFromJsonAsync<LineaLeida>())!.LineaId;
+        await using (var ctx = _api.NuevoContexto())
+            Assert.Equal(650m, (await ctx.Lineas.AsNoTracking().SingleAsync(l => l.LineaId == id)).VelocidadMaximaMetrosMinuto);
+
+        var mala = await _admin.PutAsJsonAsync($"api/catalogos/lineas/{id}", new { nombre = "Tango 8 T1251", activo = true, velocidadMaximaMetrosMinuto = 5000 });
+        Assert.Equal(HttpStatusCode.BadRequest, mala.StatusCode);
+        Assert.Contains("entre 100 y 2000", await mala.Content.ReadAsStringAsync());
+
+        await PutAsync(id, new { nombre = "Tango 8 T1251", activo = true });   // vacía: 700 por defecto (en el cálculo)
+        await using (var ctx = _api.NuevoContexto())
+            Assert.Null((await ctx.Lineas.AsNoTracking().SingleAsync(l => l.LineaId == id)).VelocidadMaximaMetrosMinuto);
+    }
 }

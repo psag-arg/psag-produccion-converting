@@ -89,8 +89,14 @@ public class CatalogosController : ApiControllerBase
         Activo = l.Activo,
         DetencionSoloRodillo = l.DetencionSoloRodilloDesde != null,
         DetencionSoloRodilloDesde = l.DetencionSoloRodilloDesde,
-        AvisoSoloRodillo = l.DetencionSoloRodilloDesde != null ? DetencionSoloRodilloReglas.AvisoSinRodillo(camaras[l.LineaId]) : null
+        AvisoSoloRodillo = l.DetencionSoloRodilloDesde != null ? DetencionSoloRodilloReglas.AvisoSinRodillo(camaras[l.LineaId]) : null,
+        VelocidadMaximaMetrosMinuto = l.VelocidadMaximaMetrosMinuto
     };
+
+    private BadRequestObjectResult? VelocidadMaximaInvalida(decimal? velocidad) =>
+        VelocidadVisibleReglas.MotivoMaximaInvalida(velocidad) is { } motivo
+            ? BadRequest(new ProblemDetails { Title = "Línea inválida", Detail = motivo, Status = StatusCodes.Status400BadRequest })
+            : null;
 
     [HttpGet("lineas/{id:int}")]
     [ProducesResponseType(typeof(LineaDto), StatusCodes.Status200OK)]
@@ -121,6 +127,9 @@ public class CatalogosController : ApiControllerBase
                 Status = StatusCodes.Status400BadRequest
             });
 
+        if (VelocidadMaximaInvalida(request.VelocidadMaximaMetrosMinuto) is { } invalidaAlta)
+            return invalidaAlta;
+
         // T-1118: sin código, lo genera el guardado desde el nombre (ver CodigosCatalogoAlGuardar).
         var linea = new Domain.Entities.Linea
         {
@@ -130,6 +139,7 @@ public class CatalogosController : ApiControllerBase
             Orden = request.Orden,
             Activo = true,
             DetencionSoloRodilloDesde = DetencionSoloRodilloReglas.DesdeAlGuardar(request.DetencionSoloRodillo, null, DateTimeOffset.UtcNow),
+            VelocidadMaximaMetrosMinuto = request.VelocidadMaximaMetrosMinuto,
             CreadoPorUsuarioId = CurrentUserId,
             ModificadoPorUsuarioId = CurrentUserId
         };
@@ -155,6 +165,9 @@ public class CatalogosController : ApiControllerBase
         var linea = await _unitOfWork.Lineas.GetByIdAsync(id);
         if (linea == null)
             return NotFound();
+
+        if (VelocidadMaximaInvalida(request.VelocidadMaximaMetrosMinuto) is { } invalida)
+            return invalida;
 
         // Validar dependencias al desactivar
         if (linea.Activo && !request.Activo)
@@ -182,6 +195,7 @@ public class CatalogosController : ApiControllerBase
         if (linea.DetencionSoloRodilloDesde != soloRodilloAntes)
             _logger.LogInformation("Línea {Nombre}: \"{Tilde}\" {Estado} por usuario {UserId}", linea.Nombre, DetencionSoloRodilloReglas.TextoTilde,
                 linea.DetencionSoloRodilloDesde == null ? "destildado" : "tildado", CurrentUserId);
+        linea.VelocidadMaximaMetrosMinuto = request.VelocidadMaximaMetrosMinuto;   // vacío = 700 por defecto
         linea.ModificadoPorUsuarioId = CurrentUserId;
         linea.FechaHoraModificacion = DateTimeOffset.UtcNow;
 

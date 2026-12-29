@@ -2,6 +2,7 @@
 @using Microsoft.AspNetCore.Authorization
 @using PSAG.Mantenimiento.Web.Models
 @using PSAG.Mantenimiento.Web.Services
+@using PSAG.Mantenimiento.Domain.Services
 @attribute [Authorize]
 @inject ICatalogosService CatalogosService
 @inject IJSRuntime JS
@@ -40,6 +41,7 @@
                             <th>ID</th>
                             <th>Nombre</th>
                             <th>Descripción</th>
+                            <th class="text-end" title="Velocidad máxima de la máquina: el gráfico no muestra nada por encima">Vel. máx. (m/min)</th>
                             <th class="text-center" title="@SoloRodilloUi.TextoAyuda">Solo rodillo</th>
                             <th class="text-center">Activo</th>
                             <th class="text-end">Acciones</th>
@@ -54,6 +56,10 @@
                                     <td>@linea.LineaId</td>
                                     <td><strong>@linea.Nombre</strong></td>
                                     <td>@linea.Descripcion</td>
+                                    <td class="text-end" data-testid="velocidad-maxima-@linea.LineaId">
+                                        @if (linea.VelocidadMaximaMetrosMinuto is { } vm) { @vm.ToString("0") }
+                                        else { <span class="text-muted" title="Sin cargar: 700 por defecto">@VelocidadVisibleReglas.VelocidadMaximaPorDefecto.ToString("0")</span> }
+                                    </td>
                                     <td class="text-center" data-testid="solo-rodillo-@linea.LineaId">
                                         @if (linea.DetencionSoloRodillo)
                                         {
@@ -97,7 +103,7 @@
                         else
                         {
                             <tr>
-                                <td colspan="6" class="text-center text-muted py-4">No hay líneas cargadas.</td>
+                                <td colspan="7" class="text-center text-muted py-4">No hay líneas cargadas.</td>
                             </tr>
                         }
                     </tbody>
@@ -125,6 +131,13 @@
                     <div class="mb-3">
                         <label class="form-label">Descripción</label>
                         <textarea class="form-control" rows="3" @bind="lineaActual.Descripcion"></textarea>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="velocidadMaxima">Velocidad máxima de la máquina (m/min)</label>
+                        <input type="number" class="form-control" id="velocidadMaxima" data-testid="velocidad-maxima" min="@VelocidadVisibleReglas.VelocidadMaximaMinima"
+                               max="@VelocidadVisibleReglas.VelocidadMaximaMaxima" step="1" placeholder="@VelocidadVisibleReglas.VelocidadMaximaPorDefecto.ToString("0")"
+                               @bind="lineaActual.VelocidadMaximaMetrosMinuto" />
+                        <div class="form-text">El gráfico de velocidad del tablero no muestra nada por encima de esto. Vacío = @VelocidadVisibleReglas.VelocidadMaximaPorDefecto.ToString("0") m/min.</div>
                     </div>
                     <div class="form-check mb-3">
                         <input type="checkbox" class="form-check-input" id="soloRodillo" data-testid="tilde-solo-rodillo" @bind="lineaActual.DetencionSoloRodillo" />
@@ -220,7 +233,8 @@
             Activo = linea.Activo,
             DetencionSoloRodillo = linea.DetencionSoloRodillo,
             DetencionSoloRodilloDesde = linea.DetencionSoloRodilloDesde,
-            AvisoSoloRodillo = linea.AvisoSoloRodillo
+            AvisoSoloRodillo = linea.AvisoSoloRodillo,
+            VelocidadMaximaMetrosMinuto = linea.VelocidadMaximaMetrosMinuto
         };
         editando = true;
         errorMessage = null;
@@ -238,6 +252,11 @@
         if (string.IsNullOrWhiteSpace(lineaActual.Nombre))
         {
             errorMessage = "Completá el nombre.";
+            return;
+        }
+        if (VelocidadVisibleReglas.MotivoMaximaInvalida(lineaActual.VelocidadMaximaMetrosMinuto) is { } motivo)
+        {
+            errorMessage = motivo;
             return;
         }
 

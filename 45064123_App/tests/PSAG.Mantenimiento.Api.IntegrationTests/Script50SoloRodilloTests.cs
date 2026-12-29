@@ -7,7 +7,8 @@ using PSAG.Mantenimiento.Infrastructure.Data;
 namespace PSAG.Mantenimiento.Api.IntegrationTests;
 
 /// <summary>
-/// T-1253, script 50: agrega ABM_Lineas.DetencionSoloRodilloDesde y CAM_Paradas.NoCuentaSoloRodillo (NULL, sin tocar datos), es
+/// T-1253, script 50: agrega ABM_Lineas.DetencionSoloRodilloDesde, CAM_Paradas.NoCuentaSoloRodillo y (T-1251 ajuste)
+/// ABM_Lineas.VelocidadMaximaMetrosMinuto con su CHECK (NULL, sin tocar datos), es
 /// idempotente y el rollback saca sólo eso sin borrar filas. El de SQL Server corre los scripts; el otro compara texto y modelo.
 /// </summary>
 [Collection(ColeccionBaseDeDatos.Nombre)]
@@ -32,6 +33,14 @@ public class Script50SoloRodilloTests
         Assert.Contains("ADD [NoCuentaSoloRodillo] BIT NULL", script);
         Assert.Contains("DROP COLUMN [DetencionSoloRodilloDesde]", rollback);
         Assert.Contains("DROP COLUMN [NoCuentaSoloRodillo]", rollback);
+        // T-1251 ajuste: velocidad máxima por línea (decimal(6,1) NULL como el modelo; el CHECK sólo en SQL Server).
+        var velocidad = modelo.FindEntityType(typeof(Linea))!.FindProperty(nameof(Linea.VelocidadMaximaMetrosMinuto))!;
+        Assert.True(velocidad.IsNullable);
+        Assert.Equal((6, 1), (velocidad.GetPrecision(), velocidad.GetScale()));
+        Assert.Contains("ADD [VelocidadMaximaMetrosMinuto] DECIMAL(6,1) NULL", script);
+        Assert.Contains("CONSTRAINT [CK_ABM_Lineas_VelocidadMaxima] CHECK ([VelocidadMaximaMetrosMinuto] IS NULL OR ([VelocidadMaximaMetrosMinuto] >= 100 AND [VelocidadMaximaMetrosMinuto] <= 2000))", script);
+        Assert.Contains("DROP CONSTRAINT [CK_ABM_Lineas_VelocidadMaxima]", rollback);
+        Assert.Contains("DROP COLUMN [VelocidadMaximaMetrosMinuto]", rollback);
         foreach (var texto in new[] { script, rollback })
         {
             Assert.DoesNotContain("UPDATE ", texto, StringComparison.OrdinalIgnoreCase);
@@ -61,11 +70,15 @@ public class Script50SoloRodilloTests
             Assert.True(Existe(db, "CAM_Paradas", "NoCuentaSoloRodillo"));
             Assert.Equal("1", Escalar(db, "SELECT CAST(COUNT(*) AS NVARCHAR(10)) FROM mnt.ABM_Lineas WHERE Codigo = N'T50' AND DetencionSoloRodilloDesde IS NULL"));
             db.ExecuteSqlRaw("UPDATE mnt.ABM_Lineas SET DetencionSoloRodilloDesde = SYSDATETIMEOFFSET() WHERE Codigo = N'T50'");
+            Assert.True(Existe(db, "ABM_Lineas", "VelocidadMaximaMetrosMinuto"));
+            db.ExecuteSqlRaw("UPDATE mnt.ABM_Lineas SET VelocidadMaximaMetrosMinuto = 700 WHERE Codigo = N'T50'");
+            Assert.Throws<Microsoft.Data.SqlClient.SqlException>(() => db.ExecuteSqlRaw("UPDATE mnt.ABM_Lineas SET VelocidadMaximaMetrosMinuto = 50 WHERE Codigo = N'T50'"));
 
             EsquemaSqlServer.CorrerScript(Rollback);
             EsquemaSqlServer.CorrerScript(Rollback);
             Assert.False(Existe(db, "ABM_Lineas", "DetencionSoloRodilloDesde"));
             Assert.False(Existe(db, "CAM_Paradas", "NoCuentaSoloRodillo"));
+            Assert.False(Existe(db, "ABM_Lineas", "VelocidadMaximaMetrosMinuto"));
             Assert.Equal("1", Escalar(db, "SELECT CAST(COUNT(*) AS NVARCHAR(10)) FROM mnt.ABM_Lineas WHERE Codigo = N'T50'"));
 
             EsquemaSqlServer.CorrerScript(Script);

@@ -17,6 +17,9 @@ public class LineaDto
 
     /// <summary>T-1253 · Aviso (no bloquea) si la línea tiene el tilde y su cámara no puede ver el rodillo. Null si no hay nada que avisar.</summary>
     public string? AvisoSoloRodillo { get; set; }
+
+    /// <summary>T-1251 ajuste · Velocidad máxima de la máquina (m/min). Null = 700 por defecto.</summary>
+    public decimal? VelocidadMaximaMetrosMinuto { get; set; }
 }
 
 public class CrearLineaRequest
@@ -29,6 +32,9 @@ public class CrearLineaRequest
 
     /// <summary>T-1253 · Tilde "Detenciones: mirar solo el rodillo". Sin mandar (null) o false: no.</summary>
     public bool? DetencionSoloRodillo { get; set; }
+
+    /// <summary>T-1251 ajuste · Velocidad máxima de la máquina (m/min, 100 a 2000). Vacío = 700 por defecto.</summary>
+    public decimal? VelocidadMaximaMetrosMinuto { get; set; }
 }
 
 public class ActualizarLineaRequest
@@ -45,4 +51,7 @@ public class ActualizarLineaRequest
     /// destilda. Null (sin mandar) no lo cambia.
     /// </summary>
     public bool? DetencionSoloRodillo { get; set; }
+
+    /// <summary>T-1251 ajuste · Velocidad máxima de la máquina (m/min, 100 a 2000). Vacío = 700 por defecto.</summary>
+    public decimal? VelocidadMaximaMetrosMinuto { get; set; }
 }

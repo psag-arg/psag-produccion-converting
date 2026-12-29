@@ -12,6 +12,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\PSAG.Mantenimiento.Domain\Services\VelocidadEsperadaReglas.cs" Link="Shared\Dominio\VelocidadEsperadaReglas.cs" />
+    <!-- T-1251 ajuste: tope de velocidad y minuto parcial del gráfico (una sola regla). -->
+    <Compile Include="..\PSAG.Mantenimiento.Domain\Services\VelocidadVisibleReglas.cs" Link="Shared\Dominio\VelocidadVisibleReglas.cs" />
   </ItemGroup>
 
   <ItemGroup>

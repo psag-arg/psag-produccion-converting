@@ -1,4 +1,4 @@
-# T-1253 · Instalar en producción (detenciones mirando solo el rodillo)
+# T-1253 · Instalar en producción (detenciones mirando solo el rodillo + tope de velocidad del gráfico)
 
 Para Emiliano. Servidor de la app **2k22recimgProd (172.16.18.52)**; base **SQL Server** `PSAG_Mantenimiento` (PSAG-SQL 172.16.12.189).
 Rama `agente-psag-conv/T-1253`, sale de **9237bed** (main: producción + T-1216 + T-1251 + T-1252). Si T-1252 todavía no está
@@ -10,9 +10,9 @@ instalado, este paquete lo incluye (T-1252 no tiene SQL).
 
 | Pieza | ¿Se reinstala? | Qué |
 |---|---|---|
-| **Base de datos** | **Sí: script 50** (antes de la API) | `ABM_Lineas.DetencionSoloRodilloDesde` y `CAM_Paradas.NoCuentaSoloRodillo`, las dos NULL. No cambia ningún dato. |
-| **API** (`PSAG_Mantenimiento_API`) | **Sí** | La regla del rodillo (ingesta, tablero, indicadores, Presupuesto vs. real, Excel/PDF, registro de paradas, gráfico). |
-| **Web** | **Sí** | Maestros → Líneas: tilde, ayuda y aviso. Registro de paradas: "No cuenta (rodillo girando)". |
+| **Base de datos** | **Sí: script 50** (antes de la API) | `ABM_Lineas.DetencionSoloRodilloDesde`, `CAM_Paradas.NoCuentaSoloRodillo` y `ABM_Lineas.VelocidadMaximaMetrosMinuto` (con su CHECK), todas NULL. No cambia ningún dato. |
+| **API** (`PSAG_Mantenimiento_API`) | **Sí** | La regla del rodillo (ingesta, tablero, indicadores, Presupuesto vs. real, Excel/PDF, registro de paradas, gráfico). Tope de velocidad del gráfico (sección 1b). `appsettings.json`: sección nueva `Tablero` (no hace falta tocarla). |
+| **Web** | **Sí** | Maestros → Líneas: tilde, ayuda y aviso, y la velocidad máxima. Registro de paradas: "No cuenta (rodillo girando)". Gráfico de velocidad: minuto parcial y eje. |
 | **Servicio `PSAG_ConteoCamara`** | **No** | No cambia: sigue mandando todas las paradas con su tipo (PARADA / SIN_MANGAS). |
 
 **Corte**: sólo la API, el rato de publicar (unos minutos). **El conteo NO se corta**: el servicio de cámaras sigue andando y
@@ -34,6 +34,24 @@ Tilde por línea **"Detenciones: mirar solo el rodillo"** (Maestros → Líneas 
 - Todas las paradas siguen en *Paradas y producción (cámara)*; las que no cuentan dicen **"No cuenta (rodillo girando)"**.
 - La **velocidad** del gráfico no cambia: esos minutos sin mangas siguen en 0; sólo no se marcan como parada que llega al umbral.
 
+## 1b. Tope de velocidad del gráfico (T-1251 ajuste)
+
+Caso: Tango 2, 29/12 09:29, el gráfico mostraba 1.044 m/min: un minuto con 12 s de marcha y 6,8 mangas justo antes de una
+parada (con minutos completos el máximo del turno fue 697). Ahora, en **todas las líneas**:
+
+1. Un minuto con **menos de 30 s de marcha** no se dibuja como velocidad: la línea lo salta (sin cortarse: no es falta de datos)
+   y queda un **punto gris** abajo; al pasar el mouse: "minuto parcial: 12 s de marcha (6,8 mangas)". Los 30 s se cambian en
+   `appsettings` de la API: `"Tablero": { "SegundosMinimosMinutoVelocidad": 30 }` (1 a 60).
+2. **Ningún punto pasa la velocidad máxima de la línea** (Maestros → Líneas, *Velocidad máxima de la máquina*; vacío = **700
+   m/min**). El eje llega como mucho a máximo × 1,1 redondeado a 50 (700 → 800). La raya de la velocidad esperada sigue igual.
+3. **"Ahora"**: si el último minuto es parcial, muestra el último minuto válido (si fue una parada, 0).
+4. **Promedio del turno**: el cálculo NO cambia (ya pondera por segundos de marcha); en el tablero sólo se topea a la máxima si
+   la pasara. **Presupuesto vs. real**, Excel y PDF: sin cambios.
+5. Mangas, segundos de marcha y minutos guardados **no se modifican**: es sólo lo que se muestra.
+
+El script 50 **no carga** velocidades: todas las líneas quedan vacías (= 700). Si alguna máquina da otra velocidad, cargarla en
+Maestros → Líneas.
+
 ## 2. Pasos
 
 1. **Respaldo** de la base `PSAG_Mantenimiento` (como siempre antes de un script):
@@ -46,7 +64,8 @@ Tilde por línea **"Detenciones: mirar solo el rodillo"** (Maestros → Líneas 
    ```powershell
    sqlcmd -S 172.16.12.189 -d PSAG_Mantenimiento -E -C -I -b -f 65001 -i database\50_t1253_detencion_solo_rodillo.sql
    ```
-   Tiene que decir "Columna ABM_Lineas.DetencionSoloRodilloDesde agregada" y "Columna CAM_Paradas.NoCuentaSoloRodillo agregada".
+   Tiene que decir "Columna ABM_Lineas.DetencionSoloRodilloDesde agregada", "Columna CAM_Paradas.NoCuentaSoloRodillo agregada",
+   "Columna ABM_Lineas.VelocidadMaximaMetrosMinuto agregada" y "CHECK CK_ABM_Lineas_VelocidadMaxima creado".
    (El 49 es de la T-1217, otra rama: no hace falta para el 50.)
 4. Publicar API + Web:
    ```powershell
@@ -70,12 +89,15 @@ Tilde por línea **"Detenciones: mirar solo el rodillo"** (Maestros → Líneas 
 3. Una parada con la máquina parada (rodillo quieto) de más de 5 min sigue creando la detención pendiente, como siempre.
 4. Lo de antes del tilde (p. ej. el tablero de ayer) se ve igual que antes de instalar.
 
+5. Velocidad: en el tablero de un turno con una parada, el minuto justo antes de parar (si tuvo menos de 30 s de marcha) aparece
+   como punto gris abajo y la línea no pega un salto; nada pasa 700 y el eje termina en 800.
+
 ## 4. Vuelta atrás
 
 1. Respaldo (o el del paso 2.1).
 2. `Stop-Service PSAG_Mantenimiento_API`.
 3. Reinstalar la API y la Web anteriores con `02-Publicar-Aplicacion.ps1`.
 4. Si se quiere sacar también el esquema: `database\50_t1253_detencion_solo_rodillo_rollback.sql` (lista antes qué líneas
-   tenían el tilde y cuántas paradas no contaban; esas vuelven a contar como microcortes con la API anterior; las detenciones
+   tenían el tilde, cuántas paradas no contaban y las velocidades máximas cargadas; esas vuelven a contar como microcortes con la API anterior; las detenciones
    que no se crearon no aparecen). La API anterior anda igual con las columnas puestas: el rollback del 50 es opcional.
 5. `Start-Service PSAG_Mantenimiento_API`.

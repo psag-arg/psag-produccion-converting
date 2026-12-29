@@ -16,6 +16,9 @@ public class LineaDto
 
     /// <summary>T-1253 · Aviso de la API si la cámara de la línea no puede ver el rodillo (no bloquea).</summary>
     public string? AvisoSoloRodillo { get; set; }
+
+    /// <summary>T-1251 ajuste · Velocidad máxima de la máquina (m/min); vacío = 700.</summary>
+    public decimal? VelocidadMaximaMetrosMinuto { get; set; }
 }
 
 public class EquipoDto

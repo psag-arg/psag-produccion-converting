@@ -47,6 +47,8 @@ builder.Services.AddSingleton(zonaPlanta);
 builder.Services.AddSingleton(configuration.GetSection(TurnosProduccionOpciones.Seccion).Get<TurnosProduccionOpciones>() ?? new TurnosProduccionOpciones());
 // T-1226: control de detenciones de cámara abiertas (lo corre el mismo job).
 builder.Services.AddSingleton(configuration.GetSection(ControlDetencionesCamaraOpciones.Seccion).Get<ControlDetencionesCamaraOpciones>() ?? new ControlDetencionesCamaraOpciones());
+// T-1251 ajuste: segundos de marcha mínimos para dibujar la velocidad de un minuto (Tablero:SegundosMinimosMinutoVelocidad, 30).
+builder.Services.AddSingleton(configuration.GetSection(TableroOpciones.Seccion).Get<TableroOpciones>() ?? new TableroOpciones());
 builder.Services.AddHostedService<TurnosProduccionJob>();
 
 // T-1143 (punto 3): combinaciones de método y magnitud validadas además de las de video (sólo ésas pueden ser producción oficial).
