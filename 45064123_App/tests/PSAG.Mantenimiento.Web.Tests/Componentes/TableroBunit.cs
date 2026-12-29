@@ -60,7 +60,8 @@ public abstract class TableroBunit : TestContext
         });
         Tablero.Responder(nameof(ITableroService.GetTurnoGerencialAsync), _ => t);
         Services.GetRequiredService<FakeNavigationManager>().NavigateTo("produccion/tablero/gerencial");
-        return RenderComponent<TableroOperador>();
+        // T-1143 (2d rehecho): el gerencial es su propia página, que usa TableroOperador con Gerencial = true.
+        return RenderComponent<TableroGerencial>().FindComponent<TableroOperador>();
     }
 
     /// <summary>Tablero del operador obligado (su turno, carga habilitada).</summary>

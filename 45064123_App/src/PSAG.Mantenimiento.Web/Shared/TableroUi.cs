@@ -30,17 +30,20 @@ public static class TableroUi
 
     /// <summary>
     /// T-1218 · Sólo un turno ABIERTO se sigue en línea (SignalR, conteo provisional, refresco rápido). Un turno cerrado no
-    /// cambia: no se sigue, en ningún modo.
+    /// cambia: no se sigue, en ningún modo. Integración T-1143-2d: "Ver otro turno" es sólo lectura y tampoco se sigue en
+    /// línea (aunque ese turno esté abierto): el seguimiento rápido es sólo del turno propio / de la línea.
     /// </summary>
-    public static bool SeguirEnLinea(bool turnoAbierto) => turnoAbierto;
+    public static bool SeguirEnLinea(bool turnoAbierto, bool otroTurno = false) => turnoAbierto && !otroTurno;
 
     /// <summary>
     /// T-1218 · Cada cuánto el refresco por reloj vuelve a pedir el tablero. Turno abierto: 10 s sin SignalR, 60 s con
     /// SignalR. Turno cerrado: nunca en gerencial (eligió ese turno; no cambia más); en el tablero del operador o la línea,
-    /// <see cref="BuscarTurnoNuevo"/> para tomar el turno siguiente. Null = no se refresca.
+    /// <see cref="BuscarTurnoNuevo"/> para tomar el turno siguiente. Null = no se refresca. Integración T-1143-2d: "Ver otro
+    /// turno" (sólo lectura): cerrado, nunca; abierto, sólo el refresco lento (<see cref="RefrescoConectado"/>), sin el rápido.
     /// </summary>
-    public static TimeSpan? EsperaRefresco(bool turnoAbierto, bool gerencial, bool conectado) =>
-        turnoAbierto ? (conectado ? RefrescoConectado : RefrescoRespaldo)
+    public static TimeSpan? EsperaRefresco(bool turnoAbierto, bool gerencial, bool conectado, bool otroTurno = false) =>
+        otroTurno ? (turnoAbierto ? RefrescoConectado : null)
+        : turnoAbierto ? (conectado ? RefrescoConectado : RefrescoRespaldo)
         : gerencial ? null
         : BuscarTurnoNuevo;
 
@@ -255,4 +258,11 @@ public static class TableroUi
             partes.Add(ProduccionUi.TextoEstado(t.Estado));
         return string.Join(" · ", partes);
     }
+
+    /// <summary>
+    /// T-1143 (2d rehecho) · Cartel del operador que mira otro turno desde su tablero ("Ver otro turno"):
+    /// "Estás viendo T2 del 21/12/2026 · TANGO 2 · sólo lectura".
+    /// </summary>
+    public static string TextoViendoOtroTurno(TableroTurnoDto t) =>
+        $"Estás viendo {t.TurnoCodigo} del {t.FechaProduccion:dd/MM/yyyy} · {t.LineaNombre} · sólo lectura";
 }

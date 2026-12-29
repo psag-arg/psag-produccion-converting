@@ -1,0 +1,9 @@
+@page "/produccion/tablero/gerencial"
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize]
+
+@* T-1143 (2d rehecho) · Tablero de producción (gerencial): fecha + línea + turno, para supervisión y gerencia. Es una página
+   APARTE de /produccion/tablero (antes era el mismo componente con dos rutas y el modo se decidía sólo al crearse: al ir
+   de un tablero al otro por el menú, Blazor reutilizaba la página y quedaba en el modo anterior). Con dos páginas, el
+   router crea una nueva al cambiar de ruta; las dos comparten TableroOperador. *@
+<TableroOperador Gerencial="true" />

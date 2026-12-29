@@ -84,31 +84,3 @@ public class DeclararEnModalTests : TableroBunit
         Assert.Empty(cut.FindAll("[data-testid=modal-declarar]"));
     }
 }
-
-/// <summary>
-/// T-1143 · 2d (bUnit): el operario (obligado a turno) con el permiso del tablero gerencial lo usa con fecha, línea y turno
-/// (sólo sus líneas: la lista la arma la API) y, en un turno que no es el suyo, lo ve en sólo lectura y sin declarar.
-/// </summary>
-public class GerencialDelOperarioTests : TableroBunit
-{
-    [Fact]
-    public void Operario_EnElGerencial_ConFiltros_SoloLectura_SinDeclarar()
-    {
-        TurnoPropio.Responder(nameof(ITurnoPropioService.ObtenerAsync), _ => new EstadoTurnoPropio(true, new TurnoProduccionDto { TurnoProduccionId = 99 }));
-        var cut = Gerencial(ConPendiente(soloLectura: true, puedeDeclarar: false));
-
-        // Filtros del gerencial (fecha, línea, turno), no el tablero fijo del operador
-        var selector = cut.Find("[data-testid=selector-gerencial]");
-        Assert.NotNull(selector.QuerySelector("#ger-fecha"));
-        Assert.NotNull(selector.QuerySelector("#ger-linea"));
-        Assert.Contains("Gerencial · sólo lectura", selector.TextContent);
-        Assert.Contains(Tablero.Llamadas, l => l.Metodo == nameof(ITableroService.GetTurnoGerencialAsync));
-        Assert.DoesNotContain(Tablero.Llamadas, l => l.Metodo == nameof(ITableroService.GetTurnoAsync));
-
-        // Pendientes del turno: sólo lectura, sin Declarar
-        cut.Find("[data-testid=cifra-pendientes]").Click();
-        Assert.Equal("true", cut.Find("[data-testid=modal-detalle]").GetAttribute("data-solo-lectura"));
-        Assert.Empty(cut.FindAll(".boton-declarar"));
-        Assert.Empty(cut.FindAll("[data-testid=aviso-pendientes]"));
-    }
-}

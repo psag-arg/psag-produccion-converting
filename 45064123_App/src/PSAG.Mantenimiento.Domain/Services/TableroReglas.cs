@@ -25,8 +25,8 @@ public static class TableroReglas
         PuedeSeguir(tienePermiso, obligadoATurno, turnoPropio, turnoPedido, lecturaGerencialDeSuLinea: false);
 
     /// <summary>
-    /// T-1143 (2d): el obligado a turno con el tablero gerencial también sigue (sólo para refrescar lo que mira) un turno
-    /// de una de sus líneas asignadas.
+    /// T-1143 (2d): el obligado a turno también sigue (sólo para refrescar lo que mira con "Ver otro turno") un turno de una
+    /// de sus líneas asignadas.
     /// </summary>
     public static bool PuedeSeguir(bool tienePermiso, bool obligadoATurno, long? turnoPropio, long turnoPedido, bool lecturaGerencialDeSuLinea) =>
         tienePermiso && (!obligadoATurno || turnoPropio == turnoPedido || lecturaGerencialDeSuLinea);

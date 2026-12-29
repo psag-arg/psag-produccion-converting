@@ -115,6 +115,22 @@ en la matriz migrada, sólo OPERARIO) trabaja siempre dentro de un turno de prod
      esos turnos. Alcance por línea del tablero ajeno con UNA regla (`TableroIndicadoresReglas.AlcanzaLineaAjena`) para la
      lista y para abrir: el obligado y el que es sólo operario, sus líneas (**sin líneas asignadas, ninguna**: antes la
      lista mostraba todas y al abrir daba 403); supervisor y gerencia sin líneas, todas (sin cambios).
+   - **T-1143 (2d rehecho) · UN solo tablero para el operador** (reemplaza lo de arriba en lo que contradiga). Ver turnos
+     anteriores de SUS líneas lo da **VER de `PRODUCCION.TABLERO`** (o del gerencial): ya no hace falta darle el gerencial
+     al OPERARIO, y en producción se le **destilda** (paso de configuración de `deploy/T-1143-2d_INSTALAR.md`).
+     `GET api/tablero/turnos` y `GET api/tablero/turno` piden `PRODUCCION.TABLERO` **o** `PRODUCCION.TABLERO_GERENCIAL`,
+     llevan `[SinAjusteAlTurno]` y además **`[PermitidoEnTolerancia(SoloLectura = true)]`** (decisión: en la tolerancia
+     también ve en sólo lectura sus líneas; sin pedir otro turno, el que terminó). Sin turno ni tolerancia: 409, sin cambios.
+     Alcance: el obligado a turno, sus líneas asignadas (sin líneas, ninguna; otra línea 403 "Línea no asignada"); quien
+     **no** es obligado y tiene **sólo** el tablero del turno (sin el gerencial; p. ej. un supervisor al que se le saca el
+     gerencial), **también sus líneas asignadas** (decisión: sin el gerencial no hay vista "de planta"); con el gerencial,
+     la regla de T-802 sin cambios. El hub deja seguir al obligado los turnos de sus líneas con el permiso del tablero.
+     **Web**: en `/produccion/tablero`, botón *Ver otro turno* (fecha, sus líneas —las que devuelve la API— y turno); otro
+     turno en sólo lectura con el cartel "Estás viendo T2 del 21/12/2026 · TANGO 2 · sólo lectura" y *Volver a mi turno*;
+     sin Declarar ni aviso de pendientes; un turno cerrado no se refresca. **El obligado no ve "Tablero de producción
+     (gerencial)" en el menú aunque su rol tenga el permiso** (`PermisosUsuario.MenuDe`; defensa) y si entra por la
+     dirección va a `/produccion/tablero`. El gerencial es otra página (`TableroGerencial.razor`, usa `TableroOperador`
+     con `Gerencial = true`): arregla que al ir del tablero al gerencial por el menú quedara en el modo anterior.
    - **T-1143** · `GET api/detenciones/{id}` (sólo esa lectura, `[DelTurno(..., LecturaEnSusLineas = true)]`): puede VER
      una detención de otro turno si es de una de sus líneas asignadas (el modal de sólo lectura de "otros turnos", de las
      declaraciones de la línea y del tablero gerencial). El análisis, las notas y toda escritura siguen atados a su turno.
@@ -390,8 +406,8 @@ antes, con los cambios deliberados de arriba).
 | POST | `api/registrosproceso/{id:long}/cerrar` | `CONTROL_PROCESO.REGISTROS` · MODIFICACION |
 | GET | `api/registrosproceso` | `CONTROL_PROCESO.REGISTROS` · VER |
 | GET | `api/registrosproceso/grupos/{lineaId:int}/{productoId:int}` | `CONTROL_PROCESO.REGISTROS` · VER |
-| GET | `api/tablero/turno` | `PRODUCCION.TABLERO` o `PRODUCCION.TABLERO_GERENCIAL` · VER (obligado a turno: su turno; resto: `lineaId`, sólo lectura; `turnoProduccionId` exige el gerencial) |
-| GET | `api/tablero/turnos` | `PRODUCCION.TABLERO_GERENCIAL` · VER (líneas al alcance y sus turnos de la fecha) |
+| GET | `api/tablero/turno` | `PRODUCCION.TABLERO` o `PRODUCCION.TABLERO_GERENCIAL` · VER (obligado a turno: su turno, u otro de sus líneas por `turnoProduccionId` en sólo lectura; resto: `lineaId`, sólo lectura; `turnoProduccionId` con el gerencial, regla de T-802; con sólo el tablero, sus líneas) |
+| GET | `api/tablero/turnos` | `PRODUCCION.TABLERO` o `PRODUCCION.TABLERO_GERENCIAL` · VER (líneas al alcance y sus turnos de la fecha; obligado o sin el gerencial: sus líneas) |
 | GET | `api/tareas-mantenimiento` | `TAREAS.PENDIENTES` · VER |
 | GET | `api/tareas-mantenimiento/historial` | `TAREAS.HISTORIAL` · VER |
 | POST | `api/tareas-mantenimiento` | `TAREAS.PENDIENTES` · ALTA |
@@ -476,7 +492,8 @@ Pedido de Emiliano (testeo 23/11): "pocos dashboards claros". La sección **Dash
 - **Alcance por línea** (en la API, para `lineaId` y `turnoProduccionId`): la regla de T-802 de la corrección de turnos
   (`TableroIndicadoresReglas.AlcanzaLinea`): ADMINISTRADOR y MANTENIMIENTO todas; el resto sus líneas (sin líneas asignadas,
   todas); el que es sólo operario, únicamente sus líneas. Fuera de alcance: 403.
-- El obligado a turno no puede ver otro turno: el filtro de turno obligatorio fija `turnoProduccionId` (y `lineaId`) al suyo.
+- ~~El obligado a turno no puede ver otro turno~~ (T-1143 2d): ve otros turnos de sus líneas en sólo lectura desde su propio
+  tablero ("Ver otro turno"); el gerencial queda para supervisión y gerencia (el obligado no lo ve en el menú).
 - Los turnos en curso se siguen actualizando en línea en el modo gerencial (el hub acepta el permiso gerencial).
 
 ## Tests

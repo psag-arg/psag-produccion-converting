@@ -53,9 +53,14 @@ public sealed class PermisosUsuario
 
     public bool Ve(string codigo) => Tiene(codigo, AccionPermiso.Ver);
 
-    /// <summary>Opciones con menú (con ruta) de una sección, en orden.</summary>
+    /// <summary>
+    /// Opciones con menú (con ruta) de una sección, en orden. T-1143 (2d rehecho): el obligado a turno NO ve el tablero
+    /// gerencial en el menú aunque su rol tenga el permiso (defensa: su único tablero es el del turno, con "Ver otro turno").
+    /// </summary>
     public IEnumerable<OpcionPermitidaDto> MenuDe(string seccion) =>
-        Dto.Opciones.Where(o => o.PadreCodigo == seccion && o.Ruta != null && o.Ver).OrderBy(o => o.Orden);
+        Dto.Opciones.Where(o => o.PadreCodigo == seccion && o.Ruta != null && o.Ver
+                                && !(ObligadoATurno && string.Equals(o.Codigo, Shared.Opciones.ProduccionTableroGerencial, StringComparison.OrdinalIgnoreCase)))
+            .OrderBy(o => o.Orden);
 
     public IEnumerable<OpcionPermitidaDto> Secciones =>
         Dto.Opciones.Where(o => o.PadreCodigo == null && MenuDe(o.Codigo).Any()).OrderBy(o => o.Orden);
