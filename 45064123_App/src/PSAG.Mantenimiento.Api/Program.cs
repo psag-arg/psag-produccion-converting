@@ -49,6 +49,8 @@ builder.Services.AddSingleton(configuration.GetSection(TurnosProduccionOpciones.
 builder.Services.AddSingleton(configuration.GetSection(ControlDetencionesCamaraOpciones.Seccion).Get<ControlDetencionesCamaraOpciones>() ?? new ControlDetencionesCamaraOpciones());
 // T-1251 ajuste: segundos de marcha mínimos para dibujar la velocidad de un minuto (Tablero:SegundosMinimosMinutoVelocidad, 30).
 builder.Services.AddSingleton(configuration.GetSection(TableroOpciones.Seccion).Get<TableroOpciones>() ?? new TableroOpciones());
+// T-1253 alertas: la API cierra la SIN_VIDEO cuando vuelve el video (AlertasCamara:MinutosConVideoParaCerrar, 2).
+builder.Services.AddSingleton(configuration.GetSection(AlertasCamaraOpciones.Seccion).Get<AlertasCamaraOpciones>() ?? new AlertasCamaraOpciones());
 builder.Services.AddHostedService<TurnosProduccionJob>();
 
 // T-1143 (punto 3): combinaciones de método y magnitud validadas además de las de video (sólo ésas pueden ser producción oficial).

@@ -182,26 +182,31 @@ public class TableroService : ITableroService
 
         // Último dato de cámara y alertas abiertas de la línea
         var ultimo = camaras.Select(c => c.UltimoDatoRecibido).Where(u => u != null).DefaultIfEmpty(null).Max();
-        var alertas = await _unitOfWork.AlertasCamara.GetRecientesAsync(ahora, tp.LineaId, cancellationToken);
+        // T-1253 alertas: SIN_VIDEO con histéresis (no parpadea) y "desde" de la primera de una cadena de cortes seguidos.
+        var histeresis = Math.Max(0, _opciones.MinutosHisteresisAlertaSinVideo);
+        var alertas = AlertaSinVideoReglas.Visibles(
+            await _unitOfWork.AlertasCamara.GetRecientesAsync(ahora.AddMinutes(-Math.Max(60, 3 * histeresis)), tp.LineaId, cancellationToken),
+            ahora, histeresis);
         dto.Camara = new CamaraTableroDto
         {
             TieneCamara = camaras.Count > 0,
             UltimoDato = HoraPlanta.En(ultimo, _zonaPlanta),
             MinutosDesdeUltimoDato = TableroReglas.MinutosDesde(ultimo, ahora),
             SinDatos = camaras.Count > 0 && TableroReglas.SinDatos(tp.EstaAbierto, ultimo, ahora),
-            Alertas = alertas.Where(a => a.FechaHoraFin == null).Select(a => new AlertaCamaraDto
+            Alertas = alertas.Select(v => new AlertaCamaraDto
             {
-                AlertaCamaraId = a.AlertaCamaraId,
-                CamaraId = a.CamaraId,
-                CamaraCodigo = a.Camara?.Codigo ?? string.Empty,
-                CamaraNombre = a.Camara?.Nombre ?? string.Empty,
-                LineaId = a.Camara?.LineaId ?? tp.LineaId,
-                LineaNombre = a.Camara?.Linea?.Nombre ?? ind.LineaNombre,
-                Tipo = a.Tipo.ToString(),
-                TipoDescripcion = DetencionCamaraReglas.DescripcionAlerta(a.Tipo),
-                FechaHoraInicio = HoraPlanta.En(a.FechaHoraInicio, _zonaPlanta)!.Value,
+                AlertaCamaraId = v.Alerta.AlertaCamaraId,
+                CamaraId = v.Alerta.CamaraId,
+                CamaraCodigo = v.Alerta.Camara?.Codigo ?? string.Empty,
+                CamaraNombre = v.Alerta.Camara?.Nombre ?? string.Empty,
+                LineaId = v.Alerta.Camara?.LineaId ?? tp.LineaId,
+                LineaNombre = v.Alerta.Camara?.Linea?.Nombre ?? ind.LineaNombre,
+                Tipo = v.Alerta.Tipo.ToString(),
+                TipoDescripcion = DetencionCamaraReglas.DescripcionAlerta(v.Alerta.Tipo),
+                FechaHoraInicio = HoraPlanta.En(v.Desde, _zonaPlanta)!.Value,
+                FechaHoraFin = HoraPlanta.En(v.Alerta.FechaHoraFin, _zonaPlanta),
                 Activa = true,
-                Detalle = a.Detalle
+                Detalle = v.Alerta.Detalle
             }).ToList()
         };
 

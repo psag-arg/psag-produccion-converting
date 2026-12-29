@@ -13,7 +13,7 @@
         <i class="bi bi-camera-video-off fs-5"></i>
         <div>
             <strong>@alerta.TipoDescripcion</strong>: @alerta.CamaraNombre (@alerta.CamaraCodigo, @alerta.LineaNombre)
-            desde las @alerta.FechaHoraInicio.ToString("HH:mm").
+            @ProduccionUi.TextoDesdeAlerta(alerta.FechaHoraInicio, DateTimeOffset.Now).
             @(alerta.Tipo is "SIN_DATOS" or "SIN_CONFIGURACION" ? "La cámara no está contando: avisá a sistemas." : "Mientras dure, las paradas no se detectan solas: cargalas a mano.")
         </div>
     </div>

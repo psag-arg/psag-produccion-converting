@@ -380,6 +380,34 @@ public class AlertaSinVideoTests
         Assert.Equal(ahora, cerrada!.Fin);
         Assert.Null(alerta.Volvio(ahora));
     }
+
+    /// <summary>
+    /// T-1253 alertas · Causa del cartel que no se iba (T1-CAM28, 24/12 12:30:57): el estado de la alerta está en memoria. Si el
+    /// servicio (o la cámara) se reinicia con la SIN_VIDEO abierta, el estado nuevo no la conoce: con el video de vuelta no manda
+    /// el cierre, y si arranca sin video abre OTRA con otro inicio. La abierta queda huérfana: la cierra la API (ver
+    /// AlertaSinVideoTests de la API). Este test sólo documenta el comportamiento del servicio (no se cambia).
+    /// </summary>
+    [Fact]
+    public void ReinicioConLaAlertaAbierta_ElServicioNoMandaElCierre()
+    {
+        var zona = TimeZoneInfo.CreateCustomTimeZone("P", TimeSpan.FromHours(-3), "P", "P");
+        var ahora = Camara10.T0;
+        var antes = new AlertaSinVideo(60, zona, () => ahora);
+        ahora = ahora.AddSeconds(90);
+        var abierta = antes.Revisar(Camara10.T0);
+        Assert.NotNull(abierta);                              // se mandó la apertura
+
+        // Reinicio: estado nuevo. Vuelve el video: no hay cierre para la abierta.
+        var despues = new AlertaSinVideo(60, zona, () => ahora);
+        Assert.Null(despues.Volvio(ahora.AddSeconds(5)));
+
+        // Si arranca todavía sin video, abre otra con OTRO inicio (el arranque): dos abiertas, la primera huérfana.
+        var otra = new AlertaSinVideo(60, zona, () => ahora);
+        ahora = ahora.AddSeconds(70);
+        var segunda = otra.Revisar(null);
+        Assert.NotNull(segunda);
+        Assert.NotEqual(abierta!.Inicio, segunda!.Inicio);
+    }
 }
 
 public class ConfiguracionCamarasTests

@@ -154,6 +154,15 @@ public static class ProduccionUi
     /// <summary>T-803 · Columna Microcortes del presupuesto vs. real: null (línea sin cámara de conteo) es "-", nunca 0.</summary>
     public static string TextoMicrocortes(int? cantidad) => cantidad is { } c ? c.ToString("N0") : "-";
 
+    // ===================== Alertas de cámara =====================
+
+    /// <summary>
+    /// T-1253 alertas · "desde las 12:30" si el corte empezó hoy (el día de <paramref name="ahora"/>, en la hora del corte); si no,
+    /// "desde el 24/12 12:30" (un cartel de hace días no puede parecer de hoy).
+    /// </summary>
+    public static string TextoDesdeAlerta(DateTimeOffset desde, DateTimeOffset ahora) =>
+        ahora.ToOffset(desde.Offset).Date == desde.Date ? $"desde las {desde:HH:mm}" : $"desde el {desde:dd/MM HH:mm}";
+
     // ===================== Microcortes por turno y cámara =====================
 
     /// <summary>Paradas de una cámara en un turno: las que llegaron al umbral y los microcortes (no llegaron).</summary>

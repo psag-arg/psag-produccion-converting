@@ -1,4 +1,4 @@
-# T-1253 · Instalar en producción (detenciones mirando solo el rodillo + tope de velocidad del gráfico)
+# T-1253 · Instalar en producción (detenciones mirando solo el rodillo + tope de velocidad del gráfico + cartel de cámara sin video)
 
 Para Emiliano. Servidor de la app **2k22recimgProd (172.16.18.52)**; base **SQL Server** `PSAG_Mantenimiento` (PSAG-SQL 172.16.12.189).
 Rama `agente-psag-conv/T-1253`, sale de **9237bed** (main: producción + T-1216 + T-1251 + T-1252). Si T-1252 todavía no está
@@ -11,11 +11,11 @@ instalado, este paquete lo incluye (T-1252 no tiene SQL).
 | Pieza | ¿Se reinstala? | Qué |
 |---|---|---|
 | **Base de datos** | **Sí: script 50** (antes de la API) | `ABM_Lineas.DetencionSoloRodilloDesde`, `CAM_Paradas.NoCuentaSoloRodillo` y `ABM_Lineas.VelocidadMaximaMetrosMinuto` (con su CHECK), todas NULL. No cambia ningún dato. |
-| **API** (`PSAG_Mantenimiento_API`) | **Sí** | La regla del rodillo (ingesta, tablero, indicadores, Presupuesto vs. real, Excel/PDF, registro de paradas, gráfico). Tope de velocidad del gráfico (sección 1b). `appsettings.json`: sección nueva `Tablero` (no hace falta tocarla). |
-| **Web** | **Sí** | Maestros → Líneas: tilde, ayuda y aviso, y la velocidad máxima. Registro de paradas: "No cuenta (rodillo girando)". Gráfico de velocidad: minuto parcial y eje. |
+| **API** (`PSAG_Mantenimiento_API`) | **Sí** | La regla del rodillo (ingesta, tablero, indicadores, Presupuesto vs. real, Excel/PDF, registro de paradas, gráfico). Tope de velocidad del gráfico (sección 1b). Cierre de la alerta "pérdida de conexión" cuando vuelve el video (sección 1c). `appsettings.json`: secciones nuevas `Tablero` y `AlertasCamara` (no hace falta tocarlas). |
+| **Web** | **Sí** | Maestros → Líneas: tilde, ayuda y aviso, y la velocidad máxima. Registro de paradas: "No cuenta (rodillo girando)". Gráfico de velocidad: minuto parcial y eje. Cartel de cámara con fecha si el corte no es de hoy. |
 | **Servicio `PSAG_ConteoCamara`** | **No** | No cambia: sigue mandando todas las paradas con su tipo (PARADA / SIN_MANGAS). |
 
-**Corte**: sólo la API, el rato de publicar (unos minutos). **El conteo NO se corta**: el servicio de cámaras sigue andando y
+**Corte**: sólo la API (y la Web), el rato de publicar: unos minutos. **El conteo NO se corta**: el servicio de cámaras sigue andando y
 guarda sus lotes en `pendientes\`; cuando vuelve la API los reenvía (la ingesta es idempotente). Las detenciones automáticas de
 ese rato se crean al llegar el reenvío.
 
@@ -51,6 +51,23 @@ parada (con minutos completos el máximo del turno fue 697). Ahora, en **todas l
 
 El script 50 **no carga** velocidades: todas las líneas quedan vacías (= 700). Si alguna máquina da otra velocidad, cargarla en
 Maestros → Líneas.
+
+## 1c. Cartel "pérdida de conexión de cámara" que no se iba (T-1253 alertas)
+
+Caso: Tango 1, **T1-CAM28**: el tablero del 29/12 decía "pérdida de conexión desde las 12:30" con la cámara en vivo. Era la alerta
+SIN_VIDEO del **24/12 12:30:57**, que seguía abierta. **Causa**: la alerta la abre y la cierra el servicio de cámaras, que se acuerda
+de ella sólo en memoria; si el servicio (o esa cámara) se reinicia con la alerta abierta, nunca manda el cierre. Puede pasar con
+cualquier cámara (también si el lote del cierre queda en `pendientes\rechazados` o si se cambia el código de la cámara).
+
+Arreglo, sólo en la API (el servicio no cambia), para todas las líneas:
+
+1. Cuando llegan **2 minutos seguidos con video** posteriores al inicio de una SIN_VIDEO abierta, la API la cierra con **fin = el
+   primero de esos minutos** (cuando volvió el video, no la hora de instalar). Un minuto suelto con video no la cierra.
+2. El cartel sigue 2 minutos después del cierre y junta cortes seguidos en uno solo: no parpadea si el video está inestable.
+3. El cartel dice "desde las 12:30" si es de hoy y **"desde el 24/12 12:30"** si no.
+4. **La alerta vieja del 24/12 se cierra sola** con el primer lote con video que llegue después de instalar: la API mira los minutos
+   guardados desde el 24/12 12:30:57 y le pone de fin el primer minuto con video (debería ser el 24/12 a los pocos minutos). **No
+   hay que cerrarla a mano** ni correr nada aparte. Se mira hasta 31 días hacia atrás, una sola vez (cerrada, no se vuelve a mirar).
 
 ## 2. Pasos
 
@@ -91,6 +108,11 @@ Maestros → Líneas.
 
 5. Velocidad: en el tablero de un turno con una parada, el minuto justo antes de parar (si tuvo menos de 30 s de marcha) aparece
    como punto gris abajo y la línea no pega un salto; nada pasa 700 y el eje termina en 800.
+
+6. Cámara: unos minutos después de instalar, el tablero de Tango 1 ya no muestra "pérdida de conexión". En *Paradas y producción
+   (cámara)* (alertas de los últimos días) la del 24/12 aparece cerrada, con el detalle "Cerrada por la API: volvió el video…".
+   Consulta opcional: `SELECT Codigo = c.Codigo, a.Tipo, a.FechaHoraInicio, a.FechaHoraFin, a.Detalle FROM mnt.CAM_Alertas a
+   JOIN mnt.CAM_Camaras c ON c.CamaraId = a.CamaraId WHERE a.FechaHoraFin IS NULL` (sólo debería listar cortes reales en curso).
 
 ## 4. Vuelta atrás
 

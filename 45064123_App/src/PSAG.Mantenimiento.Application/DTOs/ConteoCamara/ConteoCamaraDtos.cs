@@ -264,3 +264,18 @@ public class ProduccionCamaraHoraDto
     public int MinutosCarrilConDatos { get; set; }
 }
 
+/// <summary>T-1253 alertas · Configuración del cierre de SIN_VIDEO por la API (appsettings → sección AlertasCamara).</summary>
+public class AlertasCamaraOpciones
+{
+    public const string Seccion = "AlertasCamara";
+
+    /// <summary>Minutos seguidos con video para cerrar una SIN_VIDEO abierta (y que el cartel del tablero no parpadee). Por defecto 2.</summary>
+    public int MinutosConVideoParaCerrar { get; set; } = Domain.Services.AlertaSinVideoReglas.MinutosConVideoPorDefecto;
+
+    /// <summary>Un minuto tiene video si ningún carril tuvo más de estos segundos sin señal. Por defecto 30.</summary>
+    public int SegundosSinSenalMaximos { get; set; } = Domain.Services.AlertaSinVideoReglas.SegundosSinSenalMaximosPorDefecto;
+
+    /// <summary>Días máximos hacia atrás que se miran minutos guardados para cerrar una alerta vieja. Por defecto 31.</summary>
+    public int DiasMaximosHaciaAtras { get; set; } = Domain.Services.AlertaSinVideoReglas.DiasMaximosHaciaAtrasPorDefecto;
+}
+

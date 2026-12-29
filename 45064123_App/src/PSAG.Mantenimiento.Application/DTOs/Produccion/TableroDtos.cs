@@ -483,4 +483,10 @@ public class TableroOpciones
     /// <c>VelocidadVisibleReglas.SegundosMinimosMinutoPorDefecto</c>).
     /// </summary>
     public int SegundosMinimosMinutoVelocidad { get; set; } = Domain.Services.VelocidadVisibleReglas.SegundosMinimosMinutoPorDefecto;
+
+    /// <summary>
+    /// T-1253 alertas · Minutos que el cartel de "pérdida de conexión" sigue después de cerrada la SIN_VIDEO (y que junta cortes seguidos
+    /// en un solo cartel): así no parpadea con video inestable. Por defecto 2 (<c>AlertaSinVideoReglas.MinutosConVideoPorDefecto</c>).
+    /// </summary>
+    public int MinutosHisteresisAlertaSinVideo { get; set; } = Domain.Services.AlertaSinVideoReglas.MinutosConVideoPorDefecto;
 }

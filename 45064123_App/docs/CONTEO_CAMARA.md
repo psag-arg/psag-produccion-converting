@@ -370,6 +370,18 @@ servicio no cambia y sigue mandando todas las paradas con su tipo.
   y se cierra cuando la imagen cambia 1 s seguido (un cuadro clave del códec no la cierra).
 - **Sin video**: 60 s sin cuadros del NVR abren una alerta `SIN_VIDEO` ("pérdida de conexión de cámara"); se cierra
   con el primer cuadro. Las alertas se guardan en `mnt.CAM_Alertas` y se ven en Mis pendientes y en Paradas (cámara).
+- **T-1253 alertas · cierre por la API**: el estado de la SIN_VIDEO del servicio está en memoria: si el servicio (o la cámara) se
+  reinicia con la alerta abierta no manda nunca el cierre (y si arranca sin video abre otra con otro inicio); lo mismo si el lote
+  del cierre se aparta como rechazado. Caso T1-CAM28: abierta desde el 24/12 12:30:57 con la cámara en vivo. Ahora la API cierra
+  la SIN_VIDEO abierta cuando hay **2 minutos seguidos con video** (todos los carriles con `SegundosSinSenal` ≤ 30) que empiezan
+  después de su inicio, con **fin = el primero de esos minutos** (`AlertaSinVideoReglas.FinPorVideo`; mira los minutos guardados
+  por ventanas de un día desde el inicio, hasta 31 días; idempotente, no reabre ni duplica). Configurable en la API:
+  `AlertasCamara:MinutosConVideoParaCerrar` (2), `SegundosSinSenalMaximos` (30), `DiasMaximosHaciaAtras` (31). El servicio no cambia.
+- **Cartel del tablero**: la SIN_VIDEO se ve abierta y 2 minutos después del cierre (`Tablero:MinutosHisteresisAlertaSinVideo`); los
+  cortes seguidos (menos de 2 min entre uno y otro) son un solo cartel con el "desde" del primero: no parpadea con video inestable.
+  Dice "desde las HH:mm" si el corte es de hoy y "desde el dd/MM HH:mm" si no (también en Mis pendientes). CONGELADA, SIN_DATOS y
+  SIN_CONFIGURACION: como antes (sólo abiertas; SIN_DATOS/SIN_CONFIGURACION las sigue cerrando el primer minuto). Una CONGELADA
+  también podría quedar huérfana si el servicio muere de golpe (al pararse bien la cierra): no se cierra por la API.
 
 ### 8.4 Configuración (`appsettings.json` → `ConteoCamara:Camaras`)
 

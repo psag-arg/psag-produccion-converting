@@ -22,14 +22,16 @@ public class ConteoCamaraService : IConteoCamaraService
     private readonly ITurnoProduccionService _turnosProduccion;
     private readonly TimeZoneInfo _zonaPlanta;
     private readonly ILogger<ConteoCamaraService> _logger;
+    private readonly AlertasCamaraOpciones _alertas;
 
     public ConteoCamaraService(IUnitOfWork unitOfWork, ITurnoProduccionService turnosProduccion, TimeZoneInfo zonaPlanta,
-        ILogger<ConteoCamaraService> logger)
+        ILogger<ConteoCamaraService> logger, AlertasCamaraOpciones? alertas = null)
     {
         _unitOfWork = unitOfWork;
         _turnosProduccion = turnosProduccion;
         _zonaPlanta = zonaPlanta;
         _logger = logger;
+        _alertas = alertas ?? new AlertasCamaraOpciones();
     }
 
     // ===================== Ingesta =====================
@@ -199,6 +201,12 @@ public class ConteoCamaraService : IConteoCamaraService
             camara.UltimoDatoRecibido = ahora;
 
         if (huboDatos || alertasCambiadas > 0)
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        // T-1253 alertas: una SIN_VIDEO abierta se cierra sola si ya volvió el video (minutos con señal), aunque el servicio no
+        // haya mandado el cierre (reinicio con la alerta abierta, lote apartado). Después de guardar: mira también este lote.
+        if (minutos.Any(m => m.SegundosSinSenal <= _alertas.SegundosSinSenalMaximos)
+            && await CerrarSinVideoConVideoAsync(camara, minutos.Max(m => m.Minuto), ahora, respuesta, cancellationToken) > 0)
             await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         if (camara.CreaDetenciones && camara.DetectaParadas)
@@ -427,6 +435,53 @@ public class ConteoCamaraService : IConteoCamaraService
         }
         return abiertas.Count;
     }
+
+    /// <summary>
+    /// T-1253 alertas · Cierra las SIN_VIDEO abiertas de la cámara que ya tienen <see cref="AlertasCamaraOpciones.MinutosConVideoParaCerrar"/>
+    /// minutos seguidos con video posteriores a su inicio (<see cref="AlertaSinVideoReglas.FinPorVideo"/>), con fin = el primero de esos
+    /// minutos. Mira los minutos guardados por ventanas de un día desde el inicio de la alerta (acotado a
+    /// <see cref="AlertasCamaraOpciones.DiasMaximosHaciaAtras"/> antes de <paramref name="hasta"/>); idempotente: una cerrada no se
+    /// vuelve a tocar. Devuelve cuántas cerró.
+    /// </summary>
+    private async Task<int> CerrarSinVideoConVideoAsync(
+        Camara camara, DateTimeOffset hasta, DateTimeOffset ahora, IngestaConteoCamaraRespuesta respuesta, CancellationToken ct)
+    {
+        var abiertas = await _unitOfWork.AlertasCamara.GetAbiertasAsync(camara.CamaraId, [TipoAlertaCamara.SIN_VIDEO], ct);
+        if (abiertas.Count == 0)
+            return 0;
+        var n = Math.Max(1, _alertas.MinutosConVideoParaCerrar);
+        var limite = hasta.AddMinutes(1);
+        var cerradas = 0;
+        foreach (var alerta in abiertas.OrderBy(a => a.FechaHoraInicio))
+        {
+            var minimo = limite.AddDays(-Math.Max(1, _alertas.DiasMaximosHaciaAtras));
+            var desde = alerta.FechaHoraInicio > minimo ? alerta.FechaHoraInicio : minimo;
+            DateTimeOffset? fin = null;
+            while (fin == null && desde < limite)
+            {
+                // Ventanas de un día que se pisan n minutos (una racha que cruza el borde no se pierde).
+                var hastaVentana = desde.AddDays(1) < limite ? desde.AddDays(1) : limite;
+                var ventana = await _unitOfWork.ConteosCamaraMinuto.GetMinutosAsync([camara.CamaraId], desde, hastaVentana, ct);
+                fin = AlertaSinVideoReglas.FinPorVideo(ventana, alerta.FechaHoraInicio, n, _alertas.SegundosSinSenalMaximos);
+                if (hastaVentana >= limite)
+                    break;
+                desde = hastaVentana.AddMinutes(-n);
+            }
+            if (fin is not { } f)
+                continue;
+            alerta.FechaHoraFin = f < alerta.FechaHoraInicio ? alerta.FechaHoraInicio : f;
+            alerta.FechaHoraActualizacion = ahora;
+            alerta.Detalle = Recortar((alerta.Detalle is { Length: > 0 } d ? d + " " : "") +
+                $"Cerrada por la API: volvió el video ({n} min seguidos con señal desde las {HoraPlanta.En(alerta.FechaHoraFin, _zonaPlanta):dd/MM HH:mm}).", 500);
+            respuesta.AlertasCerradas++;
+            cerradas++;
+            _logger.LogInformation("Alerta SIN_VIDEO de la cámara {Camara} (desde {Inicio:dd/MM HH:mm:ss}) cerrada por la API: volvió el video a las {Fin:dd/MM HH:mm}",
+                camara.Codigo, HoraPlanta.En(alerta.FechaHoraInicio, _zonaPlanta), HoraPlanta.En(alerta.FechaHoraFin, _zonaPlanta));
+        }
+        return cerradas;
+    }
+
+    private static string Recortar(string texto, int largo) => texto.Length <= largo ? texto : texto[..largo];
 
     // ===================== Vigilancia SIN_DATOS (job) =====================
 
