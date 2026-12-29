@@ -18,6 +18,42 @@ public class TableroUiTests
     public void Eficiencia_ColorPorUmbral(decimal porcentaje, TableroUi.Nivel esperado) =>
         Assert.Equal(esperado, TableroUi.NivelEficiencia(Ok(porcentaje)));
 
+    /// <summary>
+    /// T-1218 · Sólo el turno ABIERTO se sigue en línea y se refresca rápido. Un turno cerrado no se refresca en ningún modo:
+    /// en gerencial nunca; en el del operador o la línea sólo cada 60 s para encontrar el turno siguiente.
+    /// </summary>
+    [Fact]
+    public void T1218_RefrescoYEnLinea_SoloTurnoAbierto()
+    {
+        Assert.True(TableroUi.SeguirEnLinea(turnoAbierto: true));
+        Assert.False(TableroUi.SeguirEnLinea(turnoAbierto: false));
+
+        foreach (var gerencial in new[] { false, true })
+        {
+            Assert.Equal(TableroUi.RefrescoRespaldo, TableroUi.EsperaRefresco(true, gerencial, conectado: false));
+            Assert.Equal(TableroUi.RefrescoConectado, TableroUi.EsperaRefresco(true, gerencial, conectado: true));
+        }
+        Assert.Null(TableroUi.EsperaRefresco(false, gerencial: true, conectado: true));
+        Assert.Null(TableroUi.EsperaRefresco(false, gerencial: true, conectado: false));
+        Assert.Equal(TableroUi.BuscarTurnoNuevo, TableroUi.EsperaRefresco(false, gerencial: false, conectado: true));
+        Assert.Equal(TableroUi.BuscarTurnoNuevo, TableroUi.EsperaRefresco(false, gerencial: false, conectado: false));
+        Assert.True(TableroUi.BuscarTurnoNuevo >= TableroUi.RefrescoConectado);   // nunca es refresco rápido
+    }
+
+    /// <summary>T-1218 · La pantalla usa esas reglas (AlTick, AlCambiar y SeguirAsync), no una condición propia sólo para gerencial.</summary>
+    [Fact]
+    public void T1218_LaPantallaUsaLasReglasDeTurnoAbierto()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "src", "PSAG.Mantenimiento.Web", "Pages", "Produccion", "TableroOperador.razor")))
+            dir = dir.Parent;
+        Assert.NotNull(dir);
+        var pagina = File.ReadAllText(Path.Combine(dir!.FullName, "src", "PSAG.Mantenimiento.Web", "Pages", "Produccion", "TableroOperador.razor"));
+        Assert.Contains("TableroUi.EsperaRefresco(", pagina);
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(pagina, @"TableroUi\.SeguirEnLinea\(").Count);   // AlCambiar y SeguirAsync
+        Assert.DoesNotContain("gerencial && tablero is { Abierto: false }", pagina);
+    }
+
     [Fact]
     public void Eficiencia_SinDatosOSinObjetivo_EsGrisYNunca0()
     {

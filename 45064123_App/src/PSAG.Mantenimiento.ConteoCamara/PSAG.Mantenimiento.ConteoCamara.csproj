@@ -13,7 +13,13 @@
     <RootNamespace>PSAG.Mantenimiento.ConteoCamara</RootNamespace>
     <InvariantGlobalization>true</InvariantGlobalization>
     <ServerGarbageCollection>false</ServerGarbageCollection>
+    <!-- T-1217: la regla del mínimo entre mangas es la del dominio (archivo enlazado abajo, visibilidad interna). -->
+    <DefineConstants>$(DefineConstants);PSAG_CONTEO</DefineConstants>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\PSAG.Mantenimiento.Domain\Services\MinimoEntreMangasReglas.cs" Link="Dominio\MinimoEntreMangasReglas.cs" />
+  </ItemGroup>
 
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />

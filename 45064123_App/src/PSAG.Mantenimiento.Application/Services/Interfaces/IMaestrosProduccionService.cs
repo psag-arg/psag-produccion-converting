@@ -20,5 +20,7 @@ public interface IMaestrosProduccionService
 
     Task<IReadOnlyList<ParametroLineaProductoDto>> ObtenerParametrosAsync(int? lineaId, CancellationToken cancellationToken = default);
     Task<Result<ParametroLineaProductoDto>> CrearParametroAsync(GuardarParametroLineaProductoRequest request, IReadOnlyCollection<string> roles, CancellationToken cancellationToken = default);
+    /// <summary>T-1217: mínimo entre mangas de la cámara de mangas de cada línea (ayuda del formulario de parámetros).</summary>
+    Task<IReadOnlyList<MinimoCamaraLineaDto>> ObtenerMinimosCamaraAsync(CancellationToken cancellationToken = default);
     Task<Result<ParametroLineaProductoDto>> ActualizarParametroAsync(int parametroLineaProductoId, GuardarParametroLineaProductoRequest request, IReadOnlyCollection<string> roles, CancellationToken cancellationToken = default);
 }

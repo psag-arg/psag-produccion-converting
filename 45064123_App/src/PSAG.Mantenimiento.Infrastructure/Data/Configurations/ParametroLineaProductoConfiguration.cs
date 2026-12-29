@@ -13,10 +13,14 @@ public class ParametroLineaProductoConfiguration : IEntityTypeConfiguration<Para
             t.HasCheckConstraint("CK_PRD_ParametrosLineaProducto_Mangas", "[MangasObjetivoTurno] IS NULL OR [MangasObjetivoTurno] >= 0");
             t.HasCheckConstraint("CK_PRD_ParametrosLineaProducto_Bolsones", "[BolsonesObjetivoTurno] IS NULL OR [BolsonesObjetivoTurno] >= 0");
             t.HasCheckConstraint("CK_PRD_ParametrosLineaProducto_MinutosTurno", "[MinutosTurnoReferencia] > 0");
+            // T-1217 (script 49). CAST a FLOAT: en SQLite (tests) el decimal se guarda como texto y compararía como texto.
+            t.HasCheckConstraint("CK_PRD_ParametrosLineaProducto_MinimoEntreMangas",
+                "[SegundosMinimosEntreMangas] IS NULL OR CAST([SegundosMinimosEntreMangas] AS FLOAT) = 0 OR CAST([SegundosMinimosEntreMangas] AS FLOAT) BETWEEN 0.1 AND 60");
         });
 
         builder.HasKey(x => x.ParametroLineaProductoId);
 
+        builder.Property(x => x.SegundosMinimosEntreMangas).HasPrecision(4, 2);
 
         builder.Property(x => x.MinutosTurnoReferencia)
             .HasDefaultValue(ParametroLineaProducto.MinutosTurnoReferenciaPorDefecto);

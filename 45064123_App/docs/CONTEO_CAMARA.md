@@ -203,7 +203,8 @@ Cada ventana de 10 s queda en:
 | `ACUMULACION` → tipo de parada **`SIN_MANGAS`** | el rodillo gira pero no pasó ninguna manga en la ventana |
 | `MARCHA` | el rodillo giró en al menos el 90 % de la ventana y pasó al menos una manga |
 
-Las **mangas** se cuentan con histéresis 15/4 y 2,0 s mínimo entre mangas y van a `mnt.CAM_ConteosMinuto` (columna
+Las **mangas** se cuentan con histéresis 15/4 y 2,0 s mínimo entre mangas (desde T-1217 el producto que corre puede pisar
+ese mínimo: sección 14) y van a `mnt.CAM_ConteosMinuto` (columna
 `Cantidad`, ex `Rollos`) en el carril 1; la API las cuelga del turno de producción y la producción oficial sale de los
 indicadores (T-798, sección 11).
 
@@ -773,3 +774,144 @@ Qué pasa:
 oficial**. Con esta versión **no se le puede volver a poner** hasta validarla (pasos 1-5). Si hubiera que volver a usarla
 como oficial antes de validarla, la decisión es de Emiliano: agregar `PASOS:BOLSONES` en el appsettings (paso 5)
 sabiendo que no está validada.
+
+## 14. Mínimo entre mangas por línea + producto (T-1217, script 49, 22/12/2026)
+
+Pedido de Emiliano desde planta: el mínimo entre mangas (`Mangas:SegundosMinimosEntrePasos`, sección 8.1: dos pulsos más
+juntos son la misma manga) era fijo por cámara, y en una misma línea hay productos con ritmos muy distintos. Ejemplo de
+**Tango 3 (T3-CAM28, mínimo de la cámara 3 s)**:
+
+| Producto | Ritmo | Segundos por manga | Con 3 s |
+|---|---|---|---|
+| Producto rápido | 55 mangas/min | ≈ 1,1 s | **se saltea**: cuenta ~1 de cada 3 |
+| Maxirollo 200 | ≈ 19 mangas/min | ≈ 3,2 s | bien (justo) |
+
+### 14.1 Regla
+
+- El mínimo de la **cámara** queda como está (estructural: calibración de Maestros → Cámaras o appsettings del servicio,
+  default 2,0 s).
+- En **Maestros → Parámetros línea + producto** hay un campo **opcional** *Mínimo entre mangas (s)*
+  (`PRD_ParametrosLineaProducto.SegundosMinimosEntreMangas`, DECIMAL(4,2) NULL; 0,1 a 60 s, mismo rango que la cámara).
+- Si la línea + producto **que está corriendo** tiene valor (no vacío y ≠ 0) la cámara usa **ése**; vacío o 0 → el de la cámara.
+  Una sola regla (`Domain/Services/MinimoEntreMangasReglas`), compilada también en la Web y en el servicio.
+- **Qué cámaras**: las de método `PASOS` que cuentan `MANGAS` de esa línea (si hay dos, las dos). Las de bolsones u otra
+  magnitud, y las de carriles, siguen siempre con el suyo (decisión: el ritmo del parámetro es de mangas).
+- **Qué producto corre**: el tramo de producto **vigente** (no anulado, sin `Hasta`) del turno **ABIERTO** de la línea, y su
+  parámetro línea + producto **vigente hoy** (no el snapshot del tramo: una corrección rige enseguida). Sin turno abierto,
+  sin producto o sin parámetro vigente → el de la cámara. **Sin snapshot** en `PRD_TurnosProduccionProductos`: es un valor de
+  operación del servicio, no un dato histórico de indicadores.
+- **Valores por línea + producto: "a definir"**. El script 49 no carga ninguno (todos NULL = igual que hoy). Se cargan desde
+  la pantalla cuando se definan.
+
+### 14.2 Avisos (sólo avisos, no bloquean)
+
+Con el ritmo del producto (segundos por manga = minutos del turno × 60 ÷ mangas objetivo por turno, la base de la velocidad
+esperada de T-1216), en el formulario, en vivo:
+
+- mínimo **> 80 %** del intervalo → "con este mínimo se pueden saltear mangas" (también con el de la cámara si el campo está
+  vacío: producto rápido de Tango 3 con 3 s → aviso);
+- mínimo **< 25 %** del intervalo → "puede contar dos veces la misma manga" (cada manga da un pulso al entrar y otro al salir).
+
+El ritmo sale del objetivo promedio del turno (incluye paradas): el ritmo en marcha es más rápido, así que el aviso de
+"saltear" es conservador. Ejemplo: 26.400 mangas en 480 min = 1,09 s; con 1,0 s avisa (92 %); 0,8 s no avisa (73 %).
+
+### 14.3 Cómo llega al servicio y con qué demora
+
+| Camino | Qué trae | Cada cuánto |
+|---|---|---|
+| `GET api/camaras/configuracion` (ya existía) | por cámara, además: `SegundosMinimosEntreMangasProducto` (null = el de la cámara), `OrigenMinimoEntreMangas` (`PRODUCTO`/`CAMARA`; null = la cámara no lo toma) y `ProductoMinimoEntreMangas` | `Api:MinutosRefrescoConfiguracion` (5 min) |
+| `GET api/camaras/configuracion/minimos-mangas` (nuevo, misma clave de ingesta) | sólo `Codigo`, `SegundosProducto`, `Origen`, `Producto` de las cámaras de pasos de MANGAS habilitadas. No descifra claves ni arma la configuración: cámaras habilitadas, turnos abiertos y parámetros (consultas chicas) | `Api:SegundosRefrescoMinimoEntreMangas` (**60 s**, mínimo 15; 0 = sólo con el refresco completo) |
+
+- **Demora**: después de un cambio de producto (o de cargar el valor en Maestros), **hasta ~1 min**.
+- **En caliente**: el valor **no** forma parte de la configuración de la cámara (no entra en la huella): cambiarlo **no
+  reinicia la cámara**, no corta el video ni pierde la ventana en curso. El procesador lee el mínimo en cada pulso: rige desde
+  la próxima manga. Si la cámara se reinicia por otro motivo, arranca con el valor vigente.
+- **Log** de cada cambio: `T3-CAM28: mínimo entre mangas 3,0 → 1,0 s (producto X)`, o `… 1,0 → 3,0 s (el de la cámara;
+  producto Y sin mínimo propio)`. La línea de *configuración efectiva* del arranque termina con
+  `mínimo entre mangas 1,0 s (del producto X; cámara 3,0 s)` o `3,0 s (de la cámara)`.
+- **API caída**: se queda con el último valor conocido (el endpoint liviano no toca nada si falla; el refresco completo sólo
+  aplica una lista nueva). Con una **API anterior** (sin el endpoint) el servicio lo avisa una vez y sigue como antes.
+- **Algoritmo**: sin cambios (histéresis 15/4, sección 8.1); sólo cambia el valor del mínimo.
+
+### 14.4 Pantallas
+
+- **Maestros → Parámetros línea + producto**: campo *Mínimo entre mangas (s)* con la ayuda "Vacío o 0 = usa el de la cámara:
+  3,0 s (T3-CAM28)" (la cámara de mangas de la línea: la oficial, si no la habilitada; `GET api/parametros-linea-producto/minimos-camara`),
+  el aviso en vivo de 14.2 y la columna *Mín. entre mangas* en el listado ("1,0 s" o "cámara (3,0 s)").
+- **Maestros → Cámaras** (calibración, pasos): texto informativo "en una cámara de mangas, el producto puede pisar este mínimo
+  (Parámetros línea + producto)".
+
+### 14.5 Instalación
+
+Reinstalar **script 49 + API + Web + PSAG_ConteoCamara** (en ese orden). El 49 es idempotente, sin funciones de Enterprise, y
+se puede correr con la API andando (la anterior no conoce la columna). Deshace: `49_t1217_minimo_entre_mangas_rollback.sql`
+(lista antes los valores que se pierden). El `appsettings.json` del servicio trae `Api:SegundosRefrescoMinimoEntreMangas: 60`;
+si el del servidor no lo tiene, vale 60 igual.
+
+## 15. Renombrar una cámara (T-1218, 22/12/2026)
+
+Caso de producción: **T3-CAM28 → T3-CAM29** (CamaraId 4). Pasaban dos cosas:
+
+1. **La vista en vivo dejaba de andar.** `VistasEnVivo` guardaba el código al empezar a mirar y no lo actualizaba; el
+   servicio recibía de la base el código nuevo y posteaba `vivo/T3-CAM29`, que la API no reconocía (400 `NADIE_MIRA`).
+   Mientras alguien siguiera mirando (consulta cada 1 s, F5 incluido) la vista vieja no vencía.
+   **Arreglo**: la vista es por `CamaraId`; cada vez que el servicio pide la lista (`GET .../vivo`, cada 2 s) la API le
+   pone el código actual de la base y sigue aceptando el anterior (un envío en vuelo no se pierde). Además una vista
+   vencida ya no cuenta como "mirada" aunque nadie la haya limpiado todavía (antes se volvía a armar sin código).
+2. **Minutos perdidos.** Hasta el próximo refresco de la configuración (`Api:MinutosRefrescoConfiguracion`, 5 min) el
+   servicio sigue corriendo la cámara con el código viejo y la API rechaza sus lotes (400 "No existe la cámara"). Como
+   todos vuelven con el mismo motivo, no se apartan a `rechazados\`: quedan en `pendientes\T3-CAM28\lote-*.json`. Al
+   refrescar, la cámara vieja se detiene (su minuto en curso va a `pendientes\T3-CAM28\minuto-en-curso.json`) y arranca
+   la nueva con **otra carpeta** (`pendientes\T3-CAM29`, sección 8.4): los lotes viejos quedaban huérfanos.
+   **Arreglo**: la API manda `camaraId` en `api/camaras/configuracion`; el servicio reconoce que es la misma cámara con
+   otro código y, antes de arrancarla, **mueve** a la carpeta nueva sus `lote-*.json` (y los de `rechazados\`) con
+   `"camara"` = código nuevo, y el `minuto-en-curso.json` (lo completa la cámara nueva). Se reenvían solos.
+   **No duplica**: la ingesta es idempotente por cámara + minuto + carril y por identificador de parada (los
+   identificadores de parada no se reescriben). Con una API anterior (sin `camaraId`) se comporta como antes.
+
+Si la cámara tenía calibración **local** (`ConteoCamara:Camaras` del `appsettings.local.json`) con `"Camara": "T3-CAM28"`,
+al renombrar esa entrada deja de aplicarse (se busca por código): cambiá también el código ahí. Recuperación manual de un
+renombre con la versión anterior: `deploy/T-1218_DEPLOY.md`.
+
+## 16. Tablero más cerca del tiempo real: conteo provisional (T-1218, 22/12/2026)
+
+### 16.1 De dónde salen los ~85 s (medidos en prod: el minuto llega a la base ~85 s después)
+
+Un minuto M (de M a M+60) llega a `CAM_ConteosMinuto` a M + **60** (el minuto mismo) + **6** (el vigilante de video
+retiene los últimos `Vigilancia:SegundosCongelado` = 6 s de cuadros antes de analizarlos, para descartar imagen congelada)
++ **0..10** (la ventana de análisis de 10 s que cruza el fin del minuto tiene que cerrarse) + **0..30** (próximo envío,
+`Api:SegundosEntreEnvios`) + ~0,1 (ingesta). Total **66 a 106 s, 86 s en promedio**. Como 10 y 30 dividen a 60, las fases
+quedan fijas desde que arranca la cámara: **cada cámara tiene un atraso constante** (la 10: 71 s) y cambia sólo al
+reiniciarse. Después: aviso por SignalR → la Web espera 1 s (antes 2) para juntar avisos → pide el tablero (< 1 s).
+Reproducido con la cadena real en `LatenciaTableroTests` (66 / 84 / 102 s en la grilla de fases del test).
+
+El retraso propio del video (buffer del grabador, RTSP, decodificación de ffmpeg) **no se ve en esos números**: los
+cuadros se fechan con el reloj del servidor al llegar (`RelojCuadros`). No se puede bajar desde la app; se mide filmando
+un reloj con la cámara y comparando con la hora del cuadro (típico 1-3 s en Hikvision por RTSP).
+
+### 16.2 El provisional
+
+Cada `Api:SegundosEntreParciales` (P; **0 = apagado**, el default) el servicio manda a `POST api/conteo-camara/parcial`
+lo que contó y todavía no está en la base: los minutos cerrados que esperan el próximo lote (o su confirmación) y el
+minuto en curso (ventanas cerradas + la ventana abierta, manga por manga). La foto se saca en el hilo del análisis y la
+manda otro hilo (un POST lento no frena el video); si falla, no se reintenta ni se guarda (el siguiente lo reemplaza).
+
+- La API lo guarda **en memoria** (`ParcialesConteo`, como la vista en vivo): **ninguna fila nueva**, nada en disco.
+  Vence a los 90 s sin renovarse. Avisa por SignalR sólo al turno **abierto** de la línea.
+- El tablero de un turno **abierto** suma el provisional a la **cantidad** (mangas real, eficiencia, mangas por hora) en
+  los minutos que todavía no están en la base. Un minuto que ya está en la base **gana siempre**: no hay doble conteo y,
+  cuando llega el cerrado, los totales son exactamente los mismos con y sin provisional.
+- **No cambia**: la velocidad (rangos de 3 min de los minutos cerrados, T-1115), la producción oficial (filas al cerrar
+  tramo, B1), los minutos guardados ni nada de un turno cerrado.
+- Web: sólo el turno abierto se sigue en línea; los avisos se juntan como tope de 1 recarga por segundo. Un turno cerrado
+  no se refresca (gerencial: nunca; tablero del operador o de la línea: sólo cada 60 s para encontrar el turno nuevo).
+
+**Latencia esperada** con P = 2: lo contado hasta hace ~6 s (vigilante) aparece en ≤ P + 1 s (agrupar) + la recarga
+(< 1 s): **~8-9 s** detrás del video en vez de 66-106 s. El piso son los 6 s del vigilante: bajar
+`Vigilancia:SegundosCongelado` (p. ej. a 3) lo achica, pero una imagen congelada de menos de ese tiempo se analizaría como
+real. **1 s no es posible** con esta arquitectura sin sacar esa protección.
+
+**Carga** (por cámara con P = 2): 0,5 POST/s de ~0,3-1 KB, sin escrituras en la base (cámara y turno en caché de 60 y 20
+s). Por cada tablero abierto en un turno abierto: hasta 1 recarga cada P s (hoy 1 cada 30 s); cada recarga son las mismas
+consultas de hoy (~20, livianas). Con 5 tablets: ~2,5 recargas/s. En el servicio, la foto del minuto en curso es copiar
+un diccionario chico: CPU despreciable frente a decodificar video.

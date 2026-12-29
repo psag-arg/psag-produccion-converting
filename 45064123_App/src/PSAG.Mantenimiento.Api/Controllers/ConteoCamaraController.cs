@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PSAG.Mantenimiento.Application.Common;
 using PSAG.Mantenimiento.Application.DTOs.ConteoCamara;
+using PSAG.Mantenimiento.Application.Services.Implementations;
 using PSAG.Mantenimiento.Application.Services.Interfaces;
 
 namespace PSAG.Mantenimiento.Api.Controllers;
@@ -90,5 +91,41 @@ public class ConteoCamaraIngestaController : ApiControllerBase
             return ProblemaDe(resultado, "Lote de conteo inválido");
         }
         return Ok(resultado.Value);
+    }
+}
+
+/// <summary>
+/// T-1218 · Conteo PROVISIONAL del servicio (el minuto en curso y lo que espera el próximo lote), cada
+/// ConteoCamara:Api:SegundosEntreParciales. No va a la base: queda en memoria de la API para el tablero del turno ABIERTO y
+/// se avisa por SignalR. Misma clave que la ingesta. 204.
+/// </summary>
+[Route("api/conteo-camara/parcial")]
+[ApiController]
+[AllowAnonymous]
+[ClaveIngestaCalidad]
+public class ConteoCamaraParcialController : ApiControllerBase
+{
+    private readonly ParcialConteoCamaraService _servicio;
+    private readonly INotificadorTablero? _notificador;
+
+    public ConteoCamaraParcialController(ParcialConteoCamaraService servicio, INotificadorTablero? notificador = null)
+    {
+        _servicio = servicio;
+        _notificador = notificador;
+    }
+
+    [HttpPost]
+    [RequestSizeLimit(256 * 1024)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> Guardar([FromBody] ParcialConteoCamaraRequest request)
+    {
+        var resultado = await _servicio.GuardarAsync(request, HttpContext.RequestAborted);
+        if (resultado.IsFailure)
+            return ProblemaDe(resultado, "Parcial de conteo inválido");
+        // Sólo el turno abierto: un turno cerrado no tiene parciales ni refresco rápido.
+        if (resultado.Value is { } turno && _notificador != null)
+            await _notificador.NotificarAsync([new CambioTablero(turno, MotivoCambioTablero.Parcial)], HttpContext.RequestAborted);
+        return NoContent();
     }
 }

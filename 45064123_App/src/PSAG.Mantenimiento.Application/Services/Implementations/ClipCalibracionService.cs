@@ -239,6 +239,9 @@ public class ClipCalibracionService : IClipCalibracionService
         foreach (var camara in (await _unitOfWork.Camaras.GetListadoAsync(null, incluirInactivas: false, cancellationToken))
                      .Where(c => miradas.Contains(c.CamaraId)))
         {
+            // T-1218: el código sale de la base; si renombraron la cámara mientras se mira, la vista lo toma (si no,
+            // el servicio postea vivo/{nuevo} y la API no lo reconoce hasta que nadie mire 15 s).
+            _vistas.ActualizarCodigo(camara.CamaraId, camara.Codigo);
             if (RutaEnVivo(camara) is not { } ruta)
                 continue;
             lista.Add(new ClipPendienteDto

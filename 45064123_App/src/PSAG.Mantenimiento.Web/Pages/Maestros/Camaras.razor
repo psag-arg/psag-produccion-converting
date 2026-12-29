@@ -542,6 +542,12 @@
                                         <div class="col-6 col-md-3"><label class="form-label small" title="Dos pasos más juntos que esto son el mismo">Mín. entre pasos (s)</label><input type="number" step="0.1" class="form-control form-control-sm" @bind="p.SegundosMinimosEntrePasos" /></div>
                                         <div class="col-6 col-md-3"><label class="form-label small">Cuadros por segundo</label><input type="number" min="1" max="30" class="form-control form-control-sm" @bind="cal.Fuente!.Fps" /></div>
                                     </div>
+                                    @* T-1217: el producto puede pisar el mínimo de la cámara (sólo cámaras de pasos que cuentan mangas). *@
+                                    <div class="form-text" data-testid="minimo-pasos-producto">
+                                        <i class="bi bi-info-circle me-1"></i>Mín. entre pasos es el de la cámara (vacío = el del servicio, 2,0 s). En una cámara de
+                                        mangas, el producto puede pisar este mínimo (<a href="maestros/parametros-linea-producto">Parámetros línea + producto</a>):
+                                        mientras corre un producto con mínimo propio, la cámara usa ése.
+                                    </div>
                                     <details class="mt-2">
                                         <summary class="small">Avanzado (vacío = valor del servicio)</summary>
                                         <div class="row g-2 mt-1">

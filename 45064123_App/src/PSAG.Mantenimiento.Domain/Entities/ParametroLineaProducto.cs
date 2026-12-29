@@ -24,6 +24,13 @@ public class ParametroLineaProducto
 
     public int MinutosTurnoReferencia { get; set; } = MinutosTurnoReferenciaPorDefecto;
 
+    /// <summary>
+    /// T-1217 (script 49): mínimo entre mangas para este producto en esta línea, en segundos (0,1 a 60). Null o 0 = la
+    /// cámara usa el suyo (calibración). Si está cargado, la cámara de mangas de la línea lo usa mientras el producto
+    /// corre (<see cref="Services.MinimoEntreMangasReglas"/>). Sin snapshot en el tramo: rige el valor vigente.
+    /// </summary>
+    public decimal? SegundosMinimosEntreMangas { get; set; }
+
     // Navegación
     public virtual Linea Linea { get; set; } = null!;
     public virtual ProductoMaestro ProductoMaestro { get; set; } = null!;

@@ -56,11 +56,12 @@ public sealed class RelojCuadros
 /// <summary>Arma la cadena de análisis de una cámara según su método: vigilante de video → analizador.</summary>
 public static class Analizadores
 {
-    public static VigilanteVideo Crear(OpcionesConteo opciones, ISalidaConteo salida)
+    /// <param name="minimo">T-1217: mínimo entre mangas en caliente (sólo método de pasos); null = el de la calibración.</param>
+    public static VigilanteVideo Crear(OpcionesConteo opciones, ISalidaConteo salida, MinimoEntreMangasVivo? minimo = null)
     {
         // La 8 (bolsones) nunca detecta paradas; las demás, salvo que Maestros → Cámaras diga que no.
         IAnalizadorCuadros analizador = opciones.EsMangas || opciones.EsBolsones
-            ? new ProcesadorMangas(opciones, salida, detectarParadas: !opciones.EsBolsones && opciones.DetectaParadas != false)
+            ? new ProcesadorMangas(opciones, salida, detectarParadas: !opciones.EsBolsones && opciones.DetectaParadas != false, minimo)
             : new ProcesadorConteo(opciones, salida);
         return new VigilanteVideo(analizador, salida, opciones.Vigilancia,
             opciones.Fuente.AnchoDecodificado * opciones.Fuente.AltoDecodificado);
@@ -78,6 +79,12 @@ public static class Analizadores
 /// Una habilitada sin calibración se loguea y se alerta (SIN_CONFIGURACION). Si la API no responde, sigue con la
 /// última lista conocida (cache en la carpeta de pendientes).
 /// </para>
+/// <para>
+/// T-1217: el mínimo entre mangas del producto que corre (Parámetros línea + producto) llega con esa lista y, más seguido,
+/// cada <c>Api:SegundosRefrescoMinimoEntreMangas</c> (60) por un endpoint liviano. Se aplica EN CALIENTE
+/// (<see cref="MinimosEntreMangas"/>): no entra en la huella, así que no reinicia la cámara ni pierde conteo. Cada cambio se
+/// loguea; si la API no responde queda el último valor conocido.
+/// </para>
 /// </summary>
 public sealed class ServicioConteo : BackgroundService
 {
@@ -87,6 +94,9 @@ public sealed class ServicioConteo : BackgroundService
     private readonly IHttpClientFactory _httpFactory;
     private readonly TimeZoneInfo _zona;
     private readonly OpcionesConteo? _base;
+
+    /// <summary>T-1217: mínimo entre mangas en caliente por cámara (sobrevive a los reinicios de cada cámara).</summary>
+    private readonly MinimosEntreMangas _minimos = new();
 
     public ServicioConteo(IReadOnlyList<OpcionesConteo> camaras, OpcionesApi api, ILogger<ServicioConteo> logger,
         IHttpClientFactory httpFactory, TimeZoneInfo zona, BaseCamaras? baseCamaras = null)
@@ -105,7 +115,7 @@ public sealed class ServicioConteo : BackgroundService
             _logger.LogWarning("Cámara {Camara}: \"Activa\" del appsettings ya no se usa y se ignora. Habilitala o deshabilitala en Maestros → Cámaras.", c.Camara);
 
         var cliente = new ClienteConfiguracionCamaras(_api, _httpFactory.CreateClient("api"), _logger);
-        var corriendo = new Dictionary<string, (CancellationTokenSource Cts, Task Tarea, string Huella)>(StringComparer.OrdinalIgnoreCase);
+        var corriendo = new Dictionary<string, (CancellationTokenSource Cts, Task Tarea, string Huella, OpcionesConteo Opciones)>(StringComparer.OrdinalIgnoreCase);
         var alertadas = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         List<CamaraRemota>? ultima = null;
         // Script 47: los clips para calibrar desde Maestros los baja este servicio (tiene las credenciales del grabador).
@@ -117,6 +127,10 @@ public sealed class ServicioConteo : BackgroundService
         var enVivo = _base == null
             ? Task.CompletedTask
             : Task.Run(() => new Clips.TransmisorEnVivo(_camaras, _base, _api, _httpFactory.CreateClient("api"), _logger).CorrerAsync(ctsClips.Token), CancellationToken.None);
+        // T-1217: el mínimo entre mangas del producto, más seguido que la configuración completa.
+        var minimosLiviano = _api.SegundosRefrescoMinimoEntreMangas > 0
+            ? Task.Run(() => BucleMinimosAsync(cliente, ctsClips.Token), CancellationToken.None)
+            : Task.CompletedTask;
         try
         {
             while (!stoppingToken.IsCancellationRequested)
@@ -124,7 +138,10 @@ public sealed class ServicioConteo : BackgroundService
                 var (lista, deCache) = await cliente.ObtenerAsync(stoppingToken);
                 // La lista en memoria es tan nueva como el cache o más: el cache sólo sirve al arrancar sin API.
                 if (lista != null && (!deCache || ultima == null))
+                {
                     ultima = lista;
+                    LoguearCambiosMinimo(_minimos.Aplicar(lista));
+                }
 
                 var espera = TimeSpan.FromMinutes(Math.Max(1, _api.MinutosRefrescoConfiguracion));
                 if (ultima == null)
@@ -154,21 +171,29 @@ public sealed class ServicioConteo : BackgroundService
                             _logger.LogInformation("Cámara {Camara}: cambió su configuración en Maestros → Cámaras; se reinicia", codigo);
                             OlvidarAlertasArranque(codigo);
                         }
+                        else if (Renombrada(corriendo[codigo].Opciones, correr) is { } nueva)
+                        {
+                            _logger.LogInformation("Cámara {Camara}: la renombraron a {Nueva} en Maestros → Cámaras; se reinicia con el código nuevo", codigo, nueva.Camara);
+                            OlvidarAlertasArranque(codigo);
+                        }
                         else
                         {
                             _logger.LogInformation("Cámara {Camara} deshabilitada en Maestros → Cámaras: se detiene", codigo);
                             OlvidarAlertasArranque(codigo);
                         }
-                        var (cts, tarea, _) = corriendo[codigo];
+                        var (cts, tarea, _, vieja) = corriendo[codigo];
                         cts.Cancel();
                         await EsperarAsync(tarea);
                         cts.Dispose();
                         corriendo.Remove(codigo);
+                        // T-1218: los lotes que quedaron con el código viejo (rechazados por la API) pasan al nuevo.
+                        if (!sigue && Renombrada(vieja, correr) is { } renombrada)
+                            MoverPendientesRenombrada(vieja, renombrada);
                     }
                     foreach (var o in correr.Where(c => !corriendo.ContainsKey(c.Camara)))
                     {
                         var cts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-                        corriendo[o.Camara] = (cts, Task.Run(() => CorrerCamaraAsync(o, cts.Token), CancellationToken.None), huellas[o.Camara]);
+                        corriendo[o.Camara] = (cts, Task.Run(() => CorrerCamaraAsync(o, cts.Token), CancellationToken.None), huellas[o.Camara], o);
                         alertadas.RemoveWhere(a => a.StartsWith(o.Camara + "|", StringComparison.OrdinalIgnoreCase));
                     }
                     foreach (var r in sinCalibracion.Where(r => alertadas.Add(r.Codigo + "|" + r.Motivo)))
@@ -188,13 +213,61 @@ public sealed class ServicioConteo : BackgroundService
             ctsClips.Cancel();
             await EsperarAsync(clips);
             await EsperarAsync(enVivo);
-            foreach (var (cts, _, _) in corriendo.Values) cts.Cancel();
-            foreach (var (cts, tarea, _) in corriendo.Values)
+            await EsperarAsync(minimosLiviano);
+            foreach (var (cts, _, _, _) in corriendo.Values) cts.Cancel();
+            foreach (var (cts, tarea, _, _) in corriendo.Values)
             {
                 await EsperarAsync(tarea);
                 cts.Dispose();
             }
         }
+    }
+
+    /// <summary>
+    /// T-1218: la misma cámara (CamaraId de la API) con otro código en la lista nueva, o null. Sin CamaraId (API anterior)
+    /// no se puede saber: se trata como hasta ahora (una se detiene y la otra arranca).
+    /// </summary>
+    internal static OpcionesConteo? Renombrada(OpcionesConteo vieja, IEnumerable<OpcionesConteo> correr) =>
+        vieja.CamaraId is not { } id ? null
+        : correr.FirstOrDefault(c => c.CamaraId == id && !string.Equals(c.Camara, vieja.Camara, StringComparison.OrdinalIgnoreCase));
+
+    private void MoverPendientesRenombrada(OpcionesConteo vieja, OpcionesConteo nueva)
+    {
+        try
+        {
+            var movidos = PendientesRenombrados.Mover(PublicadorApi.CarpetaDe(vieja.Api), PublicadorApi.CarpetaDe(nueva.Api), vieja.Camara, nueva.Camara);
+            if (movidos > 0)
+                _logger.LogWarning("Cámara {Camara}: {Lotes} lotes que la API rechazó con el código viejo {Viejo} pasan a {Camara} y se reenvían (la API no duplica)",
+                    nueva.Camara, movidos, vieja.Camara, nueva.Camara);
+        }
+        catch (IOException ex)
+        {
+            _logger.LogError("Cámara {Camara}: no se pudieron mover los lotes pendientes de {Viejo} ({Mensaje}); quedan en su carpeta",
+                nueva.Camara, vieja.Camara, ex.Message);
+        }
+    }
+
+    /// <summary>T-1217: cada Api:SegundosRefrescoMinimoEntreMangas pide sólo el mínimo entre mangas y lo aplica en caliente.</summary>
+    private async Task BucleMinimosAsync(ClienteConfiguracionCamaras cliente, CancellationToken ct)
+    {
+        var intervalo = TimeSpan.FromSeconds(Math.Max(15, _api.SegundosRefrescoMinimoEntreMangas));
+        while (!ct.IsCancellationRequested)
+        {
+            try { await Task.Delay(intervalo, ct); } catch (OperationCanceledException) { return; }
+            try
+            {
+                if (await cliente.ObtenerMinimosAsync(ct) is { } minimos)
+                    LoguearCambiosMinimo(_minimos.Aplicar(minimos));
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+            catch (Exception ex) { _logger.LogWarning("No se pudo actualizar el mínimo entre mangas ({Mensaje}): queda el último", ex.Message); }
+        }
+    }
+
+    private void LoguearCambiosMinimo(IEnumerable<string> cambios)
+    {
+        foreach (var cambio in cambios)
+            _logger.LogInformation("{Cambio}", cambio);
     }
 
     private async Task EsperarAsync(Task tarea)
@@ -268,7 +341,8 @@ public sealed class ServicioConteo : BackgroundService
         var fuente = new FuenteFfmpeg(opciones.Fuente, _logger, credenciales.Ocultar);
         var publicador = new PublicadorApi(opciones, _httpFactory.CreateClient("api"), _logger);
         VigilanteVideo cadena;
-        try { cadena = Analizadores.Crear(opciones, publicador); }
+        var minimo = opciones.EsMangas || opciones.EsBolsones ? _minimos.De(opciones.Camara) : null;
+        try { cadena = Analizadores.Crear(opciones, publicador, minimo); }
         catch (InvalidOperationException ex)
         {
             // Calibración inválida (p. ej. Mangas:DetectorParadas desconocido, T-804): no se lee esta cámara.
@@ -283,12 +357,21 @@ public sealed class ServicioConteo : BackgroundService
             credenciales.Host, opciones.Fuente.RutaEfectiva,
             opciones.Fuente.Fps, opciones.Fuente.AnchoDecodificado, opciones.Fuente.AltoDecodificado);
         // T-1143: la configuración efectiva (appsettings + Maestros) y lo que no va a andar como se espera.
-        _logger.LogInformation("Cámara {Camara}, configuración efectiva: {Configuracion}", opciones.Camara, ConfiguracionEfectiva.Texto(opciones));
+        _logger.LogInformation("Cámara {Camara}, configuración efectiva: {Configuracion}", opciones.Camara, ConfiguracionEfectiva.Texto(opciones, minimo));
         foreach (var aviso in ConfiguracionEfectiva.Advertencias(opciones))
             _logger.LogWarning("Cámara {Camara}: {Aviso}", opciones.Camara, aviso);
 
         using var envios = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
         var tareaEnvios = BucleEnviosAsync(opciones, publicador, envios.Token);
+        // T-1218: conteo provisional cada Api:SegundosEntreParciales (0 = apagado). La foto se saca en este hilo (el del
+        // análisis) y la manda otro, así un POST lento nunca frena la lectura del video.
+        var segundosParcial = opciones.Api.SegundosEntreParciales > 0 ? Math.Max(1, opciones.Api.SegundosEntreParciales) : 0;
+        var parciales = segundosParcial > 0
+            ? System.Threading.Channels.Channel.CreateBounded<LoteConteo>(new System.Threading.Channels.BoundedChannelOptions(1)
+                { FullMode = System.Threading.Channels.BoundedChannelFullMode.DropOldest, SingleReader = true, SingleWriter = true })
+            : null;
+        var tareaParciales = parciales != null ? BucleParcialesAsync(publicador, parciales.Reader, envios.Token) : Task.CompletedTask;
+        DateTimeOffset? proximoParcial = null;
 
         var espera = TimeSpan.FromSeconds(Math.Max(1, opciones.Fuente.SegundosEsperaReconexion));
         var reloj = new RelojCuadros(opciones.Fuente.Fps, _zona);
@@ -311,6 +394,11 @@ public sealed class ServicioConteo : BackgroundService
                         }
                         if (sinVideo.Volvio(hora) is { } cerrada) publicador.Alerta(cerrada);
                         cadena.Cuadro(cuadro, hora);
+                        if (parciales != null && (proximoParcial is not { } p || hora >= p))
+                        {
+                            proximoParcial = hora.AddSeconds(segundosParcial);
+                            parciales.Writer.TryWrite(publicador.ArmarParcial(cadena.MinutosEnCurso()));
+                        }
                         if (cuadros++ == 0)
                             _logger.LogInformation("Cámara {Camara}: video recibido del NVR", opciones.Camara);
                     }
@@ -342,6 +430,7 @@ public sealed class ServicioConteo : BackgroundService
             publicador.GuardarPendiente(apartarMinutoEnCurso: true);
             envios.Cancel();
             try { await tareaEnvios; } catch (OperationCanceledException) { }
+            try { await tareaParciales; } catch (OperationCanceledException) { }
             try
             {
                 using var ultimo = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -350,6 +439,17 @@ public sealed class ServicioConteo : BackgroundService
             catch (Exception ex) { _logger.LogWarning("Cámara {Camara}: no se pudo mandar el último lote ({Mensaje}); queda pendiente", opciones.Camara, ex.Message); }
             _logger.LogInformation("Cámara {Camara} detenida", opciones.Camara);
         }
+    }
+
+    /// <summary>T-1218: manda el último provisional (si llegan más rápido de lo que se mandan, quedan sólo los últimos).</summary>
+    private static async Task BucleParcialesAsync(PublicadorApi publicador, System.Threading.Channels.ChannelReader<LoteConteo> parciales, CancellationToken ct)
+    {
+        try
+        {
+            await foreach (var parcial in parciales.ReadAllAsync(ct))
+                await publicador.EnviarParcialAsync(parcial, ct);
+        }
+        catch (OperationCanceledException) { }
     }
 
     private async Task BucleEnviosAsync(OpcionesConteo opciones, PublicadorApi publicador, CancellationToken ct)

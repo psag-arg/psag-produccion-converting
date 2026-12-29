@@ -33,6 +33,31 @@ public class VistasEnVivoTests
     }
 
     [Fact]
+    public void Renombrar_LaVistaSigue_PorCamaraId_YAceptaCodigoNuevoYAnterior()
+    {
+        var v = new VistasEnVivo(() => _ahora);
+        v.Mirar(4, "T3-CAM28");
+        v.ActualizarCodigo(4, "T3-CAM29");
+        Assert.Equal(4, v.IdDe("T3-CAM29"));
+        Assert.Equal(4, v.IdDe("t3-cam28"));            // envío en vuelo con el código viejo
+        Assert.True(v.Guardar(4, Jpeg));
+        v.ActualizarCodigo(99, "X");                    // nadie la mira: no la crea
+        Assert.Equal([4], v.Miradas());
+    }
+
+    [Fact]
+    public void VistaVencidaSinLimpiar_NoCuentaComoMirada_ParaQueSeVuelvaALeerLaBase()
+    {
+        var v = new VistasEnVivo(() => _ahora);
+        v.Mirar(4, "T3-CAM28");
+        _ahora = _ahora.AddSeconds(VistasEnVivo.SegundosSinMirar + 1);
+        Assert.False(v.SeMira(4));                      // antes: true hasta que alguien limpiara
+        v.Mirar(4, "T3-CAM29");
+        Assert.Equal(4, v.IdDe("T3-CAM29"));
+        Assert.Null(v.IdDe("T3-CAM28"));
+    }
+
+    [Fact]
     public void ComoMuchoDosCamarasALaVez()
     {
         var v = new VistasEnVivo(() => _ahora);

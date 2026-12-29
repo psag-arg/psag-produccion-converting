@@ -95,7 +95,8 @@ public class IndicadoresService : IIndicadoresService
         bool ConCamara, IReadOnlyList<ParadaEnTurno> Microcortes, IReadOnlyList<string> Magnitudes,
         IReadOnlyDictionary<string, RealProduccion> SinProducto);
 
-    private async Task<List<TurnoCalculado>> CalcularAsync(IReadOnlyList<TurnoProduccion> turnos, DateTimeOffset ahora, CancellationToken cancellationToken)
+    private async Task<List<TurnoCalculado>> CalcularAsync(IReadOnlyList<TurnoProduccion> turnos, DateTimeOffset ahora, CancellationToken cancellationToken,
+        ParcialesConteo? parciales = null)
     {
         if (turnos.Count == 0)
             return [];
@@ -122,6 +123,12 @@ public class IndicadoresService : IIndicadoresService
             if (hasta > desde)
                 minutos = await _unitOfWork.ConteosCamaraMinuto.GetMinutosAsync(camaras.Values.Select(c => c.CamaraId).ToList(), desde, hasta, cancellationToken);
         }
+        // T-1218: la CANTIDAD de un turno abierto (sólo el tablero) suma el conteo provisional de lo que todavía no está en la
+        // base. La velocidad (minutosPorCamara, T-1115) sigue con los minutos cerrados.
+        var minutosCantidad = parciales != null && turnos.Count == 1 && turnos[0].EstaAbierto && camaras.Count > 0
+            ? parciales.Completar(minutos, camaras.Values.Select(c => c.CamaraId),
+                ventanas.Values.Min(v => v.EnVivo.Select(x => x.Ventana.Desde).Append(v.Desde).Min()), ahora.AddMinutes(1))
+            : minutos;
         var paradas = await _unitOfWork.Detenciones.GetMinutosQueCuentanPorTurnoAsync(turnos.Select(t => t.TurnoProduccionId).ToList(), cancellationToken);
         var programados = await MinutosProgramadosTurnos.CalcularAsync(_unitOfWork, turnos, cancellationToken);
         var lineasConCamara = (await _unitOfWork.Camaras.GetListadoAsync(null, incluirInactivas: true, cancellationToken))
@@ -188,7 +195,7 @@ public class IndicadoresService : IIndicadoresService
                         else
                         {
                             // T-1143 (P4): la ventana efectiva (con los minutos sin producto que le tocan).
-                            var (cantidad, conDatos) = ProduccionOficialReglas.ConteoDelTramo(minutos, camara.CamaraId, ventana.EnVivo[i].Ventana);
+                            var (cantidad, conDatos) = ProduccionOficialReglas.ConteoDelTramo(minutosCantidad, camara.CamaraId, ventana.EnVivo[i].Ventana);
                             real = ProduccionOficialReglas.Parcial(cantidad, conDatos);
                         }
                     }
@@ -199,7 +206,7 @@ public class IndicadoresService : IIndicadoresService
                         // T-1143 (P4): turno abierto con el último tramo ya cerrado: el hueco del final (todavía sin fila
                         // oficial, se adjudica al cerrar el turno) se suma como parcial.
                         if (camara != null)
-                            real = SumarExtension(real, minutos, camara.CamaraId, ventana.EnVivo[i].Ventana, ventana.Oficial[i].Ventana);
+                            real = SumarExtension(real, minutosCantidad, camara.CamaraId, ventana.EnVivo[i].Ventana, ventana.Oficial[i].Ventana);
                     }
                     magnitudes[magnitud] = new MagnitudCalculada(magnitud, objetivo, objetivoDelTurno, real, vigente, camara != null);
                 }
@@ -221,7 +228,7 @@ public class IndicadoresService : IIndicadoresService
                     var camara = camaras.GetValueOrDefault((tp.LineaId, magnitud));
                     if (camara == null)
                         continue;
-                    var (cantidad, conDatos) = ProduccionOficialReglas.ConteoDelTramo(minutos, camara.CamaraId, ventana.Desde, ventana.Hasta);
+                    var (cantidad, conDatos) = ProduccionOficialReglas.ConteoDelTramo(minutosCantidad, camara.CamaraId, ventana.Desde, ventana.Hasta);
                     sinProducto[magnitud] = ProduccionOficialReglas.RealSinProducto(cantidad, conDatos);
                 }
             }
@@ -446,14 +453,18 @@ public class IndicadoresService : IIndicadoresService
     public Task<Result<IndicadoresTurnoDto>> ObtenerTurnoAsync(long turnoProduccionId, CancellationToken cancellationToken = default) =>
         ObtenerTurnoAsync(turnoProduccionId, null, cancellationToken);
 
-    public async Task<Result<IndicadoresTurnoDto>> ObtenerTurnoAsync(long turnoProduccionId, DateTimeOffset? ahora, CancellationToken cancellationToken = default)
+    public Task<Result<IndicadoresTurnoDto>> ObtenerTurnoAsync(long turnoProduccionId, DateTimeOffset? ahora, CancellationToken cancellationToken = default) =>
+        ObtenerTurnoAsync(turnoProduccionId, ahora, null, cancellationToken);
+
+    public async Task<Result<IndicadoresTurnoDto>> ObtenerTurnoAsync(long turnoProduccionId, DateTimeOffset? ahora, ParcialesConteo? parciales,
+        CancellationToken cancellationToken = default)
     {
         var momento = ahora ?? _ahora();
         var tp = await _unitOfWork.TurnosProduccion.GetConDetalleAsync(turnoProduccionId, cancellationToken);
         if (tp == null)
             return Result<IndicadoresTurnoDto>.Failure("NOT_FOUND", "El turno de producción no existe.");
 
-        var calculado = (await CalcularAsync([tp], momento, cancellationToken)).Single();
+        var calculado = (await CalcularAsync([tp], momento, cancellationToken, parciales)).Single();
         // T-1143 (N6b): las detenciones largas del turno (las de DET_Detenciones; los microcortes no están ahí).
         var detenciones = await _unitOfWork.Detenciones.GetPorTurnoProduccionAsync(tp.TurnoProduccionId, cancellationToken);
         return Result<IndicadoresTurnoDto>.Success(ArmarTurno(calculado, detenciones, momento));

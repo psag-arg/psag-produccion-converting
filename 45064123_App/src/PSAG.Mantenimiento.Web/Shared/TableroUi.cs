@@ -16,8 +16,33 @@ public static class TableroUi
     /// <summary>Con SignalR conectado igual se refresca cada tanto (el objetivo "a la hora" avanza con el reloj).</summary>
     public static readonly TimeSpan RefrescoConectado = TimeSpan.FromSeconds(60);
 
-    /// <summary>Varios avisos seguidos (ingesta cada ~30 s por cámara) se juntan en una sola recarga.</summary>
-    public static readonly TimeSpan EsperaAgrupar = TimeSpan.FromSeconds(2);
+    /// <summary>
+    /// Varios avisos seguidos se juntan en una sola recarga. T-1218: con el conteo provisional llegan cada pocos segundos,
+    /// así que es un tope (como mucho una recarga cada tanto), no una espera que se reinicia con cada aviso.
+    /// </summary>
+    public static readonly TimeSpan EsperaAgrupar = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// T-1218 · Turno cerrado fuera del modo gerencial (el turno del operador o de la línea terminó): sólo se vuelve a
+    /// preguntar cada tanto para encontrar el turno nuevo. No es refresco del turno cerrado (no cambia más).
+    /// </summary>
+    public static readonly TimeSpan BuscarTurnoNuevo = TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// T-1218 · Sólo un turno ABIERTO se sigue en línea (SignalR, conteo provisional, refresco rápido). Un turno cerrado no
+    /// cambia: no se sigue, en ningún modo.
+    /// </summary>
+    public static bool SeguirEnLinea(bool turnoAbierto) => turnoAbierto;
+
+    /// <summary>
+    /// T-1218 · Cada cuánto el refresco por reloj vuelve a pedir el tablero. Turno abierto: 10 s sin SignalR, 60 s con
+    /// SignalR. Turno cerrado: nunca en gerencial (eligió ese turno; no cambia más); en el tablero del operador o la línea,
+    /// <see cref="BuscarTurnoNuevo"/> para tomar el turno siguiente. Null = no se refresca.
+    /// </summary>
+    public static TimeSpan? EsperaRefresco(bool turnoAbierto, bool gerencial, bool conectado) =>
+        turnoAbierto ? (conectado ? RefrescoConectado : RefrescoRespaldo)
+        : gerencial ? null
+        : BuscarTurnoNuevo;
 
     /// <summary>Estado de un KPI: verde, amarillo, rojo o gris (sin dato).</summary>
     public enum Nivel { SinDato, Bien, Atencion, Mal, Neutro }

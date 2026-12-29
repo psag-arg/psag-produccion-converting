@@ -18,6 +18,7 @@ namespace PSAG.Mantenimiento.Application.Services.Implementations;
 public class TableroService : ITableroService
 {
     private readonly IUnitOfWork _unitOfWork;
+    private readonly ParcialesConteo? _parciales;
     private readonly IIndicadoresService _indicadores;
     private readonly TimeZoneInfo _zonaPlanta;
     private readonly Func<DateTimeOffset> _ahora;
@@ -27,8 +28,16 @@ public class TableroService : ITableroService
     {
     }
 
-    public TableroService(IUnitOfWork unitOfWork, IIndicadoresService indicadores, TimeZoneInfo zonaPlanta, Func<DateTimeOffset> ahora)
+    /// <summary>T-1218: con el conteo provisional (lo registra la API; sin él, el tablero sólo ve los minutos de la base).</summary>
+    public TableroService(IUnitOfWork unitOfWork, IIndicadoresService indicadores, TimeZoneInfo zonaPlanta, ParcialesConteo parciales)
+        : this(unitOfWork, indicadores, zonaPlanta, () => DateTimeOffset.UtcNow, parciales)
     {
+    }
+
+    public TableroService(IUnitOfWork unitOfWork, IIndicadoresService indicadores, TimeZoneInfo zonaPlanta, Func<DateTimeOffset> ahora,
+        ParcialesConteo? parciales = null)
+    {
+        _parciales = parciales;
         _unitOfWork = unitOfWork;
         _indicadores = indicadores;
         _zonaPlanta = zonaPlanta;
@@ -39,7 +48,7 @@ public class TableroService : ITableroService
     {
         // T-805: un solo "ahora" para todos los números del tablero (los de indicadores incluidos).
         var ahora = _ahora();
-        var indicadores = await _indicadores.ObtenerTurnoAsync(turnoProduccionId, ahora, cancellationToken);
+        var indicadores = await _indicadores.ObtenerTurnoAsync(turnoProduccionId, ahora, _parciales, cancellationToken);
         if (indicadores.IsFailure)
             return Result<TableroTurnoDto>.Failure(indicadores.ErrorCode ?? "NOT_FOUND", indicadores.ErrorMessage ?? "El turno de producción no existe.");
         var tp = await _unitOfWork.TurnosProduccion.GetConDetalleAsync(turnoProduccionId, cancellationToken);
@@ -172,7 +181,11 @@ public class TableroService : ITableroService
         IReadOnlyList<MinutoConteo> minutos = oficialMangas == null || finTurno <= inicioTurno
             ? []
             : await _unitOfWork.ConteosCamaraMinuto.GetMinutosAsync([oficialMangas.CamaraId], inicioTurno, finTurno, cancellationToken);
-        dto.MangasPorHora = TableroReglas.MangasPorHora(minutos, oficialMangas?.CamaraId, tramos, inicioTurno, finTurno, ahora, _zonaPlanta)
+        // T-1218: turno ABIERTO: más el conteo provisional de lo que todavía no está en la base (la velocidad, abajo, no).
+        var minutosCantidad = _parciales != null && tp.EstaAbierto && oficialMangas != null
+            ? _parciales.Completar(minutos, [oficialMangas.CamaraId], inicioTurno, finTurno.AddMinutes(1))
+            : minutos;
+        dto.MangasPorHora = TableroReglas.MangasPorHora(minutosCantidad, oficialMangas?.CamaraId, tramos, inicioTurno, finTurno, ahora, _zonaPlanta)
             .Select(h => new MangasHoraDto { Hora = h.Hora, Objetivo = h.Objetivo, Real = h.Real, MinutosConDatos = h.MinutosConDatos, EnCurso = h.EnCurso })
             .ToList();
 

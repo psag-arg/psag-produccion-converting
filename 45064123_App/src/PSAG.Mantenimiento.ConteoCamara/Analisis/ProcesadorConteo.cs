@@ -24,6 +24,12 @@ public interface IAnalizadorCuadros
 
     /// <summary>Se cortó (o se congeló) el video: se descarta la ventana a medias. Con final se cierra la parada abierta.</summary>
     void CortarSenal(bool final);
+
+    /// <summary>
+    /// T-1218 · Conteo PROVISIONAL de lo que todavía no salió como minuto cerrado (el minuto en curso, ventanas retenidas y,
+    /// si el analizador puede, la ventana abierta). No cambia nada del estado: es una foto para el tablero.
+    /// </summary>
+    IReadOnlyList<ConteoMinuto> MinutosEnCurso() => [];
 }
 
 /// <summary>
@@ -139,6 +145,9 @@ public sealed class ProcesadorConteo : IAnalizadorCuadros
     /// detiene el servicio) se cierra la parada (FinIncierto) y se entregan los minutos
     /// pendientes; si no, quedan abiertos y se completan cuando vuelve el video (lo que falte es SIN_SENAL).
     /// </summary>
+    /// <summary>T-1218: los minutos que todavía no se entregaron (de a ventanas cerradas de 10 s).</summary>
+    public IReadOnlyList<ConteoMinuto> MinutosEnCurso() => _minutos.Instantanea([]);
+
     public void CortarSenal(bool final)
     {
         _cuadrosEnVentana = 0;

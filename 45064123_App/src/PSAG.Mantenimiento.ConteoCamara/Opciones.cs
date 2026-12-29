@@ -19,6 +19,13 @@ public sealed class OpcionesConteo
     public string Camara { get; set; } = "T2-CAM09";
 
     /// <summary>
+    /// T-1218: id de la cámara en Maestros (de la API; null sin API o API anterior). No entra en la huella ni en la copia:
+    /// sirve para reconocer un cambio de código (renombrar) y mover los lotes pendientes al código nuevo.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int? CamaraId { get; set; }
+
+    /// <summary>
     /// CARRILES: brillo de los carriles de rollitos a la salida de la cortadora (cámara 09).
     /// MANGAS: paso de mangas por la mesa y giro del rodillo de la rebobinadora (cámara 10).
     /// </summary>
@@ -403,6 +410,20 @@ public sealed class OpcionesApi
 
     public int SegundosEntreEnvios { get; set; } = 30;
 
+    /// <summary>
+    /// T-1218 · Cada cuántos segundos se manda el conteo PROVISIONAL (minuto en curso + lo que espera el próximo lote) a
+    /// POST api/conteo-camara/parcial, para que el tablero del turno abierto no espere al minuto cerrado. No va a la base ni
+    /// cambia lo oficial. 0 = apagado (como antes). Mínimo 1.
+    /// </summary>
+    public int SegundosEntreParciales { get; set; }
+
     /// <summary>Cada cuántos minutos se vuelve a pedir la lista de cámaras habilitadas (GET api/camaras/configuracion).</summary>
     public int MinutosRefrescoConfiguracion { get; set; } = 5;
+
+    /// <summary>
+    /// T-1217: cada cuántos segundos se pide SÓLO el mínimo entre mangas por cámara (GET api/camaras/configuracion/minimos-mangas),
+    /// para aplicar en caliente el del producto nuevo sin esperar el refresco completo. 0 = sólo con el refresco completo.
+    /// Mínimo 15 s.
+    /// </summary>
+    public int SegundosRefrescoMinimoEntreMangas { get; set; } = 60;
 }

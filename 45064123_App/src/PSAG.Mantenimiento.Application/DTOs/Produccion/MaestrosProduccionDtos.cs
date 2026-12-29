@@ -102,8 +102,32 @@ public class ParametroLineaProductoDto
     /// <summary>T-1216: qué falta ("objetivo de mangas", "metros por manga"...); null si está completa.</summary>
     public string? VelocidadEsperadaFalta { get; set; }
 
+    /// <summary>
+    /// T-1217: mínimo entre mangas de este producto en esta línea (s). Null o 0 = la cámara usa el suyo. Si está cargado, la
+    /// cámara de mangas de la línea lo usa mientras corre el producto (<c>MinimoEntreMangasReglas</c>).
+    /// </summary>
+    public decimal? SegundosMinimosEntreMangas { get; set; }
+
     /// <summary>VIGENTE, FUTURA o REEMPLAZADA (ver <see cref="EstadoVigenciaParametro"/>).</summary>
     public string EstadoVigencia { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// T-1217: mínimo entre mangas de la cámara de mangas de una línea (la oficial de MANGAS o, si no hay, la primera de pasos
+/// que cuenta mangas), para la ayuda de Maestros → Parámetros línea + producto ("vacío o 0 = usa el de la cámara: X s").
+/// </summary>
+public class MinimoCamaraLineaDto
+{
+    public int LineaId { get; set; }
+    public string CamaraCodigo { get; set; } = string.Empty;
+    public string CamaraNombre { get; set; } = string.Empty;
+    public bool Oficial { get; set; }
+
+    /// <summary>Segundos de la calibración de Maestros → Cámaras; null = no está en Maestros (manda el appsettings del servicio).</summary>
+    public double? SegundosCalibracion { get; set; }
+
+    /// <summary>El que usa la cámara sin producto: el de Maestros o, si no está, el default del servicio (2,0 s).</summary>
+    public double Segundos { get; set; }
 }
 
 public class GuardarParametroLineaProductoRequest
@@ -115,4 +139,7 @@ public class GuardarParametroLineaProductoRequest
     public int? MangasObjetivoTurno { get; set; }
     public int? BolsonesObjetivoTurno { get; set; }
     public int MinutosTurnoReferencia { get; set; } = 480;
+
+    /// <summary>T-1217: opcional. Vacío o 0 = usa el de la cámara; si no, de 0,1 a 60 s.</summary>
+    public decimal? SegundosMinimosEntreMangas { get; set; }
 }

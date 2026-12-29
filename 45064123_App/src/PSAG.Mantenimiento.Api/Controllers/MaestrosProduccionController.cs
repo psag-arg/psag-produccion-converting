@@ -102,6 +102,12 @@ public class ParametrosLineaProductoController : ApiControllerBase
     [Permiso(Opciones.MaestrosParametros, AccionPermiso.Ver)]
     public async Task<IActionResult> Get([FromQuery] int? lineaId = null) => Ok(await _servicio.ObtenerParametrosAsync(lineaId));
 
+    /// <summary>T-1217: mínimo entre mangas de la cámara de mangas de cada línea (para la ayuda del formulario).</summary>
+    [HttpGet("minimos-camara")]
+    [ProducesResponseType(typeof(IEnumerable<MinimoCamaraLineaDto>), StatusCodes.Status200OK)]
+    [Permiso(Opciones.MaestrosParametros, AccionPermiso.Ver)]
+    public async Task<IActionResult> MinimosCamara() => Ok(await _servicio.ObtenerMinimosCamaraAsync());
+
     [HttpPost]
     [ProducesResponseType(typeof(ParametroLineaProductoDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

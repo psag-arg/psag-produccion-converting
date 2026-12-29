@@ -48,6 +48,12 @@ public sealed class VigilanteVideo : IAnalizadorCuadros
 
     public double Fps => _analizador.Fps;
 
+    /// <summary>
+    /// T-1218: lo del analizador. Los cuadros que este vigilante retiene (<c>SegundosCongelado</c>) todavía no se analizaron:
+    /// el provisional va ese tiempo atrás del video.
+    /// </summary>
+    public IReadOnlyList<ConteoMinuto> MinutosEnCurso() => _congeladaDesde != null ? [] : _analizador.MinutosEnCurso();
+
     public bool Congelada => _congeladaDesde != null;
 
     /// <summary>Hora del último cuadro recibido (vivo o congelado). Null si todavía no llegó ninguno.</summary>

@@ -35,7 +35,9 @@ public static class DependencyInjection
         services.AddScoped<IConteoCamaraService, ConteoCamaraService>();
         services.AddScoped<ICamaraService, CamaraService>();   // maestro de cámaras (T-798 etapa 4)
         services.AddScoped<IClipCalibracionService, ClipCalibracionService>();   // clips para calibrar (script 47)
-        services.AddSingleton<VistasEnVivo>();   // vista casi en vivo: efímera, en memoria de la API
+        services.AddSingleton<VistasEnVivo>();
+        services.AddSingleton<ParcialesConteo>();   // T-1218: conteo provisional del tablero, efímero, en memoria de la API
+        services.AddScoped<ParcialConteoCamaraService>();   // vista casi en vivo: efímera, en memoria de la API
         services.AddScoped<IDeclaracionDetencionService, DeclaracionDetencionService>();
 
         // Turno de producción (T-798 etapa 2). TurnosProduccionOpciones la registra la API desde appsettings.
