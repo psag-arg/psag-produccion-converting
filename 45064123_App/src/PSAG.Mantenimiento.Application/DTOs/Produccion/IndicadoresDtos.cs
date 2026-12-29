@@ -192,7 +192,7 @@ public class TramoIndicadorDto
     /// <summary>Eficiencia del tramo (mangas). Sin cámara oficial de mangas: SIN_DATOS con SinCamaraOficial.</summary>
     public ComparacionProduccionDto Eficiencia { get; set; } = new();
 
-    /// <summary>m/min de corrida del tramo (cámara oficial de mangas, rangos de 3 min de corrida, T-1115).</summary>
+    /// <summary>m/min de corrida del tramo (cámara oficial de mangas, T-1115: Σ mangas × metros ÷ Σ minutos de corrida; no depende del largo del rango).</summary>
     public decimal? VelocidadMetrosMinuto { get; set; }
 
     /// <summary>Minutos de corrida del tramo redondeados (compatibilidad; T-1115: Σ segundos de marcha ÷ 60).</summary>

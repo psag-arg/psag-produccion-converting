@@ -239,7 +239,7 @@ public static class GraficosUi
     }
 
     /// <summary>
-    /// T-1115 · Tramos de la polilínea de velocidad en rangos de 3 min de corrida (cada uno "x,y x,y ..."): un punto por
+    /// T-1115 · Tramos de la polilínea de velocidad por rangos de corrida (de 1 minuto desde T-779 hija; T-1115: de 3) (cada uno "x,y x,y ..."): un punto por
     /// rango, en su centro, con su velocidad; una parada baja a 0 en su inicio y sigue en 0 hasta su fin. Si un segmento no
     /// empieza donde terminó el anterior hubo minutos sin datos: la línea se corta (sin datos no es 0).
     /// </summary>

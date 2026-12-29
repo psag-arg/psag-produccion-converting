@@ -305,7 +305,7 @@ public class TableroService : ITableroService
     }
 
     /// <summary>
-    /// T-1115 · Velocidad en rangos de 3 min de corrida: la MISMA llamada que los indicadores
+    /// T-1115 · Velocidad por rangos de corrida (T-779 hija, 29/12/2026: de 1 minuto; T-1115: de 3): la MISMA llamada que los indicadores
     /// (<see cref="IndicadoresService.VelocidadDelTurno"/>), así el gráfico, "Ahora" y la media salen de los mismos rangos.
     /// T-1143 (P4): turno SIN producto: mangas por minuto de corrida (<see cref="IndicadoresService.VelocidadSinProducto"/>),
     /// con su unidad y sin referencia.

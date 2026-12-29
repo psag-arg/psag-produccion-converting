@@ -28,7 +28,7 @@ public sealed record ComparacionProduccion(
 
 /// <summary>
 /// Velocidad de un tramo (T-1115): mangas de corrida, minutos de corrida (Σ segundos de marcha ÷ 60) y metros por manga
-/// (snapshot). Sale de <see cref="VelocidadCorridaReglas"/> (rangos de 3 min de corrida), nunca se arma a mano.
+/// (snapshot). Sale de <see cref="VelocidadCorridaReglas"/> (por minuto de corrida; no depende del largo del rango), nunca se arma a mano.
 /// </summary>
 public sealed record VelocidadTramo(decimal Mangas, decimal MinutosCorrida, decimal? MetrosPorManga)
 {

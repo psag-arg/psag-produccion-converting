@@ -47,7 +47,7 @@ public sealed record CifrasDetenciones(
 /// detenciones). Los números de presupuesto vs. real siguen saliendo de <c>IndicadoresService</c>; acá sólo lo que el
 /// tablero agrega: el semáforo de eficiencia y las
 /// detenciones por tipo de falla con los minutos pendientes. La velocidad (serie, "Ahora" y media) es la de
-/// <see cref="VelocidadCorridaReglas"/> (T-1115, rangos de 3 min de corrida). El objetivo del turno (completo y a la hora) es el de
+/// <see cref="VelocidadCorridaReglas"/> (T-1115; por minuto de corrida desde T-779 hija). El objetivo del turno (completo y a la hora) es el de
 /// <see cref="ObjetivoTurnoReglas"/> (T-805), que calcula <c>IndicadoresService</c>.
 /// <para>T-805 · <see cref="NivelEficiencia"/> es EL semáforo de eficiencia de la API (el de la Web, <c>GraficosUi.NivelEficiencia</c>,
 /// usa los mismos cortes): ROJO &lt; 65, AMARILLO 65–85, VERDE &gt; 85.</para>

@@ -152,7 +152,7 @@ public class IndicadoresService : IIndicadoresService
             var ventana = ventanas[tp.TurnoProduccionId];
             var vivos = ventana.EnVivo.Select(x => x.Tramo).ToList();
             var duraciones = vivos.Select(p => ProduccionOficialReglas.MinutosTramo(p.Desde, FinTramo(tp, p, ahora))).ToList();
-            // T-1115: la velocidad del turno, en rangos de 3 min de corrida (una sola regla con el tablero); cada tramo se
+            // T-1115: la velocidad del turno, por minuto de corrida (T-779 hija; antes rangos de 3 min) (una sola regla con el tablero); cada tramo se
             // queda con sus rangos (el cambio de producto corta el rango). T-1143 (P4): sobre las ventanas efectivas.
             var camaraVelocidad = camaras.GetValueOrDefault((tp.LineaId, MagnitudProduccion.Mangas));
             var velocidadTurno = camaraVelocidad == null || vivos.Count == 0

@@ -3,7 +3,7 @@ namespace PSAG.Mantenimiento.Domain.Services;
 /// <summary>Qué es un segmento de la serie de velocidad: un rango de corrida o una parada (los huecos sin datos no son segmento).</summary>
 public enum TipoSegmentoVelocidad
 {
-    /// <summary>Rango de corrida (3 min; el último de cada corrida, 3 a 5; una corrida de menos de 3 min es un rango solo).</summary>
+    /// <summary>Rango de corrida: un minuto de corrida (T-779 hija, 29/12/2026; con T-1115 eran 3 min, el último de 3 a 5).</summary>
     RANGO = 1,
     /// <summary>Minutos con datos de la cámara y sin segundos de marcha: la línea parada (se dibuja en 0).</summary>
     PARADA = 2
@@ -54,8 +54,8 @@ public sealed record VelocidadCorrida(IReadOnlyList<SegmentoVelocidad> Segmentos
     public decimal? Promedio => MinutosCorrida > 0 ? VelocidadCorridaReglas.Redondear(Metros / MinutosCorrida) : null;
 
     /// <summary>
-    /// "Ahora": la del último segmento con datos. Si es un rango, su velocidad (el rango en curso: el último de la corrida
-    /// abierta, que va de 3 a 5 min); si es una parada, 0. Null sin segmentos.
+    /// "Ahora": la del último segmento con datos. Si es un rango, su velocidad (el último minuto de corrida de la corrida
+    /// abierta); si es una parada, 0. Null sin segmentos.
     /// </summary>
     public decimal? Actual => Segmentos.Count == 0 ? null : Segmentos[^1].MetrosPorMinuto;
 
@@ -68,7 +68,7 @@ public sealed record VelocidadCorrida(IReadOnlyList<SegmentoVelocidad> Segmentos
 
     /// <summary>
     /// Serie minuto a minuto para compatibilidad (índice i = minuto <paramref name="desde"/> + i): cada minuto de un rango
-    /// lleva la velocidad de SU RANGO (escalones de 3 min, no la del minuto), una parada 0 y un minuto sin datos null.
+    /// lleva la velocidad de SU RANGO (con rangos de 1 minuto, la de ese minuto de corrida), una parada 0 y un minuto sin datos null.
     /// </summary>
     public IReadOnlyList<decimal?> PorMinuto(DateTimeOffset desde, int cantidad)
     {
@@ -85,7 +85,8 @@ public sealed record VelocidadCorrida(IReadOnlyList<SegmentoVelocidad> Segmentos
 }
 
 /// <summary>
-/// T-1115 · LA velocidad de la línea (m/min), en <b>rangos de 3 minutos de corrida</b>. Un solo cálculo, puro, que usan el
+/// T-1115 · LA velocidad de la línea (m/min), <b>por minuto de corrida</b> (T-779 hija, 29/12/2026: rango de 1 minuto; con
+/// T-1115 eran rangos de 3 minutos). Un solo cálculo, puro, que usan el
 /// tablero (operador y gerencial: gráfico, "Ahora" y la media), los indicadores del turno, Presupuesto vs. real y los modales.
 /// <para>Antes (T-770/T-798) el gráfico era un punto por minuto (mangas del minuto × metros) y la media, Σ mangas ÷ minutos con
 /// algo de marcha: el gráfico oscilaba con la cuantización de mangas enteras por minuto (22/23 mangas → 660/690 m/min en
@@ -98,12 +99,13 @@ public sealed record VelocidadCorrida(IReadOnlyList<SegmentoVelocidad> Segmentos
 /// <item><b>Corrida</b>: minutos de corrida consecutivos del mismo tramo de producto. La cortan un minuto sin marcha
 /// (PARADA/SIN_MANGAS de la cámara: paradas y microcortes), un minuto sin datos (sin fila o sin señal), el cambio de
 /// producto (no se mezclan metros por manga) y un tramo sin metros por manga.</item>
-/// <item><b>Rangos</b>: dentro de cada corrida, de a 3 minutos desde su primer minuto. El resto (1 o 2 min, al final de la
-/// corrida o antes de una parada) se une al último rango de la corrida (que queda de 4 o 5); una corrida de menos de 3 min
-/// es un rango solo. Así ningún minuto se pierde ni queda un punto suelto de 1 minuto.</item>
-/// <item><b>Velocidad del rango</b> = mangas del rango × metros por manga ÷ minutos de corrida del rango.</item>
+/// <item><b>Rangos</b>: dentro de cada corrida, de a <see cref="MinutosRango"/> minutos desde su primer minuto (hoy 1: un
+/// rango por minuto de corrida). Con un largo mayor (T-1115 usaba 3), el resto se une al último rango de la corrida y una
+/// corrida más corta que el largo es un rango solo: ningún minuto se pierde.</item>
+/// <item><b>Velocidad del rango</b> = mangas del rango × metros por manga ÷ minutos de corrida del rango (un minuto parcial
+/// divide por sus segundos de marcha ÷ 60).</item>
 /// <item><b>Media</b> (<see cref="VelocidadCorrida.Promedio"/>) = Σ mangas de corrida × metros ÷ Σ minutos de corrida
-/// (ponderada por tiempo; da lo mismo sumar por rangos o por minutos).</item>
+/// (ponderada por tiempo; da lo mismo sumar por rangos o por minutos: no depende del largo del rango).</item>
 /// <item><b>"Ahora"</b> (<see cref="VelocidadCorrida.Actual"/>) = la del último rango (el de la corrida en curso) o 0 si lo
 /// último es una parada.</item>
 /// </list>
@@ -111,16 +113,18 @@ public sealed record VelocidadCorrida(IReadOnlyList<SegmentoVelocidad> Segmentos
 /// </summary>
 public static class VelocidadCorridaReglas
 {
-    /// <summary>Largo de un rango de corrida (minutos).</summary>
-    public const int MinutosRango = 3;
+    /// <summary>Largo de un rango de corrida (minutos). T-779 hija (29/12/2026): 1 (por minuto de corrida); T-1115 usaba 3.</summary>
+    public const int MinutosRango = 1;
 
     /// <summary>
     /// Calcula la velocidad entre <paramref name="desde"/> y <paramref name="hasta"/> (tope <see cref="TableroIndicadoresReglas.MinutosMaximosSerie"/>)
     /// con los minutos de la cámara <paramref name="camaraId"/> y los tramos de producto (metros por manga snapshot). El
     /// tramo de un minuto es el que lo cubre al empezar (si ninguno, el que empieza dentro del minuto).
+    /// <paramref name="minutosRango"/>: largo del rango (por defecto <see cref="MinutosRango"/>; otro valor sólo para comparar).
     /// </summary>
     public static VelocidadCorrida Calcular(
-        IEnumerable<MinutoConteo> minutos, int? camaraId, IReadOnlyList<TramoMetraje> tramos, DateTimeOffset desde, DateTimeOffset hasta)
+        IEnumerable<MinutoConteo> minutos, int? camaraId, IReadOnlyList<TramoMetraje> tramos, DateTimeOffset desde, DateTimeOffset hasta,
+        int minutosRango = MinutosRango)
     {
         if (camaraId is not { } id)
             return VelocidadCorrida.Vacia;
@@ -191,7 +195,7 @@ public static class VelocidadCorridaReglas
             if (corrida.Count == 0)
                 return;
             var metros = tramos[tramoCorrida].MetrosPorManga;
-            foreach (var (desdeRango, largo) in Rangos(corrida.Count))
+            foreach (var (desdeRango, largo) in Rangos(corrida.Count, minutosRango))
             {
                 var parte = corrida.Skip(desdeRango).Take(largo).ToList();
                 segmentos.Add(new SegmentoVelocidad(TipoSegmentoVelocidad.RANGO, parte[0].Minuto, largo,
@@ -202,22 +206,24 @@ public static class VelocidadCorridaReglas
     }
 
     /// <summary>
-    /// Cómo se parte una corrida de <paramref name="minutos"/> minutos: rangos de 3 desde el principio y el resto (1 o 2) unido
-    /// al último; con menos de 3, un rango solo. Devuelve (índice del primer minuto, largo) de cada rango.
+    /// Cómo se parte una corrida de <paramref name="minutos"/> minutos en rangos de <paramref name="largoRango"/> (por defecto
+    /// <see cref="MinutosRango"/> = 1: un rango por minuto, sin resto). Con un largo mayor: rangos desde el principio y el resto
+    /// unido al último; una corrida más corta que el largo es un rango solo. Devuelve (índice del primer minuto, largo) de cada rango.
     /// </summary>
-    public static IReadOnlyList<(int Desde, int Largo)> Rangos(int minutos)
+    public static IReadOnlyList<(int Desde, int Largo)> Rangos(int minutos, int largoRango = MinutosRango)
     {
         if (minutos <= 0)
             return [];
-        if (minutos < MinutosRango)
+        var largo = Math.Max(1, largoRango);
+        if (minutos < largo)
             return [(0, minutos)];
-        var completos = minutos / MinutosRango;
+        var completos = minutos / largo;
         var rangos = new List<(int, int)>(completos);
         for (var k = 0; k < completos; k++)
-            rangos.Add((k * MinutosRango, MinutosRango));
-        var resto = minutos % MinutosRango;
+            rangos.Add((k * largo, largo));
+        var resto = minutos % largo;
         if (resto > 0)
-            rangos[^1] = ((completos - 1) * MinutosRango, MinutosRango + resto);
+            rangos[^1] = ((completos - 1) * largo, largo + resto);
         return rangos;
     }
 

@@ -174,7 +174,7 @@ public class VelocidadTableroDto
     public bool FaltaMetraje { get; set; }
     public List<TramoVelocidadDto> Tramos { get; set; } = [];
 
-    /// <summary>T-1115 · Rangos de 3 min de corrida y paradas, en orden (un punto por rango; paradas en 0).</summary>
+    /// <summary>T-1115 · Rangos de corrida (de 1 minuto desde T-779 hija) y paradas, en orden (un punto por rango; paradas en 0).</summary>
     public List<RangoVelocidadDto> Rangos { get; set; } = [];
 
     /// <summary>T-1143 (P4): "m/min", o "mangas/min" en un turno sin producto (sin metros por manga; sin referencia).</summary>

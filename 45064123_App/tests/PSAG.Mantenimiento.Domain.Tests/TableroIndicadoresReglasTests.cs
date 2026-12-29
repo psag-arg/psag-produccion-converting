@@ -35,7 +35,7 @@ public class TableroIndicadoresReglasTests
         Assert.Null(TableroIndicadoresReglas.Porcentaje(100, 0));
     }
 
-    // T-1115: la velocidad (rangos de 3 min de corrida) se prueba en VelocidadCorridaReglasTests.
+    // T-1115: la velocidad (por minuto de corrida desde T-779 hija) se prueba en VelocidadCorridaReglasTests.
 
     [Fact]
     public void MinutosPendiente_DesdeLaParadaDeCamara()

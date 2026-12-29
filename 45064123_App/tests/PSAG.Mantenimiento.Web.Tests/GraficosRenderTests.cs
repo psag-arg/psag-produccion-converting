@@ -76,21 +76,22 @@ public class GraficosRenderTests
         Assert.Contains("esperada 700 m/min", v);   // T-1216: la del producto, no 670 fijo
         Assert.DoesNotMatch("points=\"[^\"]*\\d,\\d+,", v);   // sin comas decimales dentro de las coordenadas
 
-        // T-1115: con rangos, un punto por rango de 3 min (no uno por minuto) y la parada en 0
+        // T-1115 / T-779 hija: con rangos, un punto por rango (hoy un rango = 1 minuto de corrida) y la parada en 0
         var r = await RenderAsync<LineaVelocidad>(new()
         {
             ["Velocidad"] = new VelocidadTableroDto
             {
                 Desde = desde, EjeDesde = desde, EjeHasta = desde.AddHours(8), Referencia = 670m, Actual = 660m, Promedio = 665m,
-                MetrosPorMinuto = [670m, 670m, 670m, 660m, 660m, 660m, 0m],
-                Rangos = [new RangoVelocidadDto { Desde = desde, Minutos = 3, MetrosPorMinuto = 670m },
-                          new RangoVelocidadDto { Desde = desde.AddMinutes(3), Minutos = 3, MetrosPorMinuto = 660m },
-                          new RangoVelocidadDto { Desde = desde.AddMinutes(6), Minutos = 1, Parada = true }]
+                MetrosPorMinuto = [660m, 690m, 660m, 0m],
+                Rangos = [new RangoVelocidadDto { Desde = desde, Minutos = 1, MetrosPorMinuto = 660m },
+                          new RangoVelocidadDto { Desde = desde.AddMinutes(1), Minutos = 1, MetrosPorMinuto = 690m },
+                          new RangoVelocidadDto { Desde = desde.AddMinutes(2), Minutos = 1, MetrosPorMinuto = 660m },
+                          new RangoVelocidadDto { Desde = desde.AddMinutes(3), Minutos = 1, Parada = true }]
             }
         });
         var puntos = System.Text.RegularExpressions.Regex.Match(r, "<polyline points=\"([^\"]+)\"").Groups[1].Value.Split(' ');
-        Assert.Equal(4, puntos.Length);                              // 2 rangos + inicio y fin de la parada
-        Assert.Contains("rangos de 3 min de corrida", r);
+        Assert.Equal(5, puntos.Length);                              // 3 minutos de corrida + inicio y fin de la parada
+        Assert.Contains(LeyendaPorMinuto, r);
 
         var d = await RenderAsync<BarrasDetenciones>(new()
         {
@@ -104,6 +105,27 @@ public class GraficosRenderTests
         Assert.Contains("20 min", d);
         Assert.Contains("15 min", d);
         Assert.Contains("SIN DECLARAR", d);
+    }
+
+    private const string LeyendaPorMinuto = "un punto por minuto de corrida";
+
+    /// <summary>T-779 hija (29/12/2026): la leyenda del gráfico de velocidad dice "por minuto de corrida" (ya no "rangos de 3 min").</summary>
+    [Fact]
+    public async Task Velocidad_Leyenda_PorMinutoDeCorrida()
+    {
+        var desde = new DateTimeOffset(2026, 12, 29, 13, 0, 0, TimeSpan.FromHours(-3));
+        var html = await RenderAsync<LineaVelocidad>(new()
+        {
+            ["Velocidad"] = new VelocidadTableroDto
+            {
+                Desde = desde, EjeDesde = desde, EjeHasta = desde.AddHours(8), Actual = 660m, Promedio = 660m, MetrosPorMinuto = [660m],
+                Rangos = [new RangoVelocidadDto { Desde = desde, Minutos = 1, MetrosPorMinuto = 660m }]
+            }
+        });
+        var leyenda = System.Text.RegularExpressions.Regex.Match(html, "data-testid=\"velocidad-rangos\"[^>]*>([^<]*)<");
+        Assert.True(leyenda.Success, "falta la leyenda de los rangos");
+        Assert.Equal(LeyendaPorMinuto, leyenda.Groups[1].Value.Trim());
+        Assert.DoesNotContain("3 min", html);
     }
 
     // ===================== T-770 ajustes 23/11 =====================

@@ -1,7 +1,8 @@
 @* T-770 iteración 2 · 3) VELOCIDAD (lámina 3 de Ferretti): línea m/min a lo largo del turno (eje X: hora; eje Y: m/min).
-   T-1115: un punto por rango de 3 min de corrida = mangas del rango × metros por manga ÷ minutos de corrida (sin paradas;
-   el resto de 1-2 min se une al último rango de la corrida). Las paradas caen a 0; minutos sin datos cortan la línea (sin
-   datos no es 0). "Ahora" = el último rango. SVG propio, sin librerías.
+   T-1115: un punto por rango de corrida = mangas del rango × metros por manga ÷ minutos de corrida (sin paradas).
+   T-779 hija (29/12/2026): el rango es de 1 minuto (un punto por minuto de corrida; con T-1115 eran 3 min). Un minuto
+   parcial divide por sus segundos de marcha. Las paradas caen a 0; minutos sin datos cortan la línea (sin datos no es 0).
+   "Ahora" = el último minuto de corrida. SVG propio, sin librerías.
    T-1143 (P4): turno SIN producto (no hay metros por manga): la serie va en mangas por minuto de corrida (Unidad), sin
    raya de referencia, y se avisa.
    T-1216: la raya punteada ya no es 670 m/min fijo: es la velocidad ESPERADA de cada tramo de producto (mangas objetivo
@@ -24,7 +25,7 @@
 <div class="d-flex flex-wrap gap-3 mb-1">
     <span>Ahora: <strong class="fs-5" data-testid="velocidad-actual">@GraficosUi.TextoVelocidad(v.Actual, v.Unidad)</strong></span>
     <span class="text-body-secondary">En marcha (promedio): <strong data-testid="velocidad-promedio">@GraficosUi.TextoVelocidad(v.Promedio, v.Unidad)</strong></span>
-    <span class="text-body-secondary small align-self-center" data-testid="velocidad-rangos">rangos de 3 min de corrida</span>
+    <span class="text-body-secondary small align-self-center" data-testid="velocidad-rangos" title="Cada punto: mangas del minuto × metros por manga ÷ minutos de corrida del minuto (un minuto parcial cuenta sus segundos de marcha). Paradas en 0; sin datos, la línea se corta.">un punto por minuto de corrida</span>
     @if (v.Referencia > 0)
     {
         <span class="small align-self-center text-success-emphasis" data-testid="velocidad-referencia" title="@v.ReferenciaCuenta">

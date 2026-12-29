@@ -201,12 +201,13 @@ public class VelocidadTableroDto
 
     /// <summary>
     /// m/min de cada minuto desde <see cref="Desde"/> (índice i = Desde + i min). T-1115: cada minuto lleva la velocidad de
-    /// SU rango de 3 min de corrida (escalones), no la del minuto suelto. Null = sin datos; 0 = parada.
+    /// SU rango de corrida; desde T-779 hija (29/12/2026) el rango es de 1 minuto: la del propio minuto (con sus segundos de
+    /// marcha). Null = sin datos; 0 = parada.
     /// </summary>
     public List<decimal?> MetrosPorMinuto { get; set; } = [];
 
     /// <summary>
-    /// T-1115 · Rangos de 3 min de corrida y paradas, en orden (lo que dibuja el gráfico: un punto por rango, las paradas en
+    /// T-1115 · Rangos de corrida (de 1 minuto desde T-779 hija) y paradas, en orden (lo que dibuja el gráfico: un punto por rango, las paradas en
     /// 0). Entre dos segmentos que no se tocan hubo minutos sin datos (la línea se corta).
     /// </summary>
     public List<RangoVelocidadDto> Rangos { get; set; } = [];
@@ -218,7 +219,7 @@ public class VelocidadTableroDto
     /// <summary>Velocidad media del turno (la de IndicadoresService): Σ mangas de corrida × metros ÷ Σ minutos de corrida.</summary>
     public decimal? Promedio { get; set; }
 
-    /// <summary>"Ahora" (T-1115): la del último rango de corrida (el en curso) o 0 si lo último es una parada.</summary>
+    /// <summary>"Ahora" (T-1115): la del último rango de corrida (hoy, el último minuto de corrida) o 0 si lo último es una parada.</summary>
     public decimal? Actual { get; set; }
 
     /// <summary>
@@ -243,7 +244,7 @@ public class VelocidadTableroDto
 
     /// <summary>
     /// T-1143 (P4) · Unidad de la serie, de Promedio y de Actual: "m/min"; en un turno SIN producto (no hay metros por
-    /// manga), "mangas/min" (mangas por minuto de corrida, la misma regla de rangos de 3 min con factor 1) y sin referencia.
+    /// manga), "mangas/min" (mangas por minuto de corrida, la misma regla de rangos con factor 1) y sin referencia.
     /// </summary>
     public string Unidad { get; set; } = UnidadMetros;
 
@@ -254,7 +255,7 @@ public class VelocidadTableroDto
     public const string UnidadMangas = "mangas/min";
 }
 
-/// <summary>T-1115 · Un rango de corrida (3 a 5 min; menos si la corrida fue más corta) o una parada de la serie de velocidad.</summary>
+/// <summary>T-1115 · Un rango de corrida (1 minuto desde T-779 hija; con T-1115 eran 3 a 5) o una parada de la serie de velocidad.</summary>
 public class RangoVelocidadDto
 {
     /// <summary>Primer minuto (hora de planta).</summary>

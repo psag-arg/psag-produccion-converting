@@ -488,8 +488,8 @@ Ejemplos con turnos de 8 h (los de la v2, que siguen valiendo):
 
 - **Eficiencia** = Σ real (MANGAS) ÷ Σ objetivo prorrateado de los tramos.
 - **Producción** = real vs. objetivo, por magnitud (mangas y bolsones). Sin `PRD_ProduccionesTurno` de BOLSONES: "sin datos".
-- **Velocidad** = mangas/min × `MetrosPorManga` del tramo vigente. Desde T-1115, en **rangos de 3 min de corrida** (ver
-  abajo). Referencia (T-1216): la velocidad esperada del tramo = mangas objetivo × metros por manga ÷ minutos del turno.
+- **Velocidad** = mangas/min × `MetrosPorManga` del tramo vigente. Desde T-1115, en **rangos de corrida** (de 3 min con T-1115;
+  **de 1 minuto** desde la hija de T-779, 29/12/2026; ver abajo). Referencia (T-1216): la velocidad esperada del tramo = mangas objetivo × metros por manga ÷ minutos del turno.
 - **Indisponibilidad** = Σ minutos de las detenciones **que cuentan** (`CuentaParaIndicadores`) ÷ Σ minutos programados de los turnos.
 - **Presupuesto vs. real**: por línea, turno, producto y período.
   - Presupuesto = Σ objetivo prorrateado de los tramos (o, si el turno no tiene producto, "sin objetivo").
@@ -559,6 +559,13 @@ Rama `agente-psag-conv/T-798`, sobre `main` + T-784 + T-785 + T-786. Los scripts
 7. Conversión de los datos de prueba + paquete para producción (scripts, backup, appsettings, verificación).
 
 ## T-1115 · Velocidad en rangos de 3 min de corrida (03/12/2026)
+
+> **T-779 hija (29/12): rango de 1 minuto.** A pedido de Emiliano el gráfico (tablero operador y gerencial) y "Ahora" vuelven
+> a un punto **por minuto de corrida** (`VelocidadCorridaReglas.MinutosRango = 1`; leyenda "un punto por minuto de corrida").
+> Se mantiene todo lo demás de T-1115: minutos parciales por sus segundos de marcha, paradas en 0, huecos que cortan la línea,
+> el cambio de producto que corta. La **media** (Σ mangas × metros ÷ Σ minutos de corrida) y la velocidad por tramo de
+> Presupuesto vs. real **no cambian** (no dependen del largo del rango; hay un test que lo compara con rangos de 3). Lo que
+> sigue describe la regla con rangos de 3 min; donde dice "3", hoy es 1 (sin resto: cada rango es un minuto).
 
 Pedido de la reunión con PSAG (03/12): la velocidad por minuto oscilaba y la media "daba más alta que la real". Un solo
 cálculo, puro: `Domain/Services/VelocidadCorridaReglas` (lo usan el tablero operador y gerencial —gráfico, "Ahora" y media—,
