@@ -40,27 +40,32 @@
             <div class="card-body">
                 <div class="row g-3">
                     <div class="col-12 col-md-6">
-                        <label class="form-label">Máquina</label>
-                        <select class="form-select" @bind="lineaId" @bind:after="@(async () => await CambioLinea())">
+                        <label class="form-label">Máquina *</label>
+                        <select class="form-select @CamposDeclaracionUi.Clase(Faltan, CamposDeclaracionUi.Linea)" @bind="lineaId" @bind:after="@(async () => await CambioLinea())">
                             <option value="0">Elegí...</option>
                             @foreach (var l in lineas)
                             {
                                 <option value="@l.LineaId">@l.Nombre</option>
                             }
                         </select>
+                        <CampoFaltante Faltan="Faltan" Campo="@CamposDeclaracionUi.Linea" />
                     </div>
                     <div class="col-12 col-md-6">
                         <label class="form-label">Fecha (de la hora desde)</label>
                         <input type="date" class="form-control" @bind="fecha" @bind:after="@(async () => await BuscarSuperpuestas())" />
                     </div>
                     <div class="col-6 col-md-3">
-                        <label class="form-label">Desde</label>
-                        <input type="time" class="form-control" @bind="desde" @bind:after="@(async () => await BuscarSuperpuestas())" />
+                        <label class="form-label">Desde *</label>
+                        <input type="time" class="form-control @(desde == null ? CamposDeclaracionUi.Clase(Faltan, CamposDeclaracionUi.Horas) : "")" @bind="desde" @bind:after="@(async () => await BuscarSuperpuestas())" />
                     </div>
                     <div class="col-6 col-md-3">
-                        <label class="form-label">Hasta</label>
-                        <input type="time" class="form-control" @bind="hasta" @bind:after="@(async () => await BuscarSuperpuestas())" />
+                        <label class="form-label">Hasta *</label>
+                        <input type="time" class="form-control @(hasta == null ? CamposDeclaracionUi.Clase(Faltan, CamposDeclaracionUi.Horas) : "")" @bind="hasta" @bind:after="@(async () => await BuscarSuperpuestas())" />
                     </div>
+                    @if (Faltan.ContainsKey(CamposDeclaracionUi.Horas))
+                    {
+                        <div class="col-12 mt-0"><CampoFaltante Faltan="Faltan" Campo="@CamposDeclaracionUi.Horas" /></div>
+                    }
                     <div class="col-12 col-md-6">
                         <label class="form-label">Turno</label>
                         <div class="form-control-plaintext">
@@ -77,14 +82,15 @@
                     </div>
 
                     <div class="col-12 col-md-6">
-                        <label class="form-label">Tipo de falla</label>
-                        <select class="form-select" @bind="tipoFallaId" @bind:after="@(async () => await CargarDetalles())">
+                        <label class="form-label">Tipo de falla *</label>
+                        <select class="form-select @CamposDeclaracionUi.Clase(Faltan, CamposDeclaracionUi.TipoFalla)" @bind="tipoFallaId" @bind:after="@(async () => await CargarDetalles())">
                             <option value="0">Elegí...</option>
                             @foreach (var t in tiposFalla)
                             {
                                 <option value="@t.TipoFallaId">@t.Nombre</option>
                             }
                         </select>
+                        <CampoFaltante Faltan="Faltan" Campo="@CamposDeclaracionUi.TipoFalla" />
                     </div>
                     <div class="col-12 col-md-6">
                         <label class="form-label">Detalle de falla <span class="text-muted small">(opcional)</span></label>
@@ -117,14 +123,15 @@
                         </select>
                     </div>
                     <div class="col-12">
-                        <label class="form-label">Motivo</label>
+                        <label class="form-label">Motivo *</label>
                         <div class="mb-2">
                             @foreach (var motivoRapido in DeclaracionManualUi.MotivosRapidos)
                             {
                                 <button type="button" class="btn btn-sm btn-outline-secondary me-1 mb-1" @onclick="() => motivo = motivoRapido">@motivoRapido</button>
                             }
                         </div>
-                        <textarea class="form-control" rows="3" maxlength="2000" @bind="motivo" placeholder="Qué pasó: corte de energía, desde cuándo, qué se hizo..."></textarea>
+                        <textarea class="form-control @CamposDeclaracionUi.Clase(Faltan, CamposDeclaracionUi.Descripcion)" rows="3" maxlength="2000" @bind="motivo" placeholder="Qué pasó: corte de energía, desde cuándo, qué se hizo..."></textarea>
+                        <CampoFaltante Faltan="Faltan" Campo="@CamposDeclaracionUi.Descripcion" />
                     </div>
                 </div>
 
@@ -182,6 +189,12 @@
 
     private bool cargando = true;
     private bool guardando;
+
+    /// <summary>T-1253: después del primer intento de guardar, los campos obligatorios que faltan.</summary>
+    private bool intentoGuardar;
+    private IReadOnlyDictionary<string, string> Faltan => intentoGuardar
+        ? CamposDeclaracionUi.Manual(lineaId, desde, hasta, tipoFallaId, motivo)
+        : CamposDeclaracionUi.Ninguno;
     private string? error;
     private CrearDetencionResponse? creada;
 
@@ -237,6 +250,12 @@
 
     private async Task Guardar()
     {
+        intentoGuardar = true;
+        if (Faltan.Count > 0)
+        {
+            error = CamposDeclaracionUi.Aviso(Faltan);
+            return;
+        }
         error = DeclaracionManualUi.Falta(lineaId, desde, hasta, tipoFallaId, motivo);
         if (error != null)
             return;
@@ -274,6 +293,7 @@
     private void Otra()
     {
         creada = null;
+        intentoGuardar = false;
         desde = hasta = null;
         motivo = null;
         superpuestas = [];

@@ -204,7 +204,7 @@ public class CierreDetencionCamaraTests : IDisposable
         _reloj = H(15, 0);
         var declarada = await _declaracion.DeclararAsync(pendiente.DetencionId, new DeclararDetencionRequest
         {
-            Descripcion = "Atasco en la rebobinadora", MinutosDeclarados = 20, RowVersion = pendiente.RowVersion
+            TipoFallaId = _context.TipoFallaDePrueba(), Descripcion = "Atasco en la rebobinadora", MinutosDeclarados = 20, RowVersion = pendiente.RowVersion
         }, Oper1, null);
         Assert.True(declarada.IsSuccess, declarada.ErrorMessage);
 

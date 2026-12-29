@@ -96,7 +96,7 @@ public class TableroNotificacionTests : CalidadTestBase
             ZonaPlanta, NullLogger<DeclaracionDetencionService>.Instance);
         var ok = await declaracion.DeclararAsync(d.DetencionId, new DeclararDetencionRequest
         {
-            Descripcion = "Se cortó el papel", HoraArranque = new TimeOnly(10, 7), RowVersion = d.RowVersion
+            TipoFallaId = Context.TipoFallaDePrueba(), Descripcion = "Se cortó el papel", HoraArranque = new TimeOnly(10, 7), RowVersion = d.RowVersion
         }, Operario, null);
         Assert.True(ok.IsSuccess, ok.ErrorMessage);
         Context.ChangeTracker.Clear();

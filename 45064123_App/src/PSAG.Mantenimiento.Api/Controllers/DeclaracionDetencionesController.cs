@@ -78,6 +78,16 @@ public class DeclaracionDetencionesController : ApiControllerBase
         if (!DetencionCargaReglas.PuedeCargarEnLinea(Roles, asignacion != null))
             return LineaNoAsignada();
 
+        // T-1253: todos los campos que siempre corresponden son obligatorios (400 por campo). Una ya declarada sigue con
+        // su mensaje de siempre ("ya fue declarada"), que da el servicio.
+        if (detencion.EsPendienteDeclaracion)
+        {
+            var faltan = DeclaracionCamposReglas.FaltantesDeclaracion(
+                request.TipoFallaId, request.Descripcion, request.HoraArranque, request.MinutosDeclarados);
+            if (faltan.Count > 0)
+                return CamposObligatorios.Respuesta(faltan, HttpContext?.Request.Path.Value);
+        }
+
         var resultado = await _servicio.DeclararAsync(id, request, CurrentUserId, asignacion);
         return resultado.IsFailure
             ? ProblemaDe(resultado, "No se pudo declarar la detención", "Detención no encontrada", tituloConcurrencia: "La detención cambió")

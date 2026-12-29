@@ -121,14 +121,17 @@ public class DetencionesTurnoProduccionTests : IDisposable
         };
     }
 
-    /// <summary>Alta manual con hora desde y hasta (la fecha es la de la hora desde, como manda la Web).</summary>
+    /// <summary>
+    /// Alta manual con hora desde y hasta (la fecha es la de la hora desde, como manda la Web). T-1253: el tipo de falla es
+    /// obligatorio; sin tipo, va mecánica.
+    /// </summary>
     private async Task<long> CrearAsync(int dias, int horaDesde, int minutos, TipoFalla? tipo = null, string usuario = Admin, params string[] roles)
     {
         var desde = new TimeOnly(horaDesde, 0);
         var r = await Controller(usuario, roles).CreateDetencion(new CrearDetencionRequest
         {
             LineaId = _tango2.LineaId,
-            TipoFallaId = tipo?.TipoFallaId,
+            TipoFallaId = (tipo ?? _mecanica).TipoFallaId,
             Fecha = D(dias),
             HoraInicio = desde,
             HoraFin = desde.AddMinutes(minutos),
@@ -211,7 +214,9 @@ public class DetencionesTurnoProduccionTests : IDisposable
         _reloj = H(0, 11);   // T1 del día base en curso
         var mecanica = await CrearAsync(0, 6, 20, _mecanica);
         var programada = await CrearAsync(0, 8, 45, _programada);
+        // Una vieja sin tipo (de antes de T-1253, que el alta ya no deja crear): se deja sin tipo en la base.
         var sinTipo = await CrearAsync(0, 9, 5);
+        await _context.Detenciones.Where(x => x.DetencionId == sinTipo).ExecuteUpdateAsync(u => u.SetProperty(x => x.TipoFallaId, (int?)null));
 
         var resumen = Assert.IsType<ResumenTurnoResponse>(Assert.IsType<OkObjectResult>(
             await Controller().GetResumenTurno(_tango2.LineaId)).Value);
@@ -258,7 +263,7 @@ public class DetencionesTurnoProduccionTests : IDisposable
         var r = await Controller().UpdateDetencion(id, new ActualizarDetencionRequest
         {
             Fecha = D(0), HoraInicio = new TimeOnly(14, 0), HoraFin = new TimeOnly(14, 15),
-            Descripcion = "Parada de prueba", RowVersion = antes.RowVersion
+            TipoFallaId = _mecanica.TipoFallaId, Descripcion = "Parada de prueba", RowVersion = antes.RowVersion
         });
 
         Assert.IsType<OkObjectResult>(r);
@@ -280,7 +285,7 @@ public class DetencionesTurnoProduccionTests : IDisposable
         await Controller().UpdateDetencion(id, new ActualizarDetencionRequest
         {
             Fecha = D(0), HoraInicio = new TimeOnly(11, 0), HoraFin = new TimeOnly(11, 15),
-            Descripcion = "Parada de prueba", RowVersion = antes.RowVersion
+            TipoFallaId = _mecanica.TipoFallaId, Descripcion = "Parada de prueba", RowVersion = antes.RowVersion
         });
 
         var despues = await DetencionAsync(id);

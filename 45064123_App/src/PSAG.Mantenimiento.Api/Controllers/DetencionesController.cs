@@ -226,6 +226,17 @@ public class DetencionesController : ApiControllerBase
             return fechaFutura;
         }
 
+        // T-1253: todos los campos que siempre corresponden son obligatorios (400 por campo). Con horas desde/hasta el
+        // tiempo lo validan las horas (incompletas o iguales, más abajo, con su mensaje).
+        var minutosAlta = request.HoraInicio.HasValue || request.HoraFin.HasValue
+            ? 1
+            : TiempoDetencionCalculador.Calcular(TiempoDeSolicitud(request), _zonaPlanta).MinutosEfectivos;
+        var faltan = DeclaracionCamposReglas.FaltantesAlta(request.LineaId, request.TipoFallaId, request.Descripcion, minutosAlta);
+        if (faltan.Count > 0)
+        {
+            return CamposObligatorios.Respuesta(faltan, HttpContext?.Request.Path.Value);
+        }
+
         // La restricción por línea asignada se valida acá, no sólo en la pantalla.
         var asignacionPropia = await _unitOfWork.OperadoresLinea.GetByUsuarioYLineaAsync(CurrentUserId, request.LineaId);
         if (!DetencionCargaReglas.PuedeCargarEnLinea(Roles, asignacionPropia != null))
@@ -619,6 +630,15 @@ public class DetencionesController : ApiControllerBase
             detencion.OrigenTiempo, detencion.MinutosEfectivos, detencion.MinutosDeclarados,
             detencion.FechaHoraParada, detencion.FechaHoraArranque);
         var edicion = TiempoDetencionCalculador.Editar(guardado, TiempoDeSolicitud(request, fecha), _zonaPlanta);
+
+        // T-1253: al guardar se exigen tipo de falla, descripción y que quede tiempo, también a una detención vieja que
+        // quedó incompleta (leerla no exige nada). El tiempo que no carga el usuario se conserva; sólo falta si quedaría
+        // en 0 (una DECLARADO sin minutos).
+        var faltan = DeclaracionCamposReglas.FaltantesEdicion(request.TipoFallaId, request.Descripcion, edicion.Tiempo.MinutosEfectivos);
+        if (faltan.Count > 0)
+        {
+            return CamposObligatorios.Respuesta(faltan, HttpContext?.Request.Path.Value);
+        }
 
         // T-798 etapa 3: si cambió la hora desde y cae en otro turno, la detención pasa a ese turno de producción
         // (lo crea el SISTEMA si no existe) y queda escrito en el historial.

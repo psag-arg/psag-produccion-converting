@@ -79,9 +79,10 @@ public sealed class TurnoObligadoApiTests : IDisposable
         return dto;
     }
 
-    private static object Detencion(int lineaId) => new
+    private object Detencion(int lineaId) => new
     {
         lineaId,
+        tipoFallaId = TipoFalla(),   // T-1253: obligatorio
         fecha = HoyPlanta.ToString("yyyy-MM-dd"),
         origenTiempo = "DECLARADO",
         minutosDeclarados = 5,
@@ -184,13 +185,23 @@ public sealed class TurnoObligadoApiTests : IDisposable
         CreadoPorUsuarioId = "SISTEMA-CAMARA", ModificadoPorUsuarioId = "SISTEMA-CAMARA"
     };
 
+    private int TipoFalla()
+    {
+        using var ctx = _api.NuevoContexto();
+        return ctx.TipoFallaDePrueba();
+    }
+
     private async Task<HttpResponseMessage> DeclararAsync(HttpClient op, long detencionId)
     {
         byte[] rowVersion;
+        int tipoFallaId;
         using (var ctx = _api.NuevoContexto())
+        {
             rowVersion = (await ctx.Detenciones.SingleAsync(d => d.DetencionId == detencionId)).RowVersion;
+            tipoFallaId = ctx.TipoFallaDePrueba();   // T-1253: obligatorio
+        }
         return await op.PostAsJsonAsync($"api/detenciones/{detencionId}/declarar",
-            new { descripcion = "Atasco", minutosDeclarados = 10, rowVersion });
+            new { tipoFallaId, descripcion = "Atasco", minutosDeclarados = 10, rowVersion });
     }
 
     [Fact]

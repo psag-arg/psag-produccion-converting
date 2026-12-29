@@ -286,7 +286,7 @@ public class DetencionAutomaticaTests : CalidadTestBase
 
         var r = await _declaracion.DeclararAsync(d.DetencionId, new DeclararDetencionRequest
         {
-            Descripcion = "Se llenó la empaquetadora", HoraArranque = new TimeOnly(15, 20), RowVersion = d.RowVersion
+            TipoFallaId = Context.TipoFallaDePrueba(), Descripcion = "Se llenó la empaquetadora", HoraArranque = new TimeOnly(15, 20), RowVersion = d.RowVersion
         }, Operario, _maquinistaManana);
         Assert.True(r.IsSuccess, r.ErrorMessage);
         Context.ChangeTracker.Clear();
@@ -311,18 +311,18 @@ public class DetencionAutomaticaTests : CalidadTestBase
         // Validaciones: igual que una detención manual, la descripción es obligatoria.
         var sinDescripcion = await _declaracion.DeclararAsync(d.DetencionId, new DeclararDetencionRequest
         {
-            HoraArranque = new TimeOnly(10, 52), RowVersion = d.RowVersion
+            TipoFallaId = Context.TipoFallaDePrueba(), HoraArranque = new TimeOnly(10, 52), RowVersion = d.RowVersion
         }, Operario, _maquinistaManana);
         Assert.False(sinDescripcion.IsSuccess);
         var antesDeLaParada = await _declaracion.DeclararAsync(d.DetencionId, new DeclararDetencionRequest
         {
-            Descripcion = "x", HoraArranque = new TimeOnly(10, 30), RowVersion = d.RowVersion
+            TipoFallaId = Context.TipoFallaDePrueba(), Descripcion = "x", HoraArranque = new TimeOnly(10, 30), RowVersion = d.RowVersion
         }, Operario, _maquinistaManana);
         Assert.False(antesDeLaParada.IsSuccess);   // 10:30 sería del día siguiente: casi 24 h, error de tipeo
 
         var ok = await _declaracion.DeclararAsync(d.DetencionId, new DeclararDetencionRequest
         {
-            Descripcion = "Se cortó el papel", HoraArranque = new TimeOnly(10, 55), RowVersion = d.RowVersion
+            TipoFallaId = Context.TipoFallaDePrueba(), Descripcion = "Se cortó el papel", HoraArranque = new TimeOnly(10, 55), RowVersion = d.RowVersion
         }, Operario, _maquinistaManana);
 
         Assert.True(ok.IsSuccess, ok.ErrorMessage);
@@ -340,7 +340,7 @@ public class DetencionAutomaticaTests : CalidadTestBase
 
         var otraVez = await _declaracion.DeclararAsync(d.DetencionId, new DeclararDetencionRequest
         {
-            Descripcion = "x", HoraArranque = new TimeOnly(11, 0), RowVersion = declarada.RowVersion
+            TipoFallaId = Context.TipoFallaDePrueba(), Descripcion = "x", HoraArranque = new TimeOnly(11, 0), RowVersion = declarada.RowVersion
         }, Operario, _maquinistaManana);
         Assert.False(otraVez.IsSuccess);
     }
@@ -352,7 +352,7 @@ public class DetencionAutomaticaTests : CalidadTestBase
         var d = Assert.Single(await Automaticas());
         var ok = await _declaracion.DeclararAsync(d.DetencionId, new DeclararDetencionRequest
         {
-            Descripcion = "Atasco", MinutosDeclarados = 8, RowVersion = d.RowVersion
+            TipoFallaId = Context.TipoFallaDePrueba(), Descripcion = "Atasco", MinutosDeclarados = 8, RowVersion = d.RowVersion
         }, Operario, _maquinistaManana);
         Assert.True(ok.IsSuccess, ok.ErrorMessage);
         var x = (await Automaticas()).Single();

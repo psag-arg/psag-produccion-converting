@@ -111,16 +111,63 @@ public class AuditoriaApiTests : CalidadTestBase
     [Fact]
     public async Task Editar_DetencionRegistrada_SigueFuncionando()
     {
+        var mecanica = await TipoFallaAsync();
         var d = await Context.Detenciones.AsNoTracking().SingleAsync(x => x.DetencionId == DetencionTango.DetencionId);
 
         var r = await Detenciones(Admin, RolesSistema.Administrador).UpdateDetencion(d.DetencionId, new ActualizarDetencionRequest
         {
-            Descripcion = "Corregida", RowVersion = d.RowVersion
+            TipoFallaId = mecanica.TipoFallaId, Descripcion = "Corregida", MinutosDeclarados = 15, RowVersion = d.RowVersion
         });
 
         Assert.IsType<OkObjectResult>(r);
         Context.ChangeTracker.Clear();
         Assert.Equal("Corregida", (await Context.Detenciones.SingleAsync(x => x.DetencionId == d.DetencionId)).Descripcion);
+    }
+
+    /// <summary>
+    /// T-1253: una detención vieja que quedó sin tipo de falla (DetencionTango) se lista y se lee igual; para guardar un
+    /// cambio hay que completar lo obligatorio (400 por campo) y, completo, se guarda.
+    /// </summary>
+    [Fact]
+    public async Task Editar_DetencionViejaIncompleta_SeLeeSinError_YAlGuardarPideCompletarla()
+    {
+        var mecanica = await TipoFallaAsync();
+        var d = await Context.Detenciones.AsNoTracking().SingleAsync(x => x.DetencionId == DetencionTango.DetencionId);
+        Assert.Null(d.TipoFallaId);
+
+        var lista = Assert.IsType<OkObjectResult>(await Detenciones(Admin, RolesSistema.Administrador)
+            .GetDetenciones(new DetencionFiltroRequest { LineaId = Tango2.LineaId }));
+        Assert.Contains(Assert.IsType<PSAG.Mantenimiento.Application.Common.PagedResult<DetencionDto>>(lista.Value).Items,
+            i => i.DetencionId == d.DetencionId && i.TipoFallaId == null);
+
+        var incompleta = await Detenciones(Admin, RolesSistema.Administrador).UpdateDetencion(d.DetencionId, new ActualizarDetencionRequest
+        {
+            Descripcion = " ", RowVersion = d.RowVersion
+        });
+        var errores = Assert.IsType<ValidationProblemDetails>(Assert.IsType<BadRequestObjectResult>(incompleta).Value).Errors;
+        Assert.Equal([DeclaracionCamposReglas.MensajeTipoFalla], errores[DeclaracionCamposReglas.CampoTipoFalla]);
+        Assert.Equal([DeclaracionCamposReglas.MensajeDescripcion], errores[DeclaracionCamposReglas.CampoDescripcion]);
+        // Es DECLARADO: sin minutos quedaría en 0 (antes se guardaba así).
+        Assert.Equal([DeclaracionCamposReglas.MensajeTiempoAlta], errores[DeclaracionCamposReglas.CampoMinutos]);
+        Context.ChangeTracker.Clear();
+        Assert.Equal("Parada de prueba", (await Context.Detenciones.SingleAsync(x => x.DetencionId == d.DetencionId)).Descripcion);
+
+        var completa = await Detenciones(Admin, RolesSistema.Administrador).UpdateDetencion(d.DetencionId, new ActualizarDetencionRequest
+        {
+            TipoFallaId = mecanica.TipoFallaId, Descripcion = "Parada de prueba", MinutosDeclarados = 15, RowVersion = d.RowVersion
+        });
+        Assert.IsType<OkObjectResult>(completa);
+        Context.ChangeTracker.Clear();
+        Assert.Equal(mecanica.TipoFallaId, (await Context.Detenciones.SingleAsync(x => x.DetencionId == d.DetencionId)).TipoFallaId);
+    }
+
+    private async Task<TipoFalla> TipoFallaAsync()
+    {
+        var tipo = new TipoFalla { Codigo = "MEC", Nombre = "Mecánica", CreadoPorUsuarioId = Admin, ModificadoPorUsuarioId = Admin };
+        Context.TiposFalla.Add(tipo);
+        await Context.SaveChangesAsync();
+        Context.ChangeTracker.Clear();
+        return tipo;
     }
 
     // ===================== Q: pantalla de declarar restringida por línea =====================

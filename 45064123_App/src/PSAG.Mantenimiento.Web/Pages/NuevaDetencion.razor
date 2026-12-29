@@ -39,13 +39,14 @@
                         <div class="row mb-3">
                             <div class="col-md-6">
                                 <label class="form-label">Línea *</label>
-                                <select class="form-select" @bind="model.LineaId" @bind:after="@(async () => await OnLineaChanged())">
+                                <select class="form-select @CamposDeclaracionUi.Clase(Faltan, CamposDeclaracionUi.Linea)" @bind="model.LineaId" @bind:after="@(async () => await OnLineaChanged())">
                                     <option value="0">-- Seleccione --</option>
                                     @foreach (var linea in lineasDisponibles)
                                     {
                                         <option value="@linea.LineaId">@linea.Nombre</option>
                                     }
                                 </select>
+                                <CampoFaltante Faltan="Faltan" Campo="@CamposDeclaracionUi.Linea" />
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label">Fecha *</label>
@@ -102,14 +103,15 @@
                                 </select>
                             </div>
                             <div class="col-md-6">
-                                <label class="form-label">Tipo de Falla</label>
-                                <select class="form-select" @bind="model.TipoFallaId" @bind:after="OnTipoFallaChanged">
-                                    <option value="">-- Sin especificar --</option>
+                                <label class="form-label">Tipo de Falla *</label>
+                                <select class="form-select @CamposDeclaracionUi.Clase(Faltan, CamposDeclaracionUi.TipoFalla)" @bind="model.TipoFallaId" @bind:after="OnTipoFallaChanged">
+                                    <option value="">-- Elegí --</option>
                                     @foreach (var tipo in tiposFalla)
                                     {
                                         <option value="@tipo.TipoFallaId">@tipo.Nombre</option>
                                     }
                                 </select>
+                                <CampoFaltante Faltan="Faltan" Campo="@CamposDeclaracionUi.TipoFalla" />
                             </div>
                         </div>
 
@@ -126,14 +128,16 @@
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label">Minutos de Parada *</label>
-                                <InputNumber class="form-control" @bind-Value="model.MinutosDeclarados" min="1" />
+                                <InputNumber class="@($"form-control {CamposDeclaracionUi.Clase(Faltan, CamposDeclaracionUi.Minutos)}")" @bind-Value="model.MinutosDeclarados" min="1" />
+                                <CampoFaltante Faltan="Faltan" Campo="@CamposDeclaracionUi.Minutos" />
                             </div>
                         </div>
 
                         <div class="mb-3">
                             <label class="form-label">Descripción *</label>
-                            <InputTextArea class="form-control" @bind-Value="model.Descripcion" rows="4"
+                            <InputTextArea class="@($"form-control {CamposDeclaracionUi.Clase(Faltan, CamposDeclaracionUi.Descripcion)}")" @bind-Value="model.Descripcion" rows="4"
                                 placeholder="Describa la causa de la detención..." />
+                            <CampoFaltante Faltan="Faltan" Campo="@CamposDeclaracionUi.Descripcion" />
                         </div>
 
                         <div class="d-flex justify-content-between">
@@ -239,6 +243,12 @@
     private string? errorMessage;
     private string? successMessage;
     private bool isSubmitting;
+
+    /// <summary>T-1253: después del primer intento de guardar, los campos obligatorios que faltan.</summary>
+    private bool intentoGuardar;
+    private IReadOnlyDictionary<string, string> Faltan => intentoGuardar
+        ? CamposDeclaracionUi.Alta(model.LineaId, model.TipoFallaId, model.Descripcion, model.MinutosDeclarados > 0)
+        : CamposDeclaracionUi.Ninguno;
     private bool isLoadingResumen = true;
 
     protected override async Task OnInitializedAsync()
@@ -335,21 +345,10 @@
         errorMessage = null;
         successMessage = null;
 
-        if (model.LineaId == 0)
+        intentoGuardar = true;
+        if (Faltan.Count > 0)
         {
-            errorMessage = "Debe seleccionar una línea";
-            return;
-        }
-
-        if (model.MinutosDeclarados == null || model.MinutosDeclarados <= 0)
-        {
-            errorMessage = "Debe ingresar los minutos de parada";
-            return;
-        }
-
-        if (string.IsNullOrWhiteSpace(model.Descripcion))
-        {
-            errorMessage = "Debe ingresar una descripción";
+            errorMessage = CamposDeclaracionUi.Aviso(Faltan);
             return;
         }
 
@@ -363,6 +362,7 @@
             {
                 successMessage = $"Detención {result.Codigo} registrada exitosamente. Turno: {result.TurnoNombre}. Minutos: {result.MinutosEfectivos}";
                 model = new();
+                intentoGuardar = false;
                 await CargarResumenTurno();
             }
             else

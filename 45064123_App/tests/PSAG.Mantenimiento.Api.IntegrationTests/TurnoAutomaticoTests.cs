@@ -428,19 +428,19 @@ public class TurnoAutomaticoTests : IDisposable
         Assert.Equal(H(19, 13), decl.DeclararHasta);
         var pasada = await _declaracion.DeclararAsync(p1.DetencionId, new DeclararDetencionRequest
         {
-            Descripcion = "Atasco", HoraArranque = new TimeOnly(13, 20), RowVersion = p1.RowVersion
+            TipoFallaId = _context.TipoFallaDePrueba(), Descripcion = "Atasco", HoraArranque = new TimeOnly(13, 20), RowVersion = p1.RowVersion
         }, Oper1, null);
         Assert.Equal("VALIDATION", pasada.ErrorCode);
         Assert.Contains("turno siguiente", pasada.ErrorMessage);
         var ok1 = await _declaracion.DeclararAsync(p1.DetencionId, new DeclararDetencionRequest
         {
-            Descripcion = "Atasco", HoraArranque = new TimeOnly(13, 0), RowVersion = p1.RowVersion
+            TipoFallaId = _context.TipoFallaDePrueba(), Descripcion = "Atasco", HoraArranque = new TimeOnly(13, 0), RowVersion = p1.RowVersion
         }, Oper1, null);
         Assert.True(ok1.IsSuccess, ok1.ErrorMessage);
         Assert.Equal(10, ok1.Value!.MinutosEfectivos);
         var ok2 = await _declaracion.DeclararAsync(p2.DetencionId, new DeclararDetencionRequest
         {
-            Descripcion = "Siguió el atasco", HoraArranque = new TimeOnly(13, 20), RowVersion = p2.RowVersion
+            TipoFallaId = _context.TipoFallaDePrueba(), Descripcion = "Siguió el atasco", HoraArranque = new TimeOnly(13, 20), RowVersion = p2.RowVersion
         }, Oper2, null);
         Assert.True(ok2.IsSuccess, ok2.ErrorMessage);
         Assert.Equal(20, ok2.Value!.MinutosEfectivos);
